@@ -11,25 +11,26 @@ import type { WriteMode } from "./WriteMode";
  */
 export type WriteMarkdown = { 
 /**
- * Needed with `markdown`. Only `pieces` alone say `exchange`, and `markdown` with a `heading` says `append`.
+ * `exchange` takes `pieces`, the others `markdown`.
  */
-mode?: WriteMode, markdown?: string, 
+mode?: WriteMode, 
 /**
- * What a heading of the page says. The text goes to the end of what stands under it. Left out, it goes to the end
- * of the page.
+ * The text to add, or all of the new text.
+ */
+markdown?: string, 
+/**
+ * For `append`: the words of a heading, to add it under that.
  */
 heading?: HeadingWords, 
 /**
- * 1 to 50, and no two may overlap.
+ * For `exchange`: 1 to 50.
  */
 pieces?: Array<TextExchange>, 
 /**
- * Files for the text, up to 10. It shows one as `![a map](file:0)` or `[the plan](file:1)`, by its place in this list,
- * and those that it does not name go to its end.
+ * Up to 10. The text shows each by its place here, as `![a map](file:0)`, and the others at its end.
  */
 files?: Array<SentFile>, 
 /**
- * The version that was read: nothing is written if the page has another one by now. Left out, it is written
- * whatever is there.
+ * The `version` that you have read: refused if it is another one by now.
  */
 expected?: MarkdownVersion, };

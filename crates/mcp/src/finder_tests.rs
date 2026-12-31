@@ -124,7 +124,7 @@ async fn it_says_how_to_call_each_and_why_one_cannot_be() {
     );
     // What a list has is called by its name, in the usual list as in the one of all.
     let how = "by its own name, which is in your list";
-    for name in ["read_page", "trash_pages"] {
+    for name in ["read_page", "trash_pages", "set_page_access"] {
         assert_eq!(entry(name, &admin).await["call"], how, "{name}");
     }
     let query = ("find_tools", json!({ "query": "duplicate_page read_page" }));
@@ -133,15 +133,7 @@ async fn it_says_how_to_call_each_and_why_one_cannot_be() {
     for entry in told.unwrap()["tools"].as_array().unwrap() {
         assert_eq!(entry["call"], how, "{entry}");
     }
-    let for_all = entry("rename_group", &admin).await;
-    assert!(
-        for_all["call"]
-            .as_str()
-            .unwrap()
-            .contains("by its own name")
-    );
     let shares = entry("set_page_access", &admin).await;
-    assert!(shares["call"].as_str().unwrap().contains("by its own name"));
     assert_eq!(shares["input_schema"]["type"], "object");
 
     let reader = caller(TokenScope::Read);

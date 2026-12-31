@@ -24,8 +24,12 @@ const WORKSPACE: &str = "workspace_id";
 /// The one argument for a body that is a union, whose variants cannot be put side by side.
 const BODY: &str = "body";
 
-/// The type that says whether somebody is still typing. A program never is.
-const TYPING: &str = "Typing";
+/// The types of fields that a model is not offered: whether somebody is still typing, which it never is, and a comment as the
+/// pieces of a line, because it writes and reads one as Markdown.
+const NOT_FOR_A_MODEL: [&str; 2] = ["Typing", "CommentBody"];
+
+/// A field that says by id what another one says by name. A model has the name.
+const SAID_BY_NAME: &str = "tag_ids";
 
 /// Why a route cannot be a tool as it is.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -97,9 +101,15 @@ impl Input {
         let ours = |it: &&Described| it.name != WORKSPACE && !for_a_person(it) && !it.is_deprecated;
         for parameter in operation.parameters.iter().filter(ours) {
             let read = Parameter::read(parameter, schemas)?;
-            // A file with an address has a name without being given one.
-            let is_required = read.required && !(by_address.is_some() && read.name == file::NAME);
-            arguments.add(&read.name, described(parameter, schemas), is_required)?;
+            let mut schema = described(parameter, schemas);
+            let mut is_required = read.required;
+            if operation.body == Body::Bytes && read.name == SHOW {
+                schema = file::show();
+            } else if by_address.is_some() && read.name == file::NAME {
+                schema["description"] = file::ABOUT_NAME.into();
+                is_required = false;
+            }
+            arguments.add(&read.name, schema, is_required)?;
             parameters.push(read);
         }
         if excerpt::list_in(operation) == Some(Long::Cut) {
@@ -138,7 +148,8 @@ impl Input {
         let fields = schemas.fields(body);
         let mut written = schemas.written_out(body);
         for field in fields.iter().flat_map(|fields| &fields.all) {
-            if field.of.as_ref().is_some_and(|of| of.name() == TYPING) {
+            let is_of = |of: &SchemaRef| NOT_FOR_A_MODEL.contains(&of.name());
+            if field.of.as_ref().is_some_and(is_of) || field.name == SAID_BY_NAME {
                 leave_out(&field.name, &mut written.schema);
             }
         }
@@ -187,7 +198,7 @@ impl Input {
     }
 
     /// The call for a file: to the route that is sent it, or to the other one, whose body has what is in the query of the
-    /// first. A model that puts a file on a page wants it to be seen, so it has to say if not.
+    /// first. See [`file::show`].
     fn file_call(
         &self,
         (sent, by_address): (&Operation, Option<&Operation>),
@@ -356,6 +367,11 @@ fn described(parameter: &Described, schemas: &Schemas) -> Value {
     }
     if !parameter.description.is_empty() {
         schema["description"] = parameter.description.as_str().into();
+    }
+    // Only an argument may also be the address, not what is in the path of a request.
+    let takes_an_address = !is_list && IdText::of(one.name()) == IdText::IdOrAddress;
+    if takes_an_address && let Some(about) = schema["description"].as_str() {
+        schema["description"] = format!("{}, or its address.", about.trim_end_matches('.')).into();
     }
     schema
 }

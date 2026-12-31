@@ -13,8 +13,8 @@ use crate::reply::Reply;
 pub(crate) const SEARCH: &str = "search_pages";
 
 /// Said beside what the route says about itself.
-pub(crate) const ABOUT: &str =
-    "The answer says of each page what it takes to choose one. `read_page` has the rest.";
+pub(crate) const ABOUT: &str = "Use it whenever you have no id: `{\"text\": \"invoice\", \"edited_from\": \"2026-12-01\"}`. A page has to \
+     fit all of it. Without `text` the last edited come first. `read_page` has the text of one.";
 
 #[derive(Debug, Serialize)]
 struct ShortHit {

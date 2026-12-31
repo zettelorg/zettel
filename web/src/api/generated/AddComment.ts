@@ -8,13 +8,17 @@ import type { ThreadId } from "./ThreadId";
  * A comment on a page: an answer in the thread `thread_id`, or a new thread, about the words `quote` or about the whole
  * page. It says `markdown` or `text`, one of them.
  */
-export type AddComment = { markdown?: CommentMarkdown, 
+export type AddComment = { 
 /**
- * The words of the page that it is about, copied from there. They have to be in one place alone.
+ * Paragraphs with bold, italic, code, links and mentions.
+ */
+markdown?: CommentMarkdown, 
+/**
+ * Words of one paragraph, item or cell, copied from the page, and there only once.
  */
 quote?: QuotedWords, 
 /**
- * The thread that it answers in.
+ * From `list_threads`.
  */
 thread_id?: ThreadId, 
 /**

@@ -1,21 +1,18 @@
-=== read, a space, tools=core: 9 tools, 7756 characters
+=== read, a space, tools=core: 6 tools, 5085 characters
 find_tools
-get_page
-get_token
-list_page_tree
-list_recent_pages
-list_spaces
+get_page_tree
+list_threads
 read_page
 run_read_tool
 search_pages
 
-=== read, a space, tools=all: 25 tools, 15561 characters
+=== read, a space, tools=all: 24 tools, 11431 characters
 find_tools
 get_notification_count
 get_page
 get_page_audience
-get_page_blocks
 get_page_recovery
+get_page_tree
 get_space_audience
 get_thread
 get_token
@@ -23,9 +20,7 @@ list_favorites
 list_files
 list_notifications
 list_page_backlinks
-list_page_tree
 list_pages
-list_previews
 list_recent_pages
 list_spaces
 list_tagged_pages
@@ -34,39 +29,41 @@ list_tags_on_page
 list_threads
 list_trashed_pages
 read_page
+run_read_tool
 search_pages
 
-=== write, a space, tools=core: 15 tools, 15314 characters
+=== write, a space, tools=core: 17 tools, 15488 characters
+add_comment
 change_page
 create_page
 find_tools
-get_page
-get_token
-list_page_tree
-list_recent_pages
-list_spaces
-move_page
+get_page_tree
+list_threads
+move_pages
 read_page
+restore_pages
+restore_version
 run_read_tool
 run_tool
 search_pages
-trash_page
+tag_pages
+trash_pages
+upload_file
 write_page
 
-=== write, a space, tools=all: 50 tools, 35057 characters
+=== write, a space, tools=all: 46 tools, 27084 characters
 add_comment
 change_comment
 change_page
 copy_files
 create_page
-create_thread
 duplicate_page
 find_tools
 get_notification_count
 get_page
 get_page_audience
-get_page_blocks
 get_page_recovery
+get_page_tree
 get_space_audience
 get_thread
 get_token
@@ -76,9 +73,7 @@ list_favorites
 list_files
 list_notifications
 list_page_backlinks
-list_page_tree
 list_pages
-list_previews
 list_recent_pages
 list_spaces
 list_tagged_pages
@@ -87,57 +82,50 @@ list_tags_on_page
 list_threads
 list_trashed_pages
 list_versions
-move_page
+move_pages
 read_page
 read_version
 rename_version
-restore_page
+restore_pages
 restore_version
+run_read_tool
+run_tool
 search_pages
 set_notification_state
 set_notifications_read
 set_thread_state
-tag_page
-trash_page
-trash_several_pages
-untag_page
+tag_pages
+trash_pages
 upload_file
 write_page
-write_page_blocks
 
-=== read, the workspace, tools=core: 9 tools, 7794 characters
+=== read, the workspace, tools=core: 6 tools, 5085 characters
 find_tools
-get_page
-get_token
-list_page_tree
-list_recent_pages
-list_spaces
+get_page_tree
+list_threads
 read_page
 run_read_tool
 search_pages
 
-=== read, the workspace, tools=all: 30 tools, 17187 characters
+=== read, the workspace, tools=all: 28 tools, 12563 characters
 find_tools
 get_notification_count
 get_page
 get_page_access
 get_page_audience
-get_page_blocks
 get_page_recovery
+get_page_tree
 get_space_access
 get_space_audience
 get_thread
 get_token
-get_workspace
 list_favorites
 list_files
 list_groups
 list_members
 list_notifications
 list_page_backlinks
-list_page_tree
 list_pages
-list_previews
 list_recent_pages
 list_spaces
 list_tagged_pages
@@ -146,26 +134,29 @@ list_tags_on_page
 list_threads
 list_trashed_pages
 read_page
+run_read_tool
 search_pages
 
-=== write, the workspace, tools=core: 15 tools, 15352 characters
+=== write, the workspace, tools=core: 17 tools, 15488 characters
+add_comment
 change_page
 create_page
 find_tools
-get_page
-get_token
-list_page_tree
-list_recent_pages
-list_spaces
-move_page
+get_page_tree
+list_threads
+move_pages
 read_page
+restore_pages
+restore_version
 run_read_tool
 run_tool
 search_pages
-trash_page
+tag_pages
+trash_pages
+upload_file
 write_page
 
-=== write, the workspace, tools=all: 57 tools, 37986 characters
+=== write, the workspace, tools=all: 52 tools, 29432 characters
 add_comment
 change_comment
 change_page
@@ -173,31 +164,27 @@ change_tag
 copy_files
 create_page
 create_tag
-create_thread
 duplicate_page
 find_tools
 get_notification_count
 get_page
 get_page_access
 get_page_audience
-get_page_blocks
 get_page_recovery
+get_page_tree
 get_space_access
 get_space_audience
 get_thread
 get_token
 get_version
 get_version_changes
-get_workspace
 list_favorites
 list_files
 list_groups
 list_members
 list_notifications
 list_page_backlinks
-list_page_tree
 list_pages
-list_previews
 list_recent_pages
 list_spaces
 list_tagged_pages
@@ -206,53 +193,44 @@ list_tags_on_page
 list_threads
 list_trashed_pages
 list_versions
-move_page
+move_pages
 read_page
 read_version
 rename_version
-restore_page
+restore_pages
 restore_version
+run_read_tool
+run_tool
 search_pages
 set_notification_state
 set_notifications_read
 set_thread_state
-tag_page
-trash_page
-trash_several_pages
-untag_page
+tag_pages
+trash_pages
 upload_file
 write_page
-write_page_blocks
 
-=== full, the workspace, tools=core: 26 tools, 22163 characters
+=== full, the workspace, tools=core: 18 tools, 16690 characters
+add_comment
 change_page
-change_space
 create_page
-delete_comment
-delete_page
-delete_space
-delete_thread
 find_tools
-get_page
-get_token
-inherit_page_access
-list_page_tree
-list_recent_pages
-list_spaces
-move_page
-move_page_changing_access
+get_page_tree
+list_threads
+move_pages
 read_page
-restore_page_changing_access
-restrict_page
+restore_pages
+restore_version
 run_read_tool
 run_tool
 search_pages
 set_page_access
-set_space_access
-trash_page
+tag_pages
+trash_pages
+upload_file
 write_page
 
-=== full, the workspace, tools=all: 68 tools, 44797 characters
+=== full, the workspace, tools=all: 61 tools, 34497 characters
 add_comment
 change_comment
 change_page
@@ -261,7 +239,6 @@ change_tag
 copy_files
 create_page
 create_tag
-create_thread
 delete_comment
 delete_page
 delete_space
@@ -272,15 +249,14 @@ get_notification_count
 get_page
 get_page_access
 get_page_audience
-get_page_blocks
 get_page_recovery
+get_page_tree
 get_space_access
 get_space_audience
 get_thread
 get_token
 get_version
 get_version_changes
-get_workspace
 inherit_page_access
 list_favorites
 list_files
@@ -288,9 +264,7 @@ list_groups
 list_members
 list_notifications
 list_page_backlinks
-list_page_tree
 list_pages
-list_previews
 list_recent_pages
 list_spaces
 list_tagged_pages
@@ -299,68 +273,47 @@ list_tags_on_page
 list_threads
 list_trashed_pages
 list_versions
-move_page
-move_page_changing_access
+move_pages
 read_page
 read_version
 rename_version
-restore_page
-restore_page_changing_access
+restore_pages
 restore_version
 restrict_page
+run_read_tool
+run_tool
 search_pages
 set_notification_state
 set_notifications_read
 set_page_access
 set_space_access
 set_thread_state
-tag_page
-trash_page
-trash_several_pages
-untag_page
+tag_pages
+trash_pages
 upload_file
 write_page
-write_page_blocks
 
-=== admin, the workspace, tools=core: 36 tools, 28076 characters
-add_group_member
-change_member_role
+=== admin, the workspace, tools=core: 18 tools, 16690 characters
+add_comment
 change_page
-change_space
-create_group
 create_page
-create_space
-delete_comment
-delete_group
-delete_page
-delete_space
-delete_tag
-delete_thread
 find_tools
-get_page
-get_token
-inherit_page_access
-list_page_tree
-list_recent_pages
-list_spaces
-move_page
-move_page_changing_access
+get_page_tree
+list_threads
+move_pages
 read_page
-rebuild_search
-remove_group_member
-rename_group
-rename_workspace
-restore_page_changing_access
-restrict_page
+restore_pages
+restore_version
 run_read_tool
 run_tool
 search_pages
 set_page_access
-set_space_access
-trash_page
+tag_pages
+trash_pages
+upload_file
 write_page
 
-=== admin, the workspace, tools=all: 81 tools, 51829 characters
+=== admin, the workspace, tools=all: 69 tools, 37906 characters
 add_comment
 add_group_member
 change_comment
@@ -373,7 +326,6 @@ create_group
 create_page
 create_space
 create_tag
-create_thread
 delete_comment
 delete_group
 delete_page
@@ -386,28 +338,22 @@ get_notification_count
 get_page
 get_page_access
 get_page_audience
-get_page_blocks
 get_page_recovery
-get_search_state
+get_page_tree
 get_space_access
 get_space_audience
 get_thread
 get_token
 get_version
 get_version_changes
-get_workspace
 inherit_page_access
-list_audit
 list_favorites
 list_files
 list_groups
-list_invites
 list_members
 list_notifications
 list_page_backlinks
-list_page_tree
 list_pages
-list_previews
 list_recent_pages
 list_spaces
 list_tagged_pages
@@ -416,30 +362,25 @@ list_tags_on_page
 list_threads
 list_trashed_pages
 list_versions
-move_page
-move_page_changing_access
+move_pages
 read_page
 read_version
-rebuild_search
 remove_group_member
 rename_group
 rename_version
-rename_workspace
-restore_page
-restore_page_changing_access
+restore_pages
 restore_version
 restrict_page
+run_read_tool
+run_tool
 search_pages
 set_notification_state
 set_notifications_read
 set_page_access
 set_space_access
 set_thread_state
-tag_page
-trash_page
-trash_several_pages
-untag_page
+tag_pages
+trash_pages
 upload_file
 write_page
-write_page_blocks
 

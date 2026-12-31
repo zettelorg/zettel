@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use zettel_api::{SpaceId, TokenScope};
 use zettel_ops::Exposure;
 
@@ -113,29 +113,33 @@ fn every_definition_is_written_down() {
     is_as_committed("definitions.txt", &text);
 }
 
-/// The same tools as a list shows them that has them in short.
+/// The same tools as the lists show them: the usual ones, which are whole, and the others, which are in short.
 #[test]
-fn every_tool_in_short_is_written_down() {
-    let mut text = String::new();
+fn every_tool_of_a_list_is_written_down() {
+    let [mut usual, mut short] = [String::new(), String::new()];
     for tool in tools().all() {
-        if !is_whole(tool) {
-            let definition = define(tool);
-            let schema = Value::Object((*definition.input_schema).clone());
-            text += &written_down(definition, &schema);
-        }
+        let definition = define(tool);
+        let schema = Value::Object((*definition.input_schema).clone());
+        let text = if tool.is_core() {
+            &mut usual
+        } else {
+            &mut short
+        };
+        *text += &written_down(definition, &schema);
     }
-    is_as_committed("short.txt", &text);
+    is_as_committed("usual.txt", &usual);
+    is_as_committed("short.txt", &short);
 }
 
 /// A route that is new adds one tool in short to the longest list, and no more than this.
-const MOST_OF_ONE: usize = 1100;
+const MOST_OF_ONE: usize = 950;
 
 /// So whoever adds a route hears that its first sentence or its plain arguments are too long, and not that there is
 /// no room for it.
 #[test]
 fn no_tool_in_short_is_long() {
     for tool in tools().all() {
-        if !is_whole(tool) {
+        if !tool.is_core() {
             let size = serde_json::to_string(&define(tool)).unwrap();
             let size = size.chars().count();
             assert!(size <= MOST_OF_ONE, "{}: {size}", tool.name());
@@ -182,7 +186,6 @@ fn every_list_is_written_down() {
 /// When the longest list is full, there are too many tools to choose from, however short each is. Then those that
 /// hardly anybody needs leave the list of `all` and are found and run as those of `core` are: `ONLY_FOUND` names what
 /// they are about. Do not cut a description for it.
-/// In the usual list of an admin only those are added that change something with a token of more than `write`.
 #[test]
 fn the_lists_stay_small() {
     // Also once every route is built: whoever writes a handler finds room for its tool.
@@ -191,16 +194,15 @@ fn the_lists_stay_small() {
             let listed = listed(&tools, &caller(scope), options);
             serde_json::to_string(&listed).unwrap().chars().count()
         };
-        // The usual tools are most of it, and are chosen one by one (`MAX_CORE`). A token that may do more than
-        // write adds what it was made for.
+        // They are chosen one by one (`MAX_CORE`). A token that may do more than write shares a page as well.
         let core = size(TokenScope::Write, CORE);
         assert!(core < 15_500, "{core}");
-        let core = size(TokenScope::Full, CORE);
-        assert!(core < 24_000, "{core}");
-        let core = size(TokenScope::Admin, CORE);
-        assert!(core < 30_000, "{core}");
+        for scope in [TokenScope::Full, TokenScope::Admin] {
+            let core = size(scope, CORE);
+            assert!(core < 16_700, "{core}");
+        }
         let all = size(TokenScope::Admin, ALL);
-        assert!(all < 60_000, "{all}");
+        assert!(all < 38_000, "{all}");
     }
 }
 
@@ -231,63 +233,97 @@ fn whatever_a_list_lacks_can_be_run_from_it() {
     }
 }
 
-/// The list of `all` has every tool under its name but those of the areas that no list has, and each of those
-/// areas is one that there will be tools about.
+/// The list of `all` has every tool under its name but those that are only found, and each area and each tool that is
+/// named there is one that there is, or will be.
 #[test]
-fn only_the_tools_of_some_areas_are_in_no_list() {
+fn only_what_is_named_is_in_no_list() {
     let [now, built] = now_and_once_built();
     for tools in [&now, &built] {
         let all = listed(tools, &caller(TokenScope::Admin), ALL);
         let all = names(&all);
         for tool in tools.all() {
-            let area = tool.route().group.as_str();
-            let is_away = ONLY_FOUND.contains(&area);
-            assert_eq!(all.contains(&tool.name()), !is_away, "{}", tool.name());
+            assert_eq!(
+                all.contains(&tool.name()),
+                !is_only_found(tool),
+                "{}",
+                tool.name()
+            );
         }
     }
     for area in ONLY_FOUND {
-        let mut away = built
-            .all()
-            .iter()
-            .filter(|tool| !is_listed(tool, Shown::All));
+        let mut all = built.all().iter();
         assert!(
-            away.any(|tool| tool.route().group.as_str() == area),
+            all.any(|tool| tool.route().group.as_str() == area),
             "{area}"
+        );
+    }
+    for name in ONLY_FOUND_ALONE {
+        assert!(built.find(name).is_some_and(is_only_found), "{name}");
+    }
+}
+
+/// What a client has at first is the same few tools for everybody, as far as their token goes: with one that only reads those
+/// that read, and with one that shares the one that shares a page.
+#[test]
+fn the_usual_list_has_the_tools_of_every_day() {
+    let tools = tools();
+    let reads = [
+        "find_tools",
+        "get_page_tree",
+        "list_threads",
+        "read_page",
+        "run_read_tool",
+        "search_pages",
+    ];
+    let writes = [
+        "add_comment",
+        "change_page",
+        "create_page",
+        "move_pages",
+        "restore_pages",
+        "restore_version",
+        "run_tool",
+        "tag_pages",
+        "trash_pages",
+        "upload_file",
+        "write_page",
+    ];
+    for caller in callers() {
+        let mut expected = reads.to_vec();
+        if caller.scope >= TokenScope::Write {
+            expected.extend(writes);
+        }
+        if caller.scope >= TokenScope::Full {
+            expected.push("set_page_access");
+        }
+        expected.sort_unstable();
+        assert_eq!(
+            names(&listed(&tools, &caller, CORE)),
+            expected,
+            "{caller:?}"
         );
     }
 }
 
-/// Whoever made a token of more than `write` made it for these, so they are in front of the model in every list.
+/// Some tools say that a client is to have them from the start. That is all that any of them says beside the protocol: no
+/// client is told to ask a person, because whoever made the token has said what it may do.
 #[test]
-fn whatever_takes_more_than_writing_is_in_the_usual_list() {
-    for tools in now_and_once_built() {
-        let mut count = 0;
-        for tool in tools.all() {
-            let is_found = ONLY_FOUND.contains(&tool.route().group.as_str());
-            let is_grave = match tool.effect() {
-                Effect::Share | Effect::Destroy => true,
-                Effect::Add | Effect::Change => tool.needs() > TokenScope::Write,
-                Effect::Read => false,
-            };
-            let is_there = !is_found && (is_grave || tool.is_core());
-            assert_eq!(is_listed(tool, Shown::Core), is_there, "{}", tool.name());
-            count += usize::from(is_there && is_grave);
-        }
-        assert!(count > 10, "{count}");
-    }
-}
-
-/// No client is told to ask a person: whoever made the token has said what it may do.
-#[test]
-fn no_definition_asks_for_a_person() {
+fn a_definition_says_only_that_it_is_to_be_there_from_the_start() {
     for tools in now_and_once_built() {
         for (caller, options) in callers()
             .into_iter()
             .flat_map(|caller| [CORE, ALL].map(|options| (caller.clone(), options)))
         {
             for definition in listed(&tools, &caller, options) {
-                assert_eq!(definition.meta, None, "{}", definition.name);
+                let name = definition.name.as_ref();
+                let mark = json!({ ALWAYS_LOAD: true });
+                let expected = ALWAYS_THERE.contains(&name).then_some(mark);
+                let said = definition.meta.map(|meta| Value::Object(meta.0));
+                assert_eq!(said, expected, "{name}");
             }
+        }
+        for name in ALWAYS_THERE {
+            assert!(tools.find(name).is_some_and(Tool::is_core), "{name}");
         }
     }
 }
@@ -334,10 +370,14 @@ fn a_tool_that_answers_with_text_of_strangers_says_so() {
     }
     open.sort();
     open.dedup();
-    assert_eq!(open, ["list_previews", "run_read_tool", "run_tool"]);
+    // The one tool that does it is in no list.
+    assert_eq!(open, ["run_read_tool", "run_tool"]);
     for name in STRANGERS_SPEAK {
         let tool = tools.find(name).unwrap();
         assert!(tool.text().contains(OF_STRANGERS), "{name}");
+        let short = define(tool);
+        assert!(short.description.unwrap().contains(OF_STRANGERS), "{name}");
+        assert_eq!(short.annotations.unwrap().open_world_hint, Some(true));
         assert_eq!(tool.effect(), Effect::Read, "{name}");
     }
 }
@@ -352,11 +392,12 @@ fn hints_follow_the_effect() {
             hints.open_world_hint,
         )
     };
-    let of = |reads, may_destroy| (Some(reads), Some(may_destroy), Some(false));
-    assert_eq!(hint(Effect::Read), of(true, false));
-    assert_eq!(hint(Effect::Add), of(false, false));
+    let of = |reads, may_destroy| (Some(reads), may_destroy, Some(false));
+    assert_eq!(hint(Effect::Read), of(true, None));
+    assert_eq!(hint(Effect::Add), of(false, Some(false)));
     for effect in [Effect::Change, Effect::Share, Effect::Destroy] {
-        assert_eq!(hint(effect), of(false, true), "{effect}");
+        // The protocol takes it for one that can destroy.
+        assert_eq!(hint(effect), of(false, None), "{effect}");
     }
     let tools = tools();
     let is_repeatable = |name: &str| {
@@ -418,9 +459,18 @@ fn the_document_for_people_says_what_the_lists_have() {
         .all()
         .iter()
         .filter(|tool| !is_listed(tool, Shown::All));
-    let areas = in_no_list.map(|tool| tool.route().group.as_str().to_owned());
+    let (alone, areas): (Vec<_>, Vec<_>) =
+        in_no_list.partition(|tool| ONLY_FOUND_ALONE.contains(&tool.name()));
+    let areas = areas
+        .iter()
+        .map(|tool| tool.route().group.as_str().to_owned());
     assert_eq!(
         said_after("Areas whose tools are in no list, in this version:"),
         or_none(areas.collect())
+    );
+    let alone = alone.iter().map(|tool| format!("`{}`", tool.name()));
+    assert_eq!(
+        said_after("Single tools that are in no list:"),
+        or_none(alone.collect())
     );
 }

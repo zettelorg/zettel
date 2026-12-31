@@ -8,7 +8,7 @@ import type { WebLink } from "./WebLink";
  */
 export type FetchFile = { 
 /**
- * The address of the file itself, not of a page that shows it.
+ * The address of the file, not of a page that shows it.
  */
 url: WebLink, 
 /**

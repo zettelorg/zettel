@@ -14,16 +14,17 @@ use crate::error::Refusals;
 use crate::http::{Body, Publishing, Query};
 use crate::{ApiError, AppState};
 
-/// Moves pages, and everything below them, to another place: 1 to 100 of them, or none if one cannot go.
+/// Moves up to 100 pages, with everything below them, to another place: all, or none.
 ///
-/// `parent_page_id` or `space_id` says what they go in, or `before_page_id` or `after_page_id` which page they go beside.
-/// If one of the first two is sent with one of the last two, the page beside which they go has to be there still, or
-/// nothing is moved (`bad_request`). They stand there in the order of `page_ids`. A page that is named twice counts once, where it is
-/// named first. One that is below another one of them goes along with that and stays in it (`went_along`): to have it
-/// beside the other one, move it by itself. It takes `edit` on each page and on where they go. A move that changes who can
-/// see a page takes `full` on it as well, for a token the scope `full`, and the answer says then who has come and who has
-/// gone (`readers`: the first 25 of them, and how many others). With `access_change` as `ask` it moves nothing then, and answers `access_would_change`. `was` says
-/// where the pages were: to undo the move, call this again with each of its entries, as it is.
+/// `{"page_ids": ["…"], "parent_page_id": "…"}`: say where in one way. If other people can read them there, `readers`
+/// says who: tell the person. That takes the scope `full`. To undo it, send each entry of `was` back.
+///
+/// It takes `edit` on each page and on where they go, and `full` on a page whose readers change. `readers` has the first
+/// 25 of them, and how many others. With `access_change` as `ask` nothing is moved then, and the answer is
+/// `access_would_change`. If two places are sent, the page beside which they go has to be in the other one still, or
+/// nothing is moved (`bad_request`). A page that is named twice counts once, where it is named first. One that is below
+/// another one of them goes along with that and stays in it (`went_along`): to have it beside the other one, move it by
+/// itself.
 ///
 /// An error about some of the pages has the field `page_ids` and the code of the first one, and names all of these in
 /// `message`, each with its reason: `not_found` for those that are not there or that you cannot see, `page_trashed` for
@@ -66,14 +67,14 @@ pub(crate) async fn move_pages(
     Ok(Json(state.db().move_pages(&scope, &to).await?))
 }
 
-/// Puts pages and everything below them in the trash: 1 to 100 of them, or none if one cannot go.
+/// Puts up to 100 pages, with everything below them, in the trash: all, or none.
 ///
-/// Nothing is deleted: `restore_pages` with the same `page_ids` brings all of it back. A page that is named twice counts
-/// once. One that is below another one of them goes along with that, and comes back with it (`went_along`). It takes `edit`
-/// on each page.
-/// An error about some of the pages has the code of the first one, and names all of these in `message`, each with its
-/// reason: `not_found` for those that are not there or that you cannot see, `page_trashed` for those that are in the
-/// trash already.
+/// `restore_pages` with the same ids brings them back.
+///
+/// Nothing is deleted. It takes `edit` on each page. A page that is named twice counts once. One that is below another
+/// one of them goes along with that, and comes back with it (`went_along`). An error about some of the pages has the code
+/// of the first one, and names all of these in `message`, each with its reason: `not_found` for those that are not there
+/// or that you cannot see, `page_trashed` for those that are in the trash already.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/trash",
@@ -104,15 +105,15 @@ pub(crate) async fn trash_pages(
     Ok(Json(state.db().trash_pages(&scope, &pages).await?))
 }
 
-/// Takes pages out of the trash, each with what went there together with it: 1 to 100 of them, or none if one cannot come.
+/// Takes up to 100 pages out of the trash, with what went there with them: all, or none.
 ///
-/// Each goes back to where it was if nothing else is said. With `parent_page_id`, `space_id`, `before_page_id` or
-/// `after_page_id` they go to that place, in the order of `page_ids` and by the rules of `move_pages`,
-/// `access_would_change` included. A page that is named twice counts once. One that is below another one of them stays in
-/// that: it comes back with it (`went_along`), or goes back into it if it was put in the trash by itself. It takes `edit`
-/// on each page. If other people can see them there, the answer says who has come and who has gone
-/// (`readers`: the first 25 of them, and how many others). `was` says where they were, if they went to another place: to undo that,
-/// send each entry to `move_pages`, as it is.
+/// They go back to where they were, or to the one place that you say. `list_trashed_pages` has what is in the trash.
+///
+/// They stand there in the order of `page_ids`, by the rules of `move_pages`, `access_would_change` included. A page that
+/// is named twice counts once. One that is below another one of them stays in that: it comes back with it (`went_along`),
+/// or goes back into it if it was put in the trash by itself. It takes `edit` on each page. If other people can see them
+/// there, the answer says who has come and who has gone (`readers`: the first 25 of them, and how many others). `was`
+/// says where they were, if they went to another place: to undo that, send each entry to `move_pages`, as it is.
 ///
 /// An error about some of the pages has the field `page_ids` and the code of the first one, and names all of these in
 /// `message`, each with its reason: `not_found` for those that are not there or that you cannot see, `conflict` for
@@ -130,6 +131,7 @@ pub(crate) async fn trash_pages(
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
         ("x-in-space" = json!(true)),
+        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),

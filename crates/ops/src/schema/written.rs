@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
-use super::{SchemaRef, Schemas, both, children, reference};
+use super::{SchemaRef, Schemas, children, reference};
 
 /// The references in `schema` and in `defs` are `#/$defs/<name>`, so `defs` belongs in the `$defs` of
 /// whatever the schema is put into. Two of them can be put together: a name means the same in both.
@@ -71,12 +71,11 @@ impl Schemas {
     }
 }
 
-/// `whole` in the place of the reference `here`, with its description and whatever else is beside it.
+/// `whole` in the place of the reference `here`, with whatever is beside it. What is said here about this use of a type stands
+/// in place of what the type says about every use.
 fn with_what_is_said_here(mut whole: Value, here: Value) -> Value {
-    let description = both(here["description"].as_str(), whole["description"].as_str());
     if let (Some(whole), Value::Object(here)) = (whole.as_object_mut(), here) {
         whole.extend(here.into_iter().filter(|(keyword, _)| keyword != "$ref"));
-        whole.extend(description.map(|text| ("description".to_owned(), text.into())));
     }
     whole
 }

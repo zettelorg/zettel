@@ -40,7 +40,7 @@ async fn changes(way: Way) -> Result<()> {
     let tools = desk.assistant.tools().await?;
     for tool in [
         "get_page_tree",
-        "get_page",
+        "read_page",
         "change_page",
         "set_page_access",
     ] {
@@ -112,9 +112,7 @@ async fn undo(desk: &Desk, page: PageId) -> Result<()> {
     let written = done(desk, "write_page", all).await?;
     ensure!(text().await? != before, "{written}");
     let version = json!({ "page_id": page, "version_id": written["undo_version_id"] });
-    // The usual list does not have this one.
-    let restore = json!({ "name": "restore_version", "arguments": version });
-    done(desk, "run_tool", restore).await?;
+    done(desk, "restore_version", version).await?;
     ensure!(text().await? == before, "the text is not back");
 
     let change = json!({ "page_id": page, "title": "Budget", "icon": "\u{1f4b0}" });

@@ -3,6 +3,7 @@ import type { RestrictKeep } from "./RestrictKeep";
 
 export type RestrictPage = { 
 /**
- * Left out, it is `current_people`.
+ * `only_me`, or `current_people`: everyone who can open it now, with the level they have. Left out, it is
+ * `current_people`.
  */
 keep: RestrictKeep, };

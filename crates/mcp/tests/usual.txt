@@ -1,0 +1,719 @@
+=== add_comment
+Comments on a page, on some words of it, or in a thread.
+
+`{"page_id": "…", "quote": "next Tuesday", "markdown": "The 14th?"}` is about these words. With `thread_id` it answers
+there, with neither it is about the whole page.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "markdown": {
+      "description": "Paragraphs with bold, italic, code, links and mentions.",
+      "type": "string"
+    },
+    "page_id": {
+      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "quote": {
+      "description": "Words of one paragraph, item or cell, copied from the page, and there only once.",
+      "type": "string"
+    },
+    "thread_id": {
+      "description": "From `list_threads`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== change_page
+Changes the title, the icon or the other names of a page.
+
+What is left out stays. To undo it, send the `was` of the answer back with the `page_id`.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{"anthropic/alwaysLoad":true}
+{
+  "properties": {
+    "expected_icon": {
+      "description": "From a `was`: what `icon` may replace.",
+      "type": "string"
+    },
+    "expected_other_names": {
+      "description": "From a `was`: what `other_names` may replace.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "expected_titles": {
+      "description": "From a `was`: what `title` may replace.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "icon": {
+      "description": "An emoji; `\"\"` for none.",
+      "type": "string"
+    },
+    "other_names": {
+      "description": "All other names that search finds it by; `[]` for none.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "page_id": {
+      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "title": {
+      "description": "On one line.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== create_page
+Makes a page, with its text, tags and files.
+
+`{"title": "Packing list", "parent_page_id": "…", "markdown": "- [ ] Tent", "tags": ["Travel"]}`: say where in one
+way. The answer has its `id` and `url`. `still_fetching`: send the same again.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{"anthropic/alwaysLoad":true}
+{
+  "properties": {
+    "after_page_id": {
+      "description": "Goes directly after this page.",
+      "type": "string"
+    },
+    "before_page_id": {
+      "description": "Goes directly before this page.",
+      "type": "string"
+    },
+    "files": {
+      "description": "Up to 10. The text shows each by its place here, as `![a map](file:0)`, and the others at its end.",
+      "items": {
+        "properties": {
+          "content": {
+            "description": "Base64, up to 700 KiB, if it has no address.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Needed with `content`.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Its address on the web.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "icon": {
+      "description": "An emoji.",
+      "type": "string"
+    },
+    "markdown": {
+      "description": "The text, without the title.",
+      "type": "string"
+    },
+    "parent_page_id": {
+      "description": "Goes into this page: its id or address.",
+      "type": "string"
+    },
+    "position": {
+      "description": "`last` by default.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "space_id": {
+      "description": "Goes to the top of this space.",
+      "type": "string"
+    },
+    "tags": {
+      "description": "Names of tags. A new name makes a tag.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "title": {
+      "description": "On one line.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "type": "object"
+}
+
+=== get_page_tree
+Shows the tree of pages: of all spaces, of one, or below some pages.
+
+Each line of `tree` has a title and its id in the last brackets, indented below what it is in. `+5`: 5 pages are directly below, and none is shown. To read on, send all ids with a `+` together as `page_ids`; one with `space` in its brackets goes alone, as `space_id`. `+5 rows` is a database: send its id only for its rows. If `next` is not null, send it as `after` and say no place. For everything, send `depth` 5 and `limit` 500 each time.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{"anthropic/alwaysLoad":true}
+{
+  "properties": {
+    "after": {
+      "description": "The `next` of the answer before",
+      "type": "string"
+    },
+    "depth": {
+      "description": "1 to 5 levels below the first; 3 by default",
+      "type": "integer"
+    },
+    "limit": {
+      "description": "1 to 500 items; 300 by default",
+      "type": "integer"
+    },
+    "page_ids": {
+      "description": "1 to 100 pages, to show what is below them",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "space_id": {
+      "description": "Only what is in this space",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+
+=== list_threads
+Lists the comments on a page by their threads, oldest first.
+
+Each has its first and its newest comment: `get_thread` has all of them. To answer, send its `id` to `add_comment` as
+`thread_id`.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "properties": {
+    "after": {
+      "description": "The `next` of the answer before",
+      "type": "string"
+    },
+    "limit": {
+      "description": "1 to 25 items; 25 by default",
+      "type": "integer"
+    },
+    "page_id": {
+      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "state": {
+      "description": "`open` by default",
+      "enum": [
+        "open",
+        "resolved"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== move_pages
+Moves up to 100 pages, with everything below them, to another place: all, or none.
+
+`{"page_ids": ["…"], "parent_page_id": "…"}`: say where in one way. If other people can read them there, `readers`
+says who: tell the person. That takes the scope `full`. To undo it, send each entry of `was` back.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{"anthropic/alwaysLoad":true}
+{
+  "properties": {
+    "access_change": {
+      "description": "`ask` moves nothing if the readers would change.",
+      "enum": [
+        "ask",
+        "accept"
+      ],
+      "type": "string"
+    },
+    "after_page_id": {
+      "description": "They go directly after this page.",
+      "type": "string"
+    },
+    "before_page_id": {
+      "description": "They go directly before this page.",
+      "type": "string"
+    },
+    "page_ids": {
+      "description": "1 to 100 ids or addresses of pages.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "parent_page_id": {
+      "description": "They go into this page: its id or address.",
+      "type": "string"
+    },
+    "position": {
+      "description": "`last` by default.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "space_id": {
+      "description": "They go to the top of this space.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_ids"
+  ],
+  "type": "object"
+}
+
+=== read_page
+Reads a page as Markdown, with its title, place, tags and the first 50 pages below it.
+
+Read a page before you change its text. If `parts` is more than 1, ask for the others with `part`.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{"anthropic/alwaysLoad":true}
+{
+  "properties": {
+    "expected": {
+      "description": "The `version` of the part before: refused if the page has changed",
+      "type": "string"
+    },
+    "page_id": {
+      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "part": {
+      "description": "Of a long text; 1 is the first",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== restore_pages
+Takes up to 100 pages out of the trash, with what went there with them: all, or none.
+
+They go back to where they were, or to the one place that you say. `list_trashed_pages` has what is in the trash.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "access_change": {
+      "description": "`ask` moves nothing if the readers would change.",
+      "enum": [
+        "ask",
+        "accept"
+      ],
+      "type": "string"
+    },
+    "after_page_id": {
+      "description": "They go directly after this page.",
+      "type": "string"
+    },
+    "before_page_id": {
+      "description": "They go directly before this page.",
+      "type": "string"
+    },
+    "page_ids": {
+      "description": "1 to 100 ids or addresses of pages.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "parent_page_id": {
+      "description": "They go into this page: its id or address.",
+      "type": "string"
+    },
+    "position": {
+      "description": "`last` by default.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "space_id": {
+      "description": "They go to the top of this space.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_ids"
+  ],
+  "type": "object"
+}
+
+=== restore_version
+Puts the text of a page back as an older version has it.
+
+Undoes a `write_page` with the `undo_version_id` of its answer. The `kept` of this answer undoes this.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "page_id": {
+      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "version_id": {
+      "description": "A version of a page: an `undo_version_id`, or one of `list_versions`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id"
+  ],
+  "type": "object"
+}
+
+=== search_pages
+Finds pages by words, place, tag, person or date, up to 20 at a time.
+
+Use it whenever you have no id: `{"text": "invoice", "edited_from": "2026-12-01"}`. A page has to fit all of it. Without `text` the last edited come first. `read_page` has the text of one.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{"anthropic/alwaysLoad":true}
+{
+  "properties": {
+    "after": {
+      "description": "The `next` of the answer before.",
+      "type": "string"
+    },
+    "below_page_ids": {
+      "description": "Below one of these pages, at any depth.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "created_by_ids": {
+      "description": "Made by one of these people, from `list_members`.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "created_from": {
+      "description": "Made on this day or later.",
+      "type": "string"
+    },
+    "created_to": {
+      "description": "Made on this day or before.",
+      "type": "string"
+    },
+    "edited_from": {
+      "description": "Edited last on this day (UTC) or later.",
+      "type": "string"
+    },
+    "edited_to": {
+      "description": "Edited last on this day or before.",
+      "type": "string"
+    },
+    "limit": {
+      "description": "1 to 20 pages; 20 by default.",
+      "type": "integer"
+    },
+    "sort": {
+      "description": "`best` by default.",
+      "enum": [
+        "best",
+        "edited_newest",
+        "edited_oldest",
+        "created_newest",
+        "created_oldest"
+      ],
+      "type": "string"
+    },
+    "space_ids": {
+      "description": "In one of these spaces.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "tags": {
+      "description": "With one of the tags of these names.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "text": {
+      "description": "The words to look for.",
+      "type": "string"
+    },
+    "title_only": {
+      "description": "`true`: only in titles and other names.",
+      "type": "boolean"
+    }
+  },
+  "type": "object"
+}
+
+=== set_page_access
+Shares a page with someone, changes their level, or stops sharing it with them.
+
+`{"page_id": "…", "person": "Bob Miller", "level": "edit"}`: say who in one way. It counts for the pages below too.
+`readers` in the answer says who can do more or less than before: tell the person.
+
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
+{
+  "properties": {
+    "email": {
+      "description": "A member, by their email address.",
+      "type": "string"
+    },
+    "everyone": {
+      "description": "`true` for everybody in the workspace but guests.",
+      "type": "boolean"
+    },
+    "group_id": {
+      "description": "A group, from `list_groups`.",
+      "type": "string"
+    },
+    "level": {
+      "description": "Each level includes the ones before it. `none` takes away what they have here, not what a group or everyone has.",
+      "enum": [
+        "none",
+        "view",
+        "comment",
+        "edit",
+        "full"
+      ],
+      "type": "string"
+    },
+    "page_id": {
+      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "person": {
+      "description": "A member, by their whole name.",
+      "type": "string"
+    },
+    "user_id": {
+      "description": "A member, from `list_members`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "level"
+  ],
+  "type": "object"
+}
+
+=== tag_pages
+Puts tags on up to 100 pages and takes others off, by name: on all, or on none.
+
+`list_tags` says which there are. `was` in the answer has the tags before.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "add": {
+      "description": "Names of tags. A new name makes a tag.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "page_ids": {
+      "description": "1 to 100 ids or addresses of pages.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "remove": {
+      "description": "Names of tags to take off.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "page_ids"
+  ],
+  "type": "object"
+}
+
+=== trash_pages
+Puts up to 100 pages, with everything below them, in the trash: all, or none.
+
+`restore_pages` with the same ids brings them back.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{"anthropic/alwaysLoad":true}
+{
+  "properties": {
+    "page_ids": {
+      "description": "1 to 100 ids or addresses of pages.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "page_ids"
+  ],
+  "type": "object"
+}
+
+=== upload_file
+Puts a file on a page.
+
+The page shows it at its end. To have it elsewhere, use `files` of `write_page`. `still_fetching`: send the same again.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "content": {
+      "description": "Base64, up to 700 KiB, if it has no address",
+      "type": "string"
+    },
+    "name": {
+      "description": "Needed with `content`",
+      "type": "string"
+    },
+    "page_id": {
+      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "show": {
+      "description": "`false` only stores it",
+      "type": "boolean"
+    },
+    "url": {
+      "description": "The address of the file, not of a page that shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== write_page
+Adds text to a page, exchanges pieces of it, or replaces all of it.
+
+A small change: `{"page_id": "…", "mode": "exchange", "pieces": [{"old": "at 9", "new": "at 10"}]}`. An `append` needs no
+reading before. To undo it, send `undo_version_id` to `restore_version`, or exchange what you added for `""`.
+`still_fetching`: send the same again.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{"anthropic/alwaysLoad":true}
+{
+  "properties": {
+    "expected": {
+      "description": "The `version` that you have read: refused if it is another one by now.",
+      "type": "string"
+    },
+    "files": {
+      "description": "Up to 10. The text shows each by its place here, as `![a map](file:0)`, and the others at its end.",
+      "items": {
+        "properties": {
+          "content": {
+            "description": "Base64, up to 700 KiB, if it has no address.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Needed with `content`.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Its address on the web.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "heading": {
+      "description": "For `append`: the words of a heading, to add it under that.",
+      "type": "string"
+    },
+    "markdown": {
+      "description": "The text to add, or all of the new text.",
+      "type": "string"
+    },
+    "mode": {
+      "description": "`exchange` takes `pieces`, the others `markdown`.",
+      "enum": [
+        "append",
+        "replace",
+        "exchange"
+      ],
+      "type": "string"
+    },
+    "page_id": {
+      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "pieces": {
+      "description": "For `exchange`: 1 to 50.",
+      "items": {
+        "properties": {
+          "all": {
+            "description": "`true` changes it wherever it is.",
+            "type": "boolean"
+          },
+          "new": {
+            "description": "`\"\"` takes it away.",
+            "type": "string"
+          },
+          "old": {
+            "description": "Just as `read_page` shows it, and there only once.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "old",
+          "new"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+

@@ -175,7 +175,7 @@ fn every_rule_is_enforced() {
             "`x-mcp: core` is for",
         ),
         (
-            json!({ "x-effect": "share", "x-mcp": "core" }),
+            json!({ "x-effect": "destroy", "x-token": "full", "x-mcp": "core" }),
             "`x-mcp: core` is for",
         ),
         (
@@ -435,7 +435,7 @@ fn only_so_many_tools_are_in_the_first_list() {
     let found = problems(&routes);
     assert_eq!(
         found,
-        ["the document: 21 routes are `x-mcp: core`; at most 20 may be"]
+        ["the document: 16 routes are `x-mcp: core`; at most 15 may be"]
     );
 }
 

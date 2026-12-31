@@ -104,15 +104,17 @@ impl From<KnownTitles> for Vec<PageTitle> {
 /// `expected_other_names` say what may be replaced, each beside the one that it is about. Left out, the last change wins.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
 pub struct ChangePage {
+    /// On one line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub title: Option<PageTitle>,
+    /// An emoji; `""` for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub icon: Option<IconOrNone>,
-    /// All the other names there are to be, at most 10. `[]` takes them away.
+    /// All other names that search finds it by; `[]` for none.
     #[serde(
         default,
         deserialize_with = "some_names",
@@ -121,19 +123,17 @@ pub struct ChangePage {
     #[schema(nullable = false, max_items = 10)]
     #[ts(optional)]
     pub other_names: Option<Vec<OtherName>>,
-    /// The titles that `title` may replace. If the page has another one by now, nothing is changed, and the answer is
-    /// `title_changed`.
+    /// From a `was`: what `title` may replace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub expected_titles: Option<KnownTitles>,
-    /// The icon that `icon` may replace, `""` for none. If the page has another one by now: `value_changed`.
+    /// From a `was`: what `icon` may replace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub expected_icon: Option<IconOrNone>,
-    /// The other names that `other_names` may replace, all of them in their order. If the page has others by now:
-    /// `value_changed`.
+    /// From a `was`: what `other_names` may replace.
     #[serde(
         default,
         deserialize_with = "some_names",

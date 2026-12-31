@@ -17,7 +17,7 @@ pub(crate) struct MemberPath {
     pub(crate) user_id: UserId,
 }
 
-/// The people in the workspace, by name.
+/// Lists the people in this workspace by name, each with the `user_id` that others take.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/members",

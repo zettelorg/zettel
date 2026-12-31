@@ -3,6 +3,6 @@ import type { SubpageCopy } from "./SubpageCopy";
 
 export type DuplicatePage = { 
 /**
- * Left out, it is `none`.
+ * `all` copies the pages below it too, but for those with a restricted access list. Left out, it is `none`.
  */
 subpages: SubpageCopy, };

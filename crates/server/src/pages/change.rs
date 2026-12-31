@@ -15,18 +15,19 @@ use crate::http::{AnswerBy, Body, PathParams, Publishing, Query};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState, content};
 
-/// Makes a page in a space or below another page.
+/// Makes a page, with its text, tags and files.
 ///
-/// `parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.
-/// That takes `edit` on the page or the space it goes in. If two of them are sent, a page beside which it goes has to be
-/// in the other one. `tags` are names: `list_tags` says which there are. A name that differs from one of those only in case
-/// or accents is that one, and any other makes a new tag, but not for a guest and not for a token for one space: they are
-/// told which name is unknown (`not_found`). The page, its text, its tags and its `files` are stored together, or nothing is, and
-/// `lost` names what of the text a page cannot hold. If one of the `files` does not come, there is no page, and the error says
-/// what to do. `still_fetching`: one has not come yet. Leave the title out of the `markdown`: the page shows it above its
-/// text, and a first heading that says the same is left out. `page_trashed`: the parent is in the trash, or the page to
-/// go before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else. `payload_too_large`: the request has over
-/// 1 MiB, or the text is too much for one page.
+/// `{"title": "Packing list", "parent_page_id": "…", "markdown": "- [ ] Tent", "tags": ["Travel"]}`: say where in one
+/// way. The answer has its `id` and `url`. `still_fetching`: send the same again.
+///
+/// `still_fetching`: one of the `files` is on its way. It takes `edit` on the page or the space it goes in. If two places
+/// are sent, the page beside which it goes has to be in the other one. A name in `tags` that differs from one of
+/// `list_tags` only in case or accents is that tag, and any other makes a new one, but not for a guest and not for a
+/// token for one space: they are told which name is unknown (`not_found`). `lost` names what of the text a page cannot
+/// hold. A first heading of the `markdown` that says the same as the title is left out. If one of the `files` does not
+/// come, there is no page, and the error says what to do. `page_trashed`: the parent is in the trash, or the page to go
+/// before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else.
+/// `payload_too_large`: the request has over 1 MiB, or the text is too much for one page.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages",
@@ -59,14 +60,14 @@ pub(crate) async fn create_page(
     Ok((StatusCode::CREATED, Json(page)))
 }
 
-/// Changes the title, the icon or the other names of a page, or several of them.
+/// Changes the title, the icon or the other names of a page.
 ///
-/// What is left out stays. An `icon` of `""` and `other_names` of `[]` take away what is there. All of it is changed, or
-/// nothing is. `was` in the answer has what is another one now, as it was before: send it back to undo the change. It says
-/// with `expected_titles`, `expected_icon` and `expected_other_names` what it may replace, so it replaces nothing that
-/// somebody has written since. `title_changed`: the page has a title that is not among the `expected_titles`.
-/// `value_changed`: the same for its icon and its other names.
-/// `page_trashed`: the page is in the trash.
+/// What is left out stays. To undo it, send the `was` of the answer back with the `page_id`.
+///
+/// All of it is changed, or nothing is. `was` says with `expected_titles`, `expected_icon` and `expected_other_names`
+/// what it may replace, so it replaces nothing that somebody has written since. `title_changed`: the page has a title
+/// that is not among the `expected_titles`. `value_changed`: the same for its icon and its other names. `page_trashed`:
+/// the page is in the trash.
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}",
@@ -104,12 +105,14 @@ pub(crate) async fn change_page(
 ///
 /// `parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.
 /// If one of the first two is sent with one of the last two, the page beside which it goes has to be there still, or
-/// nothing is moved (`bad_request`). It takes `edit` on the page and on where it goes. A move that changes who can see the page takes `full` on it as well, for a token the scope
-/// `full`, and the answer says then who has come and who has gone (`readers`: the first 25 of them, and how many others). With `access_change` as `ask` it moves
-/// nothing then, and answers `access_would_change`. If a public link shows the page there, and did not before, that takes
-/// `full` as well and is `would_be_public`: only a person can agree to it. `conflict`: the page would be below itself.
-/// `page_trashed`: the page, its new parent or the page to go before or after is in the trash. `too_many_pages`: more pages would go to another space, or
-/// get other readers, than one move takes along. `was` in the answer is where the page was: send it back to undo the move.
+/// nothing is moved (`bad_request`). It takes `edit` on the page and on where it goes. A move that changes who can see
+/// the page takes `full` on it as well, for a token the scope `full`, and the answer says then who has come and who has
+/// gone (`readers`: the first 25 of them, and how many others). With `access_change` as `ask` it moves nothing then, and
+/// answers `access_would_change`. If a public link shows the page there, and did not before, that takes `full` as well
+/// and is `would_be_public`: only a person can agree to it. `conflict`: the page would be below itself. `page_trashed`:
+/// the page, its new parent or the page to go before or after is in the trash. `too_many_pages`: more pages would go to
+/// another space, or get other readers, than one move takes along. `was` in the answer is where the page was: send it
+/// back to undo the move.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/move",

@@ -310,7 +310,7 @@ fn small_types_are_written_out_and_shared_ones_are_defined_once() {
     assert_eq!(
         written.schema,
         object(&json!({
-            "color": { "type": "string", "enum": ["red"], "description": "Of the fur.\nThe color." },
+            "color": { "type": "string", "enum": ["red"], "description": "Of the fur." },
             "once": object(&json!({ "x-ray": { "type": "string" } })),
             "one": { "$ref": "#/$defs/Twice" },
             "other": { "$ref": "#/$defs/Twice", "description": "Another." },

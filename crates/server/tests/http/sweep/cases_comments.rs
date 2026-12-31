@@ -103,7 +103,7 @@ pub(super) fn cases() -> Vec<Case> {
             op: "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}",
             path: said,
             query: no_query,
-            body: |_| json!({ "text": [{ "type": "text", "text": WORDS, "marks": [] }] }),
+            body: |_| json!({ "markdown": WORDS }),
             // Nobody else may: a comment is changed by whoever wrote it.
             caller: Caller::Both,
             success: StatusCode::OK,

@@ -5,14 +5,14 @@
  */
 export type TextExchange = { 
 /**
- * As the page writes it. It has to be there exactly once, if `all` is not said.
+ * Just as `read_page` shows it, and there only once.
  */
 old: string, 
 /**
- * `""` takes the piece away.
+ * `""` takes it away.
  */
 new: string, 
 /**
- * Changes every place that is written like `old`. Left out, it is `false`.
+ * `true` changes it wherever it is.
  */
 all: boolean, };

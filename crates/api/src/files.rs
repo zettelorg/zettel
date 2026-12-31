@@ -91,7 +91,7 @@ pub struct ShowFile(pub bool);
 /// Has the server fetch a file from the web and put it on a page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct FetchFile {
-    /// The address of the file itself, not of a page that shows it.
+    /// The address of the file, not of a page that shows it.
     pub url: WebLink,
     /// What the file is called. Left out, it is what the other server says, or else the end of the address.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -10,30 +10,30 @@ import type { SpaceId } from "./SpaceId";
  */
 export type MovePages = { 
 /**
- * 1 to 100. One that is below another one of them goes along with that and stays in it.
+ * 1 to 100 ids or addresses of pages.
  */
 page_ids: Array<PageId>, 
 /**
- * The page to put them in.
+ * They go into this page: its id or address.
  */
 parent_page_id?: PageId, 
 /**
- * The space to put them in, at the top.
+ * They go to the top of this space.
  */
 space_id?: SpaceId, 
 /**
- * The page to put them directly before, in whatever that one is in.
+ * They go directly before this page.
  */
 before_page_id?: PageId, 
 /**
- * The page to put them directly after, in whatever that one is in.
+ * They go directly after this page.
  */
 after_page_id?: PageId, 
 /**
- * Where in the page or the space. Left out, it is `last`.
+ * `last` by default.
  */
 position?: ListEnd, 
 /**
- * `ask` refuses another place where other people can see one of the pages. Left out, it is `accept`.
+ * `ask` moves nothing if the readers would change.
  */
 access_change: AccessChangeConsent, };

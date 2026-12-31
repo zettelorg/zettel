@@ -28,7 +28,7 @@ accept_invite                    NotAsked share    no: NeedsNoToken   -         
 preview_invite                   NotAsked read     no: NeedsNoToken   -              -              -
 start_session                    NotAsked change   no: NeedsNoToken   -              -              -
 end_current_session              NotAsked change   no: NeedsNoToken   -              -              -
-list_sign_in_methods             NotAsked read     no: NeedsNoToken   -              -              -
+get_sign_in_methods              NotAsked read     no: NeedsNoToken   -              -              -
 reset_password                   NotAsked share    no: NeedsNoToken   -              -              -
 finish_sso_sign_in               NotAsked read     no: NeedsNoToken   -              -              -
 start_sso_sign_in                NotAsked change   no: NeedsNoToken   -              -              -
@@ -49,10 +49,10 @@ open_public_link                 NotAsked read     no: NeedsNoToken   -         
 get_public_page                  NotAsked read     no: NeedsNoToken   -              -              -
 list_public_pages                NotAsked read     no: NeedsNoToken   -              -              -
 download_public_file             NotAsked read     no: NeedsNoToken   -              -              -
-get_token                        Read     read     core               listed         listed         in a space
+get_token                        Read     read     listed             run_read_tool  listed         in a space
 create_workspace                 Refused  add      no: RefusesTokens  -              -              -
-get_workspace                    Read     read     listed             run_read_tool  listed         -
-rename_workspace                 Admin    change   by name            listed         listed         -
+get_workspace                    Read     read     listed             run_read_tool  run_read_tool  -
+rename_workspace                 Admin    change   listed             run_tool       run_tool       -
 delete_workspace                 Refused  destroy  no: RefusesTokens  -              -              -
 get_assistant                    Refused  read     no: RefusesTokens  -              -              -
 confirm_assistant                Refused  change   no: RefusesTokens  -              -              -
@@ -64,7 +64,7 @@ rename_assistant_conversation    Refused  change   no: RefusesTokens  -         
 delete_assistant_conversation    Refused  destroy  no: RefusesTokens  -              -              -
 get_assistant_settings           Refused  read     no: RefusesTokens  -              -              -
 set_assistant_settings           Refused  change   no: RefusesTokens  -              -              -
-list_audit                       Admin    read     listed             run_read_tool  listed         -
+list_audit                       Admin    read     listed             run_read_tool  run_read_tool  -
 create_database                  Write    add      no: NotBuilt       -              -              -
 get_database                     Read     read     no: NotBuilt       -              -              -
 add_column                       Write    add      no: NotBuilt       -              -              -
@@ -83,11 +83,11 @@ watch_events                     Read     read     no: Socket         -         
 download_workspace_export        Read     read     no: Bytes          -              -              -
 list_favorites                   Read     read     listed             run_read_tool  listed         in a space
 list_groups                      Read     read     listed             run_read_tool  listed         -
-create_group                     Admin    add      by name            listed         listed         -
-rename_group                     Admin    change   by name            listed         listed         -
-delete_group                     Admin    destroy  by name            listed         listed         -
-add_group_member                 Admin    share    by name            listed         listed         -
-remove_group_member              Admin    share    by name            listed         listed         -
+create_group                     Admin    add      listed             run_tool       listed         -
+rename_group                     Admin    change   listed             run_tool       listed         -
+delete_group                     Admin    destroy  listed             run_tool       listed         -
+add_group_member                 Admin    share    listed             run_tool       listed         -
+remove_group_member              Admin    share    listed             run_tool       listed         -
 list_imports                     Refused  read     no: RefusesTokens  -              -              -
 upload_import                    Refused  add      no: RefusesTokens  -              -              -
 get_import                       Refused  read     no: RefusesTokens  -              -              -
@@ -95,12 +95,12 @@ cancel_import                    Refused  change   no: RefusesTokens  -         
 list_import_items                Refused  read     no: RefusesTokens  -              -              -
 delete_import_record             Refused  destroy  no: RefusesTokens  -              -              -
 start_import                     Refused  change   no: RefusesTokens  -              -              -
-list_invites                     Admin    read     listed             run_read_tool  listed         -
+list_invites                     Admin    read     listed             run_read_tool  run_read_tool  -
 create_invite                    Refused  share    no: RefusesTokens  -              -              -
 revoke_invite                    Refused  share    no: RefusesTokens  -              -              -
 renew_invite_link                Refused  share    no: RefusesTokens  -              -              -
 list_members                     Read     read     listed             run_read_tool  listed         -
-change_member_role               Admin    share    by name            listed         listed         -
+change_member_role               Admin    share    listed             run_tool       listed         -
 remove_member                    Refused  share    no: RefusesTokens  -              -              -
 list_notifications               Read     read     listed             run_read_tool  listed         in a space
 get_notification_count           Read     read     listed             run_read_tool  listed         in a space
@@ -108,38 +108,44 @@ set_notifications_read           Write    change   listed             run_tool  
 set_notification_state           Write    change   listed             run_tool       listed         in a space
 list_orphans                     Refused  read     no: RefusesTokens  -              -              -
 take_over_orphan                 Refused  share    no: RefusesTokens  -              -              -
+get_page_tree                    Read     read     core               listed         listed         in a space
 list_pages                       Read     read     listed             run_read_tool  listed         in a space
 create_page                      Write    add      core               listed         listed         in a space
-get_page                         Read     read     core               listed         listed         in a space
+move_pages                       Write    change   core               listed         listed         in a space
+restore_pages                    Write    change   core               listed         listed         in a space
+tag_pages                        Write    change   core               listed         listed         in a space
+get_page                         Read     read     listed             run_read_tool  listed         in a space
 change_page                      Write    change   core               listed         listed         in a space
-delete_page                      Full     destroy  by name            listed         listed         -
+delete_page                      Full     destroy  listed             run_tool       listed         -
 get_page_access                  Read     read     listed             run_read_tool  listed         -
-set_page_access                  Full     share    by name            listed         listed         -
-inherit_page_access              Full     share    by name            listed         listed         -
-restrict_page                    Full     share    by name            listed         listed         -
+set_page_access                  Full     share    core               listed         listed         -
+inherit_page_access              Full     share    listed             run_tool       listed         -
+restrict_page                    Full     share    listed             run_tool       listed         -
 get_page_audience                Read     read     listed             run_read_tool  listed         in a space
 list_page_backlinks              Read     read     listed             run_read_tool  listed         in a space
-get_page_blocks                  Read     read     listed             run_read_tool  listed         in a space
-write_page_blocks                Write    change   listed             run_tool       listed         in a space
+get_page_blocks                  Read     read     listed             run_read_tool  run_read_tool  in a space
+write_page_blocks                Write    change   listed             run_tool       run_tool       in a space
 recover_page                     Refused  change   no: RefusesTokens  -              -              -
+add_comment                      Write    add      core               listed         listed         in a space
 change_page_to_database          Full     change   no: NotBuilt       -              -              -
 duplicate_page                   Write    add      listed             run_tool       listed         in a space
 download_page_export             Read     read     no: Bytes          -              -              -
 set_favorite                     Refused  change   no: RefusesTokens  -              -              -
 remove_favorite                  Refused  change   no: RefusesTokens  -              -              -
 list_files                       Read     read     listed             run_read_tool  listed         in a space
-upload_file                      Write    add      listed             run_tool       listed         in a space
+upload_file                      Write    add      core               listed         listed         in a space
 copy_files                       Write    add      listed             run_tool       listed         in a space
+fetch_file                       Write    add      no: InAnother      -              -              -
 download_file                    Read     read     no: Bytes          -              -              -
 list_guest_invites               Refused  read     no: RefusesTokens  -              -              -
 create_guest_invite              Refused  share    no: RefusesTokens  -              -              -
 revoke_guest_invite              Refused  share    no: RefusesTokens  -              -              -
 renew_guest_invite_link          Refused  share    no: RefusesTokens  -              -              -
-list_previews                    Read     read     listed             run_read_tool  listed         in a space
+list_previews                    Read     read     listed             run_read_tool  run_read_tool  in a space
 fetch_preview                    Refused  change   no: RefusesTokens  -              -              -
 read_page                        Read     read     core               listed         listed         in a space
 write_page                       Write    change   core               listed         listed         in a space
-move_page                        Write    change   core               listed         listed         in a space
+move_page                        Write    change   no: InAnother      -              -              -
 list_page_properties             Read     read     no: NotBuilt       -              -              -
 change_page_property             Write    change   no: NotBuilt       -              -              -
 list_page_public_links           Refused  read     no: RefusesTokens  -              -              -
@@ -151,26 +157,26 @@ renew_public_link                Refused  share    no: RefusesTokens  -         
 read_public_link_address         Refused  read     no: RefusesTokens  -              -              -
 take_public_link                 Refused  share    no: RefusesTokens  -              -              -
 get_page_recovery                Read     read     listed             run_read_tool  listed         in a space
-restore_page                     Write    change   listed             run_tool       listed         in a space
+restore_page                     Write    change   no: InAnother      -              -              -
 open_page_socket                 Read     read     no: Socket         -              -              -
 list_tags_on_page                Read     read     listed             run_read_tool  listed         in a space
-tag_page                         Write    change   listed             run_tool       listed         in a space
-untag_page                       Write    change   listed             run_tool       listed         in a space
-list_threads                     Read     read     listed             run_read_tool  listed         in a space
-create_thread                    Write    add      listed             run_tool       listed         in a space
+tag_page                         Write    change   no: InAnother      -              -              -
+untag_page                       Write    change   no: InAnother      -              -              -
+list_threads                     Read     read     core               listed         listed         in a space
+create_thread                    Write    add      no: InAnother      -              -              -
 get_thread                       Read     read     listed             run_read_tool  listed         in a space
-delete_thread                    Full     destroy  by name            listed         listed         -
-add_comment                      Write    add      listed             run_tool       listed         in a space
+delete_thread                    Full     destroy  listed             run_tool       listed         -
+answer_thread                    Write    add      no: InAnother      -              -              -
 change_comment                   Write    change   listed             run_tool       listed         in a space
-delete_comment                   Full     destroy  by name            listed         listed         -
+delete_comment                   Full     destroy  listed             run_tool       listed         -
 set_thread_state                 Write    change   listed             run_tool       listed         in a space
-trash_page                       Write    change   core               listed         listed         in a space
+trash_page                       Write    change   no: InAnother      -              -              -
 list_versions                    Write    read     listed             run_read_tool  listed         in a space
 get_version                      Write    read     listed             run_read_tool  listed         in a space
 get_version_changes              Write    read     listed             run_read_tool  listed         in a space
 read_version                     Write    read     listed             run_read_tool  listed         in a space
 rename_version                   Write    change   listed             run_tool       listed         in a space
-restore_version                  Write    change   listed             run_tool       listed         in a space
+restore_version                  Write    change   core               listed         listed         in a space
 record_page_visit                Refused  change   no: RefusesTokens  -              -              -
 list_properties                  Read     read     no: NotBuilt       -              -              -
 create_property                  Write    add      no: NotBuilt       -              -              -
@@ -182,23 +188,23 @@ delete_option                    Full     destroy  no: NotBuilt       -         
 restore_property                 Full     change   no: NotBuilt       -              -              -
 list_public_links                Refused  read     no: RefusesTokens  -              -              -
 set_public_links                 Refused  share    no: RefusesTokens  -              -              -
-list_recent_pages                Read     read     core               listed         listed         in a space
+list_recent_pages                Read     read     listed             run_read_tool  listed         in a space
 search_pages                     Read     read     core               listed         listed         in a space
-rebuild_search                   Admin    change   by name            listed         listed         -
-get_search_state                 Admin    read     listed             run_read_tool  listed         -
-list_spaces                      Read     read     core               listed         listed         in a space
-create_space                     Admin    share    by name            listed         listed         -
-change_space                     Full     change   by name            listed         listed         -
-delete_space                     Full     destroy  by name            listed         listed         -
+rebuild_search                   Admin    change   listed             run_tool       run_tool       -
+get_search_state                 Admin    read     listed             run_read_tool  run_read_tool  -
+list_spaces                      Read     read     listed             run_read_tool  listed         in a space
+create_space                     Admin    share    listed             run_tool       listed         -
+change_space                     Full     change   listed             run_tool       listed         -
+delete_space                     Full     destroy  listed             run_tool       listed         -
 get_space_access                 Read     read     listed             run_read_tool  listed         -
-set_space_access                 Full     share    by name            listed         listed         -
+set_space_access                 Full     share    listed             run_tool       listed         -
 set_space_assistant              Refused  change   no: RefusesTokens  -              -              -
 get_space_audience               Read     read     listed             run_read_tool  listed         in a space
 download_space_export            Read     read     no: Bytes          -              -              -
 list_tags                        Read     read     listed             run_read_tool  listed         in a space
 create_tag                       Write    add      listed             run_tool       listed         -
 change_tag                       Write    change   listed             run_tool       listed         -
-delete_tag                       Admin    destroy  by name            listed         listed         -
+delete_tag                       Admin    destroy  listed             run_tool       listed         -
 list_tagged_pages                Read     read     listed             run_read_tool  listed         in a space
 list_token_activity              Refused  read     no: RefusesTokens  -              -              -
 list_token_reads                 Refused  read     no: RefusesTokens  -              -              -
@@ -206,7 +212,5 @@ list_tokens                      Refused  read     no: RefusesTokens  -         
 create_token                     Refused  share    no: RefusesTokens  -              -              -
 revoke_token                     Refused  share    no: RefusesTokens  -              -              -
 list_trashed_pages               Read     read     listed             run_read_tool  listed         in a space
-trash_several_pages              Write    change   listed             run_tool       listed         in a space
-list_page_tree                   Read     read     core               listed         listed         in a space
-move_page_changing_access        Full     share    by name            listed         listed         -
-restore_page_changing_access     Full     share    by name            listed         listed         -
+trash_pages                      Write    change   core               listed         listed         in a space
+list_page_tree                   Read     read     no: InAnother      -              -              -

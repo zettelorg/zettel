@@ -75,10 +75,11 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   the database, nor how a model gets to know of the tools.
 - `crates/mcp` (`zettel-mcp`): the MCP endpoint `/api/mcp`, which shows those tools to AI clients. It is the only
   crate that uses `rmcp`, but for its client in `crates/e2e`. What models see is committed in `crates/mcp/tests/`;
-  `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it. Its lists have sizes that a new tool
-  can pass (`the_lists_stay_small`), and no size is raised: a new area goes in `ONLY_FOUND` (`definition.rs`), whose tools are
-  in no list, and are found and run. Which list has a tool under its own name is one function, `is_listed` (`docs/mcp.md` says
-  what no list has, and a test compares). `run_tool` runs every tool, and `run_read_tool` only what reads. The tests there go
+  `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it: `usual.txt` has the tools that every list has whole
+  (`("x-mcp" = json!("core"))` at the route, `whole.rs`), `short.txt` the others (`short.rs`), and `instructions.txt` what a model is told
+  first. The lists have sizes that a new tool can pass (`the_lists_stay_small`), and no size is raised: what a person rarely asks for goes in
+  `ONLY_FOUND` (`definition.rs`), whose tools are in no list, and are found and run. Which list has a tool under its own name is one
+  function, `is_listed` (`docs/mcp.md` says what no list has, and a test compares). `ALWAYS_THERE` are the few that Claude Code loads from the start. `run_tool` runs every tool, and `run_read_tool` only what reads. The tests there go
   over the routes as they are and as they will be once every one is built.
 - `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. So far
   it only checks a connection. Where a provider may be is not said there but by `zettel-reach`, which it depends on and on no other app crate but `zettel-tls`. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
@@ -293,6 +294,10 @@ private `…_once` through `retry` (deadlocks). That one does, in this order:
    with, it has read before, on `tx.conn()`: a look after the commit fails when the database goes away at that
    moment, and a change that is stored would be told as failed.
 
+Only `write/lasting.rs` sends a `COMMIT` that somebody is told of: it waits for the other machines of Postgres without a limit of its own. A step
+of a worker goes through `in_time` (`steps.rs`), so that none waits for ever for a machine that is gone, and the first connection of a program
+through `reach.rs`. What somebody has just changed, their own next search waits for (`search/own.rs`).
+
 `Db::write(by)` is for accounts and sessions, outside any workspace. Only `LockedTx::join` adds a
 membership. Take locks in this order: the workspace, then `users`.
 
@@ -365,7 +370,10 @@ may call (`answers_a_change` in `crates/ops/src/rules.rs`).
    or less than before) or `destroy`, the last of them that applies. `x-level` is the least level on the
    page or space, and `full` on a change takes the token scope `full`. `x-in-space` goes with
    `PageScoped`. A `POST` that only asks, such as a search, has the effect `read` and the gate
-   `AnyMemberAsking`. The handler is called `<verb>_<object>`, and its comment begins with one sentence. The
+   `AnyMemberAsking`. The handler is called `<verb>_<object>`, and its comment begins with one sentence. Of a tool that every
+   list has whole, a model reads that sentence and the paragraph after it: when to use it, an example, and what of the answer the next call
+   takes. Conditions and errors come after that. What a field says of itself stands in place of what its type says, and an id says which tool
+   gives it (`ids.rs`). The
    rules and the list of verbs are in `crates/ops/src/rules.rs`; `gen` names each one that a route breaks.
    A change below `/access` answers with `AccessChanged`, or `LevelSet` for one line of a list, or nothing, read before the commit: the caller may have
    lost what they changed.
@@ -515,7 +523,8 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   window (`zettelDesktop`). Whatever opens a page in a tab of its own, or a link, asks `lib/windows.ts` (`openTab`, `openLink`):
   the app has no tabs (`hasTabs`), and a player has no popups there.
 - **Per person:** `useMe` and `useWorkspace` from `@/app/session`. Keep small values with
-  `writeStored` and register a store in memory with `onErase`: both are emptied on sign-out.
+  `writeStored` and register a store in memory with `onErase`: both are emptied on sign-out. What somebody types is kept until the
+  server has it, by `lib/drafts.ts` alone, and in a form by `useFormDraft` (`lib/form-draft.ts`), but never a secret.
 - **Tests:** `mockApi({ "GET /api/session": () => signedIn() })` and `renderApp("/w/family")`; a request
   without a handler fails the test. `apiFailure("slug_taken")`, `testId("PageId", 3)`, `mockSockets()`. The app's
   router for a test comes from `renderApp` or `appRouterAt` (`web/src/test/render-app.tsx`): what a route catches

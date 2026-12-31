@@ -66,18 +66,18 @@ async fn read(
     CommentBody::try_from(line).map_err(|error| wrong(error.to_string()))
 }
 
-/// Comments on a page, on some words of it, or in a thread that is there.
+/// Comments on a page, on some words of it, or in a thread.
 ///
-/// Say it in `markdown`: paragraphs with bold, italic, code and links, and `[@Name](zettel:user/<id>)` mentions
-/// somebody, who is told if they can open the page. The answer does not say if they cannot: `get_page_access` says who
-/// can. A mention and the title of a page hold no bold, italic or code, which is left out there. With `quote` it is about these words of the page, for example
-/// `{"quote": "next Tuesday", "markdown": "The 14th?"}`: copy them as `read_page` has them, from one paragraph, list item
-/// or cell, and enough of them that they are there only once. Code takes no comment. With `thread_id` it answers in that
-/// thread. With neither it is about the whole page. It takes the level `comment` on the page, and the text of the page stays as it is.
-/// `bad_request` about `quote`: these words are nowhere on the page or in several places, which the message shows, or they
-/// are too many. `conflict`: the thread is resolved and has to be opened again first, or the page, the thread or the words
-/// have as many comments as they may have. `page_trashed`: the page is in the trash. `page_busy` and `rate_limited`: try
-/// again later.
+/// `{"page_id": "…", "quote": "next Tuesday", "markdown": "The 14th?"}` is about these words. With `thread_id` it answers
+/// there, with neither it is about the whole page.
+///
+/// The text of the page stays as it is. `[@Name](zettel:user/<id>)` in the `markdown` mentions somebody, who is told if
+/// they can open the page. The answer does not say if they cannot: `get_page_access` says who can. A mention and the
+/// title of a page hold no bold, italic or code, which is left out there. Code takes no comment. It takes the level
+/// `comment` on the page. `bad_request` about `quote`: these words are nowhere on the page or in several places, which
+/// the message shows, or they are too many. `conflict`: the thread is resolved and has to be opened again first, or the
+/// page, the thread or the words have as many comments as they may have. `page_trashed`: the page is in the trash.
+/// `page_busy` and `rate_limited`: try again later.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/comments",
@@ -88,6 +88,7 @@ async fn read(
         ("x-effect" = json!("add")),
         ("x-level" = json!("comment")),
         ("x-in-space" = json!(true)),
+        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),

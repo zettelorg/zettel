@@ -45,38 +45,36 @@ pub enum WriteMode {
 /// `heading` goes with `append` alone. What is as before keeps all it has, also what Markdown cannot say.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
 pub struct WriteMarkdown {
-    /// Needed with `markdown`. Only `pieces` alone say `exchange`, and `markdown` with a `heading` says `append`.
+    /// `exchange` takes `pieces`, the others `markdown`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub mode: Option<WriteMode>,
+    /// The text to add, or all of the new text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, max_length = 8_388_608)]
     #[ts(optional)]
     pub markdown: Option<String>,
-    /// What a heading of the page says. The text goes to the end of what stands under it. Left out, it goes to the end
-    /// of the page.
+    /// For `append`: the words of a heading, to add it under that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub heading: Option<HeadingWords>,
-    /// 1 to 50, and no two may overlap.
+    /// For `exchange`: 1 to 50.
     #[serde(
         default,
         deserialize_with = "left_out",
         skip_serializing_if = "Vec::is_empty"
     )]
     pub pieces: Vec<TextExchange>,
-    /// Files for the text, up to 10. It shows one as `![a map](file:0)` or `[the plan](file:1)`, by its place in this list,
-    /// and those that it does not name go to its end.
+    /// Up to 10. The text shows each by its place here, as `![a map](file:0)`, and the others at its end.
     #[serde(
         default,
         deserialize_with = "sent_files",
         skip_serializing_if = "Vec::is_empty"
     )]
     pub files: Vec<SentFile>,
-    /// The version that was read: nothing is written if the page has another one by now. Left out, it is written
-    /// whatever is there.
+    /// The `version` that you have read: refused if it is another one by now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
@@ -287,7 +285,7 @@ pub struct WriteBody {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub heading: Option<HeadingWords>,
-    /// The version that was read: nothing is written if the page has another one by now. Left out, it is written
+    /// The `version` that you have read: nothing is written if the page has another one by now. Left out, it is written
     /// whatever is there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
