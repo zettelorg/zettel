@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0](https://github.com/zettelorg/zettel/compare/0.2.2...0.3.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* `PATCH …/pages/{page_id}` takes `title`, `icon`, `other_names` and `expected_titles` in the place of `edit`. A page that is recovered answers with its version alone.
+
+### Features
+
+* every task takes one call over MCP, and the API is easier to use ([#96](https://github.com/zettelorg/zettel/issues/96)) ([e94fdfc](https://github.com/zettelorg/zettel/commit/e94fdfc282da5059b7007bd3ad5180d47ed9c495))
+* long lines of code can be wrapped, and a picture can be put to the left, in the middle or to the right ([#80](https://github.com/zettelorg/zettel/issues/80)) ([f76e61d](https://github.com/zettelorg/zettel/commit/f76e61d96da43ef29c54e6ec68132e168a822cf5))
+
+
+### Bug Fixes
+
+* **ui:** the sidebar reaches the bottom of the window on long screens ([#97](https://github.com/zettelorg/zettel/issues/97)) ([b7691a0](https://github.com/zettelorg/zettel/commit/b7691a02ba05f0b63686d58e9084f67e71a7035c))
+
+
+### Continuous Integration
+
+* a release of the server does not wait for a Mac, and main tries again without one ([#78](https://github.com/zettelorg/zettel/issues/78)) ([65eb369](https://github.com/zettelorg/zettel/commit/65eb369f5db1ebeccb67479c21ec5d4186d8d467))
+
 ## [0.2.2](https://github.com/zettelorg/zettel/compare/0.2.1...0.2.2) (2026-12-30)
 
 
