@@ -121,7 +121,9 @@ impl BlobStore {
         pieces: impl Stream<Item = Result<Bytes, E>> + Send,
     ) -> Result<(), PutError<E>> {
         match self {
-            Self::Postgres(db) => pg_chunks::put(db, blob, pieces).await,
+            // On the heap: it has room for a statement and for a piece that comes at the same time, and whoever waits for this
+            // has room for all of it once more.
+            Self::Postgres(db) => Box::pin(pg_chunks::put(db, blob, pieces)).await,
         }
     }
 

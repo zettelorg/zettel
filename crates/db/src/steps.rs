@@ -7,6 +7,8 @@
 
 use std::time::Duration;
 
+use futures_util::{FutureExt as _, TryFutureExt as _};
+
 use crate::DbError;
 use crate::connect::STATEMENT_LIMIT;
 use crate::write::WRITE_LIMIT;
@@ -23,21 +25,25 @@ const _: () = assert!(cfg!(test) || LIMIT.as_secs() > WRITE_LIMIT.as_secs());
 /// # Errors
 ///
 /// Fails if the step does, and as [`DbError::Unavailable`] if it takes too long.
-pub async fn in_time<T>(step: impl Future<Output = Result<T, DbError>>) -> Result<T, DbError> {
-    let done = tokio::time::timeout(LIMIT, step).await;
-    done.unwrap_or_else(|late| {
-        let late = anyhow::Error::from(late);
-        Err(DbError::Unavailable(
-            late.context("the database took too long"),
-        ))
+pub fn in_time<T>(
+    step: impl Future<Output = Result<T, DbError>>,
+) -> impl Future<Output = Result<T, DbError>> {
+    // An `async fn` has room for what it is given twice, and steps are within steps: so this is none.
+    tokio::time::timeout(LIMIT, step).map(|done| {
+        done.unwrap_or_else(|late| {
+            let late = anyhow::Error::from(late);
+            Err(DbError::Unavailable(
+                late.context("the database took too long"),
+            ))
+        })
     })
 }
 
 /// The same for one statement of several that belong to a step.
-pub(crate) async fn statement<T>(
+pub(crate) fn statement<T>(
     statement: impl Future<Output = Result<T, sqlx::Error>>,
-) -> Result<T, DbError> {
-    in_time(async { Ok(statement.await?) }).await
+) -> impl Future<Output = Result<T, DbError>> {
+    in_time(statement.map_err(DbError::from))
 }
 
 #[cfg(test)]
@@ -57,6 +63,22 @@ mod tests {
         assert!(matches!(never, Err(DbError::Unavailable(_))), "{never:?}");
         let done = in_time(async { Ok::<_, DbError>(7) }).await;
         assert_eq!(done.unwrap(), 7);
+    }
+
+    /// If it took twice the room of its step, a few of them within each other would be more than the stack of a thread has.
+    #[tokio::test]
+    async fn a_step_takes_little_more_room_than_what_it_does() {
+        let large = || async {
+            let room = [0_u8; 10_000];
+            tokio::task::yield_now().await;
+            Ok::<_, sqlx::Error>(room.len())
+        };
+        let size = size_of_val(&large());
+        assert!(size > 10_000, "{size}");
+        let within = in_time(statement(large()));
+        let more = size_of_val(&within) - size;
+        assert!(more < 1_000, "{more}");
+        assert_eq!(within.await.unwrap(), 10_000);
     }
 
     /// The machine of the database is gone in the middle of a statement, which was sent and is never answered.

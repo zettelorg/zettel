@@ -248,7 +248,8 @@ where
         if fetches.len() >= self.most {
             forget_the_oldest(&mut fetches)?;
         }
-        let work = begin(name)?;
+        // On the heap from here on: a task moves what it is given more than once before it runs.
+        let work = Box::pin(begin(name)?);
         let (tell, ended) = watch::channel(None);
         let fetch = Arc::new(Fetch {
             name,

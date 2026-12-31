@@ -212,7 +212,8 @@ impl Worker {
                 let own = between.kept.take().filter(|kept| kept.import == id);
                 let memo = between.memos.entry(id).or_default();
                 let begun = Instant::now();
-                let (next, own) = self.work_on(&job, own, memo).await;
+                // On the heap: every kind of step is in it, and one of them runs.
+                let (next, own) = Box::pin(self.work_on(&job, own, memo)).await;
                 memo.longest_step = memo.longest_step.max(begun.elapsed());
                 between.kept = own;
                 if next != Next::Pass {
