@@ -12,7 +12,7 @@ pub enum ImportError {
     #[error(transparent)]
     Archive(#[from] ArchiveError),
     /// No program that this crate knows has made the archive: see [`crate::Program`].
-    #[error("the archive is not an export of Trilium or Zettel")]
+    #[error("the archive is no export of Trilium or Zettel, and has no notes in Markdown")]
     NotAnExport,
     /// It is an export of Zettel, and not one that can be read.
     #[error(transparent)]

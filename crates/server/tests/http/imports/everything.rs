@@ -9,8 +9,9 @@ use zettel_test_support::trilium::{Expected, everything, picture};
 use super::support::Stage;
 
 /// Compares with the committed file, or writes it anew with `ZETTEL_ACCEPT=1`.
-fn compare(found: &str) -> Result<()> {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/http/imports/everything.txt");
+pub(super) fn compare(found: &str, name: &str) -> Result<()> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/http/imports");
+    let file = folder.join(name);
     if std::env::var_os("ZETTEL_ACCEPT").is_some() {
         std::fs::write(&file, found)?;
     }
@@ -73,7 +74,7 @@ async fn an_export_with_everything_becomes_exactly_these_pages() -> Result<()> {
     lines.push(String::new());
     lines.extend(picture(&stage.test_db, root_page_id).await?);
     lines.push(String::new());
-    compare(&lines.join("\n"))?;
+    compare(&lines.join("\n"), "everything.txt")?;
 
     // What the run says of a page is what the report has said before, but for files that turn out damaged.
     let told = |warnings: &[zettel_api::WarningTotal]| {

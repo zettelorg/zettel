@@ -9,7 +9,7 @@ import { Choices } from "./ReportChoices";
 import { Stale } from "./Waiting";
 import { Warnings } from "./Warnings";
 import { sourceWords } from "./source-words";
-import { typeName } from "./words";
+import { typeName } from "./note-words";
 
 /** What comes along beside the notes, and what does not, as lines with their numbers. */
 function alsoFigures(report: ImportReport, existing: number): Figure[] {
@@ -158,7 +158,9 @@ export function Report({ shown, status, stale }: ReportProps) {
       </div>
       <Part title={`By type of ${words.note}`}>
         <Types report={report} />
-        <Figures figures={alsoFigures(report, status.existing)} />
+        <Figures
+          figures={alsoFigures(report, status.earlier === undefined ? status.existing : 0)}
+        />
       </Part>
       {report.skipped > 0 && (
         <Part title={`${words.Notes} that are left out, and why`}>

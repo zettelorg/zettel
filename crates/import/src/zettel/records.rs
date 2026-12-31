@@ -80,12 +80,20 @@ fn read<T>(
         Ok(Err(PageNotRead::Read(error))) => ArchiveError::of_reading(record, error),
         Err(error) => error,
     };
-    Err(match error {
-        ArchiveError::Unsupported { .. } => Unread::Lack(Lack::UnknownPacking),
+    Err(match lack_of(error) {
+        Ok(lack) => Unread::Lack(lack),
+        Err(error) => Unread::Archive(error),
+    })
+}
+
+/// What is wrong with the one file that this error is about, or the error if nothing else can be read either.
+pub(crate) fn lack_of(error: ArchiveError) -> Result<Lack, ArchiveError> {
+    match error {
+        ArchiveError::Unsupported { .. } => Ok(Lack::UnknownPacking),
         ArchiveError::Invalid { .. }
         | ArchiveError::NotFound { .. }
         | ArchiveError::Encrypted { .. }
-        | ArchiveError::Corrupt { .. } => Unread::Lack(Lack::Damaged),
+        | ArchiveError::Corrupt { .. } => Ok(Lack::Damaged),
         other @ (ArchiveError::TooManyEntries { .. }
         | ArchiveError::EntryTooLarge { .. }
         | ArchiveError::TotalTooLarge { .. }
@@ -95,6 +103,6 @@ fn read<T>(
         | ArchiveError::DuplicateEntry { .. }
         | ArchiveError::ReadTooMuch
         | ArchiveError::Read(_)
-        | ArchiveError::Write(_)) => Unread::Archive(other),
-    })
+        | ArchiveError::Write(_)) => Err(other),
+    }
 }

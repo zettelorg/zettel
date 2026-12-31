@@ -92,6 +92,7 @@ impl There<'_> {
             parent,
             tags: Vec::new(),
             unlinked_attachments: UnlinkedChoice::Leave,
+            earlier_folder: None,
         };
         let start = self.member.call("start_import", &[&import.id]).body(&start);
         start.get::<Import>().await?;

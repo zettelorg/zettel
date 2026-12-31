@@ -151,6 +151,7 @@ pub(crate) async fn import_all(
         parent: stage.pages.team.top(),
         tags: tags.collect::<Result<_>>()?,
         unlinked_attachments: UnlinkedChoice::Leave,
+        earlier_folder: None,
     };
     let start = who.call("start_import", &[&import]).body(&start);
     start.get::<Import>().await?;

@@ -15,6 +15,7 @@ export type { ImportItems } from "../generated/ImportItems";
 export type { ImportItemState } from "../generated/ImportItemState";
 export type { ImportLeft } from "../generated/ImportLeft";
 export type { ImportList } from "../generated/ImportList";
+export type { ImportNeeds } from "../generated/ImportNeeds";
 export type { ImportOutcome } from "../generated/ImportOutcome";
 export type { ImportProblem } from "../generated/ImportProblem";
 export type { ImportReport } from "../generated/ImportReport";

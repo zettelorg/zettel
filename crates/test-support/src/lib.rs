@@ -38,6 +38,7 @@ mod template;
 mod test_db;
 pub mod trilium;
 mod until;
+pub mod vault;
 
 pub use browser::{Browser, lines};
 pub use cookies::Cookies;

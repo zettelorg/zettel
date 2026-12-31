@@ -3,21 +3,22 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use sqlx::FromRow;
+use uuid::Uuid;
 use zettel_api::{
     FileId, FileName, Icon, ImportItemFilter, ImportOutcome, ImportWarning, ItemOrdinal, OtherName,
     PageId, PageTitle, TagId, WarningCount,
 };
 
 use super::properties::{Told, Waiting, put_properties, weight};
-use super::{ImportJob, ImportedProperties, PageTimes, Progress};
+use super::{ImportJob, ImportStage, ImportedProperties, PageTimes, Progress};
 use crate::body::{FirstBody, Writer, seed_bodies};
-use crate::codec::decode;
+use crate::codec::{decode, uuids};
 use crate::comments::{ImportedThread, put_imported_threads};
 use crate::files::{Incoming, NewFile, Purpose, Stored, put_on_pages};
 use crate::inbox::Begins;
 use crate::steps::{in_time, statement};
 use crate::tags::put_tags;
-use crate::tree::{ImportedPlace, Landed, insert_imported};
+use crate::tree::{FoundPages, ImportedPlace, Landed, insert_imported};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError};
 
@@ -148,6 +149,36 @@ async fn still_pending<'a>(
     let pages = pages.iter().zip(ordinals);
     let pages = pages.filter(|(_, ordinal)| pending.contains(ordinal));
     Ok(pages.map(|(page, _)| page).collect())
+}
+
+/// Which of the pages above these were there before the import.
+async fn found_pages(
+    tx: &mut WorkspaceTx,
+    job: &ImportJob,
+    places: &[ImportedPlace<'_>],
+) -> Result<FoundPages, DbError> {
+    let above: BTreeSet<PageId> = places.iter().flat_map(|it| it.above).copied().collect();
+    let above: Vec<PageId> = above.into_iter().collect();
+    let all: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT page_id FROM import_items
+          WHERE workspace_id = $1 AND import_id = $2 AND state = 'existing' AND page_id = ANY($3)",
+    )
+    .bind(job.workspace.0)
+    .bind(job.import.0)
+    .bind(uuids(&above))
+    .fetch_all(tx.conn())
+    .await?;
+    let agreed = match &job.stage {
+        ImportStage::Running { choices, .. } => choices.public.iter().copied().collect(),
+        ImportStage::Listing { .. }
+        | ImportStage::Reading { .. }
+        | ImportStage::Linking { .. }
+        | ImportStage::Clearing => HashSet::new(),
+    };
+    Ok(FoundPages {
+        all: all.into_iter().map(PageId).collect(),
+        agreed,
+    })
 }
 
 /// What came of what the notes had of properties.
@@ -298,7 +329,8 @@ impl Db {
         };
         let pages = still_pending(&mut tx, job, pages).await?;
         let places: Vec<_> = pages.iter().flat_map(|page| page.places()).collect();
-        let landed = insert_imported(&mut tx, &places).await?;
+        let there = found_pages(&mut tx, job, &places).await?;
+        let landed = insert_imported(&mut tx, &places, &there).await?;
         let landed: HashMap<PageId, Landed> =
             places.iter().map(|place| place.id).zip(landed).collect();
         let texts: Vec<&PageText> = pages.iter().flat_map(|page| page.texts()).collect();

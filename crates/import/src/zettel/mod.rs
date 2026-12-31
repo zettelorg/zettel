@@ -26,6 +26,7 @@ use crate::foreign::Foreign;
 use crate::limits::Limits;
 use crate::tree::MetaError;
 
+pub(crate) use self::records::lack_of;
 use self::records::{Records, Unread};
 use self::sheets::{Gathered, sheets};
 pub use self::sheets::{Moved, Sheet, SheetId};
