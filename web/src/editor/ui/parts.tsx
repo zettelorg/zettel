@@ -1,4 +1,4 @@
-import type { AnyExtension, Editor } from "@tiptap/core";
+import { type AnyExtension, type Editor, Extension } from "@tiptap/core";
 
 import { BlockSteps } from "./blocks/blockSteps";
 import { CaretBlockMark } from "./blocks/caretBlock";
@@ -133,11 +133,27 @@ function helpWith(help: TextHelp | null, load: LoadHelp | undefined, names: Page
   return { desk, helpLazy, drawnHelp };
 }
 
+/** An open card is beside the text, as the bar is, and the same key leads to it: it is there in place of the bar. */
+const cardKey = (desk: HelpDesk): AnyExtension =>
+  Extension.create({
+    name: "helpKey",
+    // Before the bar.
+    priority: 110,
+    addKeyboardShortcuts: () => ({
+      "Alt-F10": () => {
+        const enter = desk.enter.get();
+        enter?.();
+        return enter !== null;
+      },
+    }),
+  });
+
 /** The marked words stand out while somebody has help with them. */
 const helped = (desk: HelpDesk | null, lazy: LazyHelp): AnyExtension[] =>
   desk === null
     ? []
     : [
+        cardKey(desk),
         drawnLater("help", {
           wanted: () => true,
           load: (editor) =>

@@ -10,57 +10,11 @@ import { closePagesAfterEach, type OpenPage, openPage, shown } from "../testing"
 import { replaceMarked } from "./apply";
 import { goOn, insertBelow } from "./below";
 import { aboutOf } from "./followed";
-import { blocksIn } from "./marked";
+import { bullet, ids, kinds, lines, replace, reworded, THREAD, wordsWith } from "./replacing";
 import { markWords, paragraph } from "./testing";
 import { nodesOf } from "./toPage";
 
 closePagesAfterEach();
-
-const lines = ({ editor }: OpenPage) => editor.state.doc.children.map((node) => node.textContent);
-const ids = ({ editor }: OpenPage) =>
-  editor.state.doc.children.map((node): unknown => node.attrs["id"]);
-
-const THREAD = "0190b2f0-7c3a-7e4b-9a51-0242ac1200a1";
-const kinds = ({ editor }: OpenPage) =>
-  editor.state.doc.children.map((node): unknown => node.attrs["kind"]);
-const bullet = (text: string): Block => ({
-  ...paragraph(text),
-  content: { type: "bulleted", text: [{ type: "text", text, marks: [] }] },
-});
-
-/** The words that have this mark. */
-function wordsWith({ editor }: OpenPage, mark: string): string {
-  const words: string[] = [];
-  editor.state.doc.descendants((node) => {
-    if (node.marks.some(({ type }) => type.name === mark)) words.push(node.text ?? "");
-  });
-  return words.join("");
-}
-
-/** Puts the blocks in the place of what is marked, as the button does. */
-function replace(page: OpenPage, change: (blocks: Block[]) => Block[]): void {
-  const { editor } = page;
-  const { from, to } = editor.state.selection;
-  const nodes = nodesOf(editor.schema, change(blocksIn(editor.state, { from, to })));
-  runAsStep(editor, "help", (state, dispatch) => {
-    const tr = replaceMarked(state, { from, to }, nodes);
-    if (tr) dispatch?.(tr);
-    return tr !== null;
-  });
-}
-
-const reworded =
-  (old: string, now: string) =>
-  (blocks: Block[]): Block[] =>
-    // JSON.parse gives back what was a block before.
-    blocks
-      .map((block) => structuredClone(block))
-      .map((block) => {
-        if ("text" in block.content && Array.isArray(block.content.text))
-          for (const piece of block.content.text)
-            if (piece.type === "text") piece.text = piece.text.replaceAll(old, now);
-        return block;
-      });
 
 describe("a suggestion in the place of marked text", () => {
   it("leaves the words that stay with all that is on them", () => {
@@ -188,6 +142,39 @@ describe("a suggestion in the place of marked text", () => {
     });
     expect(page.editor.state.doc.children.map(({ type }) => type.name)).toContain("pageBlock");
     expect(lines(page).join("")).toBe("All of it");
+  });
+
+  it("keeps what only the page knows of blocks that change places", () => {
+    const page = openPage(["callout:Zebra", "Ape", "image:", "End"]);
+    const { editor } = page;
+    editor.commands.command(({ tr }) => {
+      tr.setNodeAttribute(0, "icon", "🦓");
+      const image = tr.doc.child(0).nodeSize + tr.doc.child(1).nodeSize;
+      tr.setNodeAttribute(image, "width", 40);
+      tr.setNodeAttribute(image, "fileId", testId("FileId", 1));
+      return true;
+    });
+    markWords(page, "Zebra");
+    editor.commands.setMark("comment", { threadId: THREAD });
+    markWords(page, "Zebra", "End");
+    replace(page, (blocks) => blocks.slice(0, 3).toReversed().concat(blocks.slice(3)));
+    const [image, ape, zebra] = editor.state.doc.children;
+    expect(ids(page)).toEqual(["b2", "b1", "b0", "b3"]);
+    expect(image?.attrs["width"]).toBe(40);
+    expect(ape?.textContent).toBe("Ape");
+    expect(zebra?.attrs["icon"]).toBe("🦓");
+    expect(wordsWith(page, "comment")).toBe("Zebra");
+  });
+
+  it("puts a block in no other depth because one before it was not sent", () => {
+    const page = openPage(["Lead", ">A", ">>One", ">pageBlock:", ">>Two"]);
+    markWords(page, "One", "Two");
+    const before = page.editor.state.doc;
+    replace(page, (blocks) => {
+      expect(blocks.map(({ indent }) => indent)).toEqual([0, 0]);
+      return blocks;
+    });
+    expect(page.editor.state.doc.eq(before)).toBe(true);
   });
 
   it("stays in its cell of a table, on several lines", () => {

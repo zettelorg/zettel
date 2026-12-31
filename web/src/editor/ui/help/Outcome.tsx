@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
-import { type Ref, useEffect, useMemo, useRef, useState } from "react";
+import { type Ref, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { copyText } from "@/lib/clipboard";
 import { Button, FormError, Spinner } from "@/ui";
@@ -10,14 +10,15 @@ import type { PageDirectory } from "../pages/directory";
 import { runAsStep } from "../steps";
 import { useCanEdit } from "../useCanEdit";
 import { useEditorValue } from "../useEditorValue";
-import { replaceMarked } from "./apply";
+import { replaceMarked, says } from "./apply";
 import { goOn, insertBelow } from "./below";
 import { takeFocus } from "./focus";
 import { type About, placeNow, type Since, sinceOf } from "./followed";
+import { onlyWhatIsMeant } from "./meant";
 import { Suggested, wordsOf } from "./Suggested";
 import type { Suggestion, Wish } from "./talk";
 import { nodesOf } from "./toPage";
-import { CHANGED, GONE, wishWords } from "./words";
+import { CHANGED, GONE, NOTHING, wishWords } from "./words";
 
 /** What was asked for, and how far it is. */
 export interface Asked {
@@ -36,10 +37,21 @@ interface OutcomeProps {
   onClose: () => void;
 }
 
+/** For whoever does not see the card, also while they write on the page. */
 const said = ({ is }: Suggestion): string => {
   if (is === "writing") return "Writing a suggestion.";
-  return is === "whole" ? "The suggestion is there." : "There is no whole suggestion.";
+  const how = is === "whole" ? "The suggestion is there." : "There is no whole suggestion.";
+  return `${how} Alt and F10 lead to it.`;
 };
+
+/** A suggestion without words or anything else is none: in the place of the text it would only take that away. */
+function heardAs(editor: Editor, about: About, now: Suggestion) {
+  const nodes = nodesOf(editor.schema, now.blocks);
+  if (now.is === "writing" || says(nodes, about.is === "marked" && about.isInTable))
+    return { now, nodes };
+  const why = now.is === "ended" ? now.why : NOTHING;
+  return { now: { is: "ended", blocks: [], why } satisfies Suggestion, nodes: [] };
+}
 
 /** What puts the suggestion somewhere: on the page as one step, which closes the card, or on the clipboard. */
 function usePutting(
@@ -98,15 +110,24 @@ export function Outcome({
   onOther,
   onClose,
 }: OutcomeProps) {
-  const { wish, now } = asked;
-  const nodes = useMemo(() => nodesOf(editor.schema, now.blocks), [editor, now.blocks]);
+  const { wish } = asked;
+  const { now, nodes } = useMemo(
+    () => heardAs(editor, about, asked.now),
+    [editor, about, asked.now],
+  );
   const since = useEditorValue(editor, (state) => sinceOf(state, about));
   const mayEdit = useCanEdit(editor);
   const main = useRef<HTMLButtonElement>(null);
+  const suggestion = useRef<HTMLDivElement>(null);
+  const stop = useRef<DOMRect | null>(null);
   const isWriting = now.is === "writing";
   const canUse = !isWriting && nodes.length > 0;
-  // What was pressed is gone. The keyboard is at the first thing that there is to do, now and when the text is there.
-  useEffect(() => takeFocus(main.current), [now.is]);
+  // What was pressed is gone. The keyboard is at the text once that is there, to read it: a key that was meant for "Stop"
+  // puts nothing on the page.
+  useEffect(
+    () => takeFocus(isWriting ? main.current : (suggestion.current ?? main.current)),
+    [isWriting],
+  );
 
   const { replace, below, write, copy, copied } = usePutting(
     { editor, names },
@@ -132,13 +153,11 @@ export function Outcome({
       <span role="status" className="sr-only">
         {said(now)}
       </span>
-      <Progress editor={editor} names={names} nodes={nodes} now={now} />
+      <Progress editor={editor} names={names} nodes={nodes} now={now} boxRef={suggestion} />
       {canUse && isMarked && <SinceThen since={since} />}
       {isWriting ? (
         <div className="hp-choices">
-          <Button ref={main} onClick={onStop}>
-            Stop
-          </Button>
+          <StopButton buttonRef={main} placeRef={stop} onStop={onStop} />
         </div>
       ) : (
         <Choices
@@ -147,6 +166,7 @@ export function Outcome({
           isMarked={isMarked}
           isWhole={now.is === "whole"}
           first={main}
+          stopRef={stop}
         />
       )}
       <p role="status" className={copied === "" ? "sr-only" : "text-xs text-ink-muted"}>
@@ -156,13 +176,50 @@ export function Outcome({
   );
 }
 
+interface StopButtonProps {
+  buttonRef: RefObject<HTMLButtonElement | null>;
+  /** Where it was when it went, if a mouse was on it. */
+  placeRef: RefObject<DOMRect | null>;
+  onStop: () => void;
+}
+
+function StopButton({ buttonRef, placeRef, onStop }: StopButtonProps) {
+  const isUnderMouse = useRef(false);
+  const attach = useCallback(
+    (element: HTMLButtonElement | null) => {
+      buttonRef.current = element;
+      return () => {
+        placeRef.current = isUnderMouse.current && element ? element.getBoundingClientRect() : null;
+        buttonRef.current = null;
+      };
+    },
+    [buttonRef, placeRef],
+  );
+  return (
+    <Button
+      ref={attach}
+      onPointerEnter={({ pointerType }) => {
+        isUnderMouse.current = pointerType === "mouse";
+      }}
+      onPointerLeave={() => {
+        isUnderMouse.current = false;
+      }}
+      onClick={onStop}
+    >
+      Stop
+    </Button>
+  );
+}
+
 /** The text as far as it has come, and why there is no more of it. */
 function Progress({
   editor,
   names,
   nodes,
   now,
+  boxRef,
 }: {
+  boxRef: RefObject<HTMLDivElement | null>;
   editor: Editor;
   names: PageDirectory | null;
   nodes: readonly Node[];
@@ -177,7 +234,13 @@ function Progress({
         </p>
       )}
       {nodes.length > 0 && (
-        <Suggested editor={editor} names={names} nodes={nodes} isWriting={isWriting} />
+        <Suggested
+          boxRef={boxRef}
+          editor={editor}
+          names={names}
+          nodes={nodes}
+          isWriting={isWriting}
+        />
       )}
       {now.is === "ended" && <FormError>{now.why}</FormError>}
     </>
@@ -211,44 +274,41 @@ interface ChoicesProps {
   isMarked: boolean;
   /** All of it came. What ends before that is put nowhere by a key that was meant for something else. */
   isWhole: boolean;
-  /** Where the keyboard goes on. */
+  /** Where the keyboard goes on when there is no text. */
   first: Ref<HTMLButtonElement>;
+  /** Where "Stop" was. */
+  stopRef: RefObject<DOMRect | null>;
 }
 
-/** Where the keyboard goes on. What ended before it was whole is asked for again, and put nowhere. */
-function firstOf({ replace, insert }: Actions, isWhole: boolean): "replace" | "insert" | "again" {
-  if (isWhole && replace !== null) return "replace";
-  return isWhole && insert !== null ? "insert" : "again";
-}
-
-function Choices({ actions, isSame, isMarked, isWhole, first }: ChoicesProps) {
+function Choices({ actions, isSame, isMarked, isWhole, first, stopRef }: ChoicesProps) {
   const { replace, insert, copy, again, other, discard } = actions;
-  const begins = firstOf(actions, isWhole);
+  const attach = useCallback(
+    (element: HTMLDivElement | null) => {
+      const place = stopRef.current;
+      stopRef.current = null;
+      return element && place ? onlyWhatIsMeant(element, place) : undefined;
+    },
+    [stopRef],
+  );
   return (
-    <div className="hp-choices">
+    <div ref={attach} className="hp-choices">
       {replace !== null && (
-        <Button
-          ref={begins === "replace" ? first : undefined}
-          variant={isSame ? "primary" : "outline"}
-          onClick={replace}
-        >
+        <Button variant={isSame ? "primary" : "outline"} onClick={replace}>
           {isSame ? "Replace" : "Replace all the same"}
         </Button>
       )}
       {insert !== null && (
-        <Button
-          ref={begins === "insert" ? first : undefined}
-          variant={isMarked || !isWhole ? "outline" : "primary"}
-          onClick={insert}
-        >
+        <Button variant={isMarked || !isWhole ? "outline" : "primary"} onClick={insert}>
           {isMarked ? "Insert below" : "Insert"}
         </Button>
       )}
-      {copy !== null && <Button onClick={copy}>Copy</Button>}
-      <Button ref={begins === "again" ? first : undefined} onClick={again}>
+      <Button ref={first} onClick={again}>
         Try again
       </Button>
       <Button onClick={other}>Ask for something else</Button>
+      {/* On a phone this row begins where "Stop" was. */}
+      <span className="hp-row" />
+      {copy !== null && <Button onClick={copy}>Copy</Button>}
       <Button variant="ghost" onClick={discard}>
         Discard
       </Button>

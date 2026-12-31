@@ -563,8 +563,8 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
 - **Help with a text** is in the editor (`editor/ui/help`, a file of its own that the first help fetches), which knows only `TextHelp`: `features/text-help` asks the server.
   A suggestion is on the page only after a press, as the step `help`. **After Replace the page is what was before the marked letters, exactly the suggestion, and what was
   behind them**: `plan.ts` decides the final blocks first, and `apply.ts` changes the page from the end to the beginning. `replaced.test.ts` holds it with what `Masked::changed` really
-  gives (`text-help.json` of `gen`). `line.ts` changes a line word by word (`pieces.ts`), so that a word that stays is the same
-  letters. It belongs to the letters that were marked (`followed.ts`), and only `focus.ts` moves the keyboard: never from the page.
+  gives (`text-help.json` of `gen`). `line.ts` changes a line word by word (`pieces.ts`), and a table by its rows, so that a word that stays is the same
+  letters; what changes its place is built from what it was (`rebuilt`). It belongs to the letters that were marked (`followed.ts`), and only `focus.ts` moves the keyboard: never from the page.
 - **The assistant** (`features/assistant`) is loaded when somebody opens it first. An answer is `AiBlock`s, drawn by `answer.tsx` as characters: nothing there makes a
   link, a picture or a frame of what a model wrote, but links to the pages that the server names. The shell has one panel (`PanelSlot`): of several the last one asked for is shown.
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks

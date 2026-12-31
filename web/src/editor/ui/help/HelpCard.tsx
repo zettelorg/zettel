@@ -148,6 +148,20 @@ export function HelpCard({ editor, desk, press }: HelpCardProps) {
       if (element?.contains(document.activeElement) && !editor.isDestroyed) editor.view.focus();
     };
   }, [editor, press]);
+  // From the page nothing else leads here without a mouse.
+  useEffect(() => {
+    const { enter } = desk;
+    const go = () => {
+      const first = card.current?.querySelector<HTMLElement>(
+        ".hp-text, textarea, .hp-choices button",
+      );
+      (first ?? card.current)?.focus({ preventScroll: true });
+    };
+    enter.set(go);
+    return () => {
+      if (enter.get() === go) enter.set(null);
+    };
+  }, [desk]);
   // Without its text it stays with the caret, which is where that text was.
   const where = useCallback<Where>(
     (state) =>

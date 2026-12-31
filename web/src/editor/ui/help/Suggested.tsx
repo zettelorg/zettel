@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { DOMSerializer, Fragment, type Node } from "@tiptap/pm/model";
-import { useEffect, useRef } from "react";
+import { type RefObject, useEffect } from "react";
 
 import { parseId } from "@/api/boundary";
 
@@ -65,6 +65,7 @@ export function domOf(
 }
 
 interface SuggestedProps {
+  boxRef: RefObject<HTMLDivElement | null>;
   editor: Editor;
   names: PageDirectory | null;
   nodes: readonly Node[];
@@ -72,10 +73,9 @@ interface SuggestedProps {
 }
 
 /** The text that is suggested, as it would be on the page. Its end stays in view while it is written. */
-export function Suggested({ editor, names, nodes, isWriting }: SuggestedProps) {
-  const box = useRef<HTMLDivElement>(null);
+export function Suggested({ boxRef, editor, names, nodes, isWriting }: SuggestedProps) {
   useEffect(() => {
-    const place = box.current;
+    const place = boxRef.current;
     if (place === null) return;
     // It scrolls, and the arrow keys do that for whoever is in it.
     place.tabIndex = 0;
@@ -85,10 +85,10 @@ export function Suggested({ editor, names, nodes, isWriting }: SuggestedProps) {
     // A name can come later than the suggestion that has it.
     const ends = [names?.subscribe(draw), names?.people?.subscribe(draw)];
     return () => ends.forEach((end) => end?.());
-  }, [editor, names, nodes, isWriting]);
+  }, [boxRef, editor, names, nodes, isWriting]);
   return (
     <div
-      ref={box}
+      ref={boxRef}
       role="group"
       aria-label="The suggestion"
       aria-busy={isWriting}

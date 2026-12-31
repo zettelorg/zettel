@@ -22,7 +22,8 @@ export interface Gap {
   from: number;
   to: number;
   gone: Node[];
-  nodes: { node: Node; indent: number }[];
+  /** `was`: the marked block that it is, which stood in another place. */
+  nodes: { node: Node; indent: number; was: Node | null }[];
 }
 
 export interface Plan {
@@ -101,13 +102,34 @@ function pairsOf(matching: Matching): Pair[] {
 }
 
 /** The indent of each block of the suggestion on the page. A new one stands as deep as those that it came with. */
-function indentsOf({ parts, nodes }: Matching, pairs: readonly Pair[]): number[] {
-  const sent = sentIndents(parts.map(({ indent }) => indent));
-  let deeper = parts[0]?.indent ?? 0;
+function indentsOf({ parts, nodes, isUnknown }: Matching, pairs: readonly Pair[]): number[] {
+  // Counted as they were sent, and what was not sent has no indent there.
+  const known = parts.filter(({ node }) => !isUnknown(node));
+  const indents = sentIndents(known.map(({ indent }) => indent));
+  const sent = parts.map((part) => indents[known.indexOf(part)]);
+  let deeper = known[0]?.indent ?? 0;
   return nodes.map((node, n) => {
     const own = pairs.find((pair) => pair.node === n)?.part;
     if (own !== undefined) deeper = (parts[own]?.indent ?? 0) - (sent[own] ?? 0);
     return deeper + Number(node.attrs["indent"]);
+  });
+}
+
+/** For each block of the suggestion that is new in its place, the marked block that it was in another one. */
+function movedOnes({ parts, nodes, isUnknown }: Matching, pairs: readonly Pair[]): (Node | null)[] {
+  const gone = new Map(
+    parts
+      .filter((part, n) => !pairs.some((pair) => pair.part === n) && !isUnknown(part.node))
+      .map(({ node }) => [idOf(node), node]),
+  );
+  return nodes.map((node, n) => {
+    const id = idOf(node);
+    const was = gone.get(id) ?? null;
+    if (id === null || was?.type !== node.type || pairs.some((pair) => pair.node === n))
+      return null;
+    // Whatever names it once more is a copy.
+    gone.delete(id);
+    return was;
   });
 }
 
@@ -141,10 +163,15 @@ export function planOf(matching: Matching): Plan {
   const pairs = pairsOf(matching);
   const indents = indentsOf(matching, pairs);
   const indentAt = (n: number): number => indents[n] ?? 0;
+  const moved = movedOnes(matching, pairs);
   const between = newOnes(pairs, nodes.length, parts.slice(0, 1).some(hasHead));
   const gaps = between.map(([from, to], n): Gap => ({
     ...placeOf(parts, pairs[n - 1], pairs[n]),
-    nodes: nodes.slice(from, to).map((node, at) => ({ node, indent: indentAt(from + at) })),
+    nodes: nodes.slice(from, to).map((node, at) => ({
+      node,
+      indent: indentAt(from + at),
+      was: moved[from + at] ?? null,
+    })),
   }));
   const staying = pairs.flatMap(({ part, node }): Staying[] => {
     const own = parts[part];

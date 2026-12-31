@@ -86,3 +86,18 @@ export function wordsIn(doc: Node, { from, to }: Range): Range | null {
   const [first, last] = [words[0], words.at(-1)];
   return first && last ? { from: first.from, to: last.to } : null;
 }
+
+/**
+ * The range with all of a table that it begins or ends in, unless it is in one line of that: a table goes along as a
+ * whole, so all of it is marked, and stands out before anything is sent.
+ */
+export function withTables(doc: Node, range: Range): Range {
+  if (isInCell(doc, range)) return range;
+  const parts = partsIn(doc, range);
+  const wordsOf = (part: Part | undefined) =>
+    part && !part.node.inlineContent ? wordsIn(doc, { from: part.pos, to: endOf(part) }) : null;
+  return {
+    from: wordsOf(parts[0])?.from ?? range.from,
+    to: wordsOf(parts.at(-1))?.to ?? range.to,
+  };
+}

@@ -8,12 +8,19 @@ import { idOf, readBlocks } from "../../flat/model";
 import type { Range } from "../kept";
 import type { HelpPlace } from "./desk";
 import { blockOf } from "./fromPage";
-import { blocksIn, sentIndents, wordsIn } from "./marked";
+import { blocksIn, isInCell, sentIndents, withTables, wordsIn } from "./marked";
 
 /** What help is had with, from the moment that it was asked for. */
 export type About =
   /** `said`: what the marked letters were then, to know whether somebody has changed them since. */
-  | { is: "marked"; letters: Letters; said: string; blocks: Block[] }
+  | {
+      is: "marked";
+      letters: Letters;
+      said: string;
+      blocks: Block[];
+      /** It is a part of one cell, where there is room for words alone. */
+      isInTable: boolean;
+    }
   | { is: "below"; block: BlockId; before: Block[] };
 
 /** As much of what stands before a place as a model needs to go on in its tone, in characters. */
@@ -72,18 +79,31 @@ export function aboutOf(state: EditorState, place: HelpPlace): About | null {
     return { is: "below", block, before: beforeEnd(state, block) };
   }
   const words = wordsIn(state.doc, place.range);
-  const letters = words === null ? [] : lettersIn(state, words);
-  const range = placeOfLetters(state, letters);
+  if (words === null) return null;
+  const letters = lettersIn(state, withTables(state.doc, words));
+  const range = placeOf(state, letters);
   if (range === null) return null;
   const blocks = blocksIn(state, range);
   return blocks.length === 0
     ? null
-    : { is: "marked", letters, blocks, said: JSON.stringify(blocks) };
+    : {
+        is: "marked",
+        letters,
+        blocks,
+        said: JSON.stringify(blocks),
+        isInTable: isInCell(state.doc, range),
+      };
+}
+
+/** Where the letters are, and with them all of a table that they begin or end in: somebody can have added a row. */
+function placeOf(state: EditorState, letters: Letters): Range | null {
+  const range = placeOfLetters(state, letters);
+  return range && withTables(state.doc, range);
 }
 
 /** Where it is now. `null` once it is gone. */
 export function placeNow(state: EditorState, about: About): Range | null {
-  if (about.is === "marked") return placeOfLetters(state, about.letters);
+  if (about.is === "marked") return placeOf(state, about.letters);
   const block = readBlocks(state.doc).find(({ node }) => idOf(node) === about.block);
   return block ? { from: block.pos + 1, to: Math.max(block.pos + 1, block.end - 1) } : null;
 }

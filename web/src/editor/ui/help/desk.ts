@@ -32,12 +32,15 @@ export interface HelpDesk {
   names: PageDirectory | null;
   /** Where it was asked for, by the positions of that moment. What draws it follows the letters from then on. */
   open: Store<HelpPress | null>;
+  /** Moves the keyboard into the card, while there is one. */
+  enter: Store<(() => void) | null>;
 }
 
 export const createHelpDesk = (help: TextHelp, names: PageDirectory | null): HelpDesk => ({
   help,
   names,
   open: createStore<HelpPress | null>(null),
+  enter: createStore<(() => void) | null>(null),
 });
 
 let presses = 0;

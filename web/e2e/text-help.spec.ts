@@ -92,8 +92,11 @@ test("marked text is corrected by keyboard, and one undo takes it back", async (
   await expect(text(page)).toContainText("Teh plan is good");
   await expectAccessible(page);
   door.open();
-  await expect(card(page).getByRole("button", { name: "Replace" })).toBeFocused();
+  await expect(card(page).getByRole("button", { name: "Replace" })).toBeVisible();
+  await expect(card(page).getByRole("group", { name: "The suggestion" })).toBeFocused();
   await expectAccessible(page);
+  await page.keyboard.press("Tab");
+  await expect(card(page).getByRole("button", { name: "Replace" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(card(page)).toHaveCount(0);
   await expect(text(page)).toContainText("The plan is good");
@@ -132,9 +135,38 @@ test("one that was stopped is not put in the place of the text", async ({ page }
   await card(page).getByRole("button", { name: "Improve writing" }).click();
   await expect(card(page).getByRole("group", { name: "The suggestion" })).toBeVisible();
   await card(page).getByRole("button", { name: "Stop" }).click();
-  await expect(card(page).getByRole("button", { name: "Try again" })).toBeFocused();
+  await expect(card(page).getByRole("group", { name: "The suggestion" })).toBeFocused();
   await expect(card(page).getByRole("button", { name: "Replace" })).toHaveCount(0);
   door.open();
+});
+
+test("a press that comes too late for Stop is none on what stands there then", async ({ page }) => {
+  await signIn(page, ana);
+  await openLetter(page);
+  await page.keyboard.press("Shift+Home");
+  await bar(page).getByRole("button", { name: "Help" }).click();
+  models.says = "The plan is good";
+  const door = models.hold();
+  await card(page).getByRole("button", { name: "Improve writing" }).click();
+  await expect(card(page).getByRole("group", { name: "The suggestion" })).toBeVisible();
+  const stop = await card(page).getByRole("button", { name: "Stop" }).boundingBox();
+  if (stop === null) throw new Error("Stop is not there");
+  const at = [stop.x + stop.width / 2, stop.y + stop.height / 2] as const;
+  await page.mouse.move(...at);
+  door.open();
+  const replace = card(page).getByRole("button", { name: "Replace" });
+  await expect(replace).toBeVisible();
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(text(page)).toContainText("Teh plan is good");
+  await expect(card(page)).toBeVisible();
+  // From the page a key leads back to the card, and there to the button.
+  await text(page).click();
+  await page.keyboard.press("Alt+F10");
+  await expect(card(page).getByRole("group", { name: "The suggestion" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(text(page)).toContainText("The plan is good");
 });
 
 test("the card stays in a window that is lower than it", async ({ page }) => {
@@ -176,6 +208,16 @@ test("on a phone the card is at the bottom, and text is written from the menu of
   const box = await card(page).boundingBox();
   expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBe(780);
   await expectAccessible(page);
+  // Nothing that changes the page stands where a finger was about to press Stop.
+  const door = models.hold();
+  await card(page).getByRole("button", { name: "Try again" }).click();
+  const stop = await card(page).getByRole("button", { name: "Stop" }).boundingBox();
+  door.open();
+  const copy = card(page).getByRole("button", { name: "Copy" });
+  await expect(copy).toBeVisible();
+  const now = await copy.boundingBox();
+  expect(Math.abs((stop?.x ?? 0) - (now?.x ?? 99))).toBeLessThan(2);
+  expect(Math.abs((stop?.y ?? 0) - (now?.y ?? 99))).toBeLessThan(2);
   await card(page).getByRole("button", { name: "Insert" }).click();
   await expect(text(page)).toContainText("Teh plan is good and it begins today.");
 });

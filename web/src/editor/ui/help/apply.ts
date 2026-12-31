@@ -7,9 +7,9 @@ import { displayKind, displayLevel } from "../../schema/kinds";
 import { createRandomId } from "../../schema/ids";
 import type { Range } from "../kept";
 import { blockOf } from "./fromPage";
-import { changeLine, changeTable } from "./line";
+import { changeLine, changeTable, rebuilt, withOwn } from "./line";
 import { endOf, isInCell, type Part, partsIn } from "./marked";
-import { piecesOf, sharedOwn, withMarks } from "./pieces";
+import { piecesOf, sharedOwn } from "./pieces";
 import { type Gap, planOf, type Staying } from "./plan";
 
 /**
@@ -32,9 +32,27 @@ function linesIn(node: Node): Fragment[] {
   return lines;
 }
 
+const isSpace = (node: Node): boolean =>
+  node.type.name === "hardBreak" || (node.isText && (node.text ?? "").trim() === "");
+
+const saysSomething = (line: Fragment): boolean => line.content.some((node) => !isSpace(node));
+
+/** What is something without a word: not a line across the page, nor a file that is none. */
+const IS_THERE = ["image", "file", "pageBlock"];
+
+/**
+ * Whether a suggestion says anything. One that does not would only take the text away: nobody has asked for that. In a
+ * cell there is room for words alone.
+ */
+export const says = (nodes: readonly Node[], isInTable: boolean): boolean =>
+  nodes.some(
+    (node) =>
+      linesIn(node).some(saysSomething) || (!isInTable && IS_THERE.includes(node.type.name)),
+  );
+
 /** All lines of the nodes as one, with a line break between two: a cell of a table has no more than that. */
 function asOneLine(nodes: readonly Node[], doc: Node): Fragment {
-  const lines = nodes.flatMap(linesIn).filter((line) => line.size > 0);
+  const lines = nodes.flatMap(linesIn).filter(saysSomething);
   const lineBreak = Fragment.from(doc.type.schema.node("hardBreak"));
   return lines.reduce(
     (all, line) => (all.size === 0 ? line : all.append(lineBreak).append(line)),
@@ -42,31 +60,11 @@ function asOneLine(nodes: readonly Node[], doc: Node): Fragment {
   );
 }
 
-/** The same node with these words, and with what the words that it takes the place of shared. */
-function withOwn(node: Node, own: readonly Mark[]): Node {
-  if (node.isInline) return withMarks(node, own);
-  if (node.isLeaf || node.type.spec.marks === "") return node;
-  return node.copy(Fragment.fromArray(node.children.map((child) => withOwn(child, own))));
-}
-
 const newBlock = (node: Node, indent: number, own: readonly Mark[]): Node =>
   node.type.create(
     { ...node.attrs, id: null, indent: Math.min(indent, MAX_INDENT) },
     withOwn(node, own).content,
   );
-
-function fillGap(tr: Transaction, { from, to, gone, nodes }: Gap, own: readonly Mark[]): void {
-  if (nodes.length === 0) {
-    if (to > from) tr.delete(from, to);
-    return;
-  }
-  const lost = gone.length === 0 ? own : [...own, ...sharedIn(gone.flatMap(linesIn))];
-  tr.replaceWith(
-    from,
-    to,
-    nodes.map(({ node, indent }) => newBlock(node, indent, lost)),
-  );
-}
 
 /** What a kind of text has besides, which another kind before it does not. */
 const OF_KIND = ["kind", "level", "start", "checked", "icon", "color"];
@@ -95,6 +93,30 @@ const leafAttrs = (old: Node, now: Node): Record<string, unknown> =>
     ).map((name) => [name, now.attrs[name]]),
   );
 
+const changedAttrs = (old: Node, now: Node): Record<string, unknown> =>
+  isTextBlock(old) ? textAttrs(old, now) : leafAttrs(old, now);
+
+/** A block that stood in another place: the same one, with its words, its picture and whatever else it has. */
+function movedBlock(old: Node, now: Node, indent: number, own: readonly Mark[]): Node {
+  const attrs = { ...old.attrs, ...changedAttrs(old, now), indent: Math.min(indent, MAX_INDENT) };
+  return old.type.create(attrs, rebuilt(old, now, own).content);
+}
+
+function fillGap(tr: Transaction, { from, to, gone, nodes }: Gap, own: readonly Mark[]): void {
+  if (nodes.length === 0) {
+    if (to > from) tr.delete(from, to);
+    return;
+  }
+  const lost = gone.length === 0 ? own : [...own, ...sharedIn(gone.flatMap(linesIn))];
+  tr.replaceWith(
+    from,
+    to,
+    nodes.map(({ node, indent, was }) =>
+      was ? movedBlock(was, node, indent, lost) : newBlock(node, indent, lost),
+    ),
+  );
+}
+
 /** One block that stays: its marked part becomes what the suggestion has for it, and nothing else of it changes. */
 function changeBlock(tr: Transaction, { part, node, indent }: Staying, own: readonly Mark[]): void {
   const { node: old, pos, from, to } = part;
@@ -116,7 +138,7 @@ function changeBlock(tr: Transaction, { part, node, indent }: Staying, own: read
   if (old.inlineContent) changeLine(tr, { at, content }, node.content, own);
   else if (!old.isLeaf) changeTable(tr, { at, content }, node, own);
   const attrs = {
-    ...(isTextBlock(old) ? textAttrs(old, node) : leafAttrs(old, node)),
+    ...changedAttrs(old, node),
     ...(indent !== part.indent && { indent: Math.min(indent, MAX_INDENT) }),
   };
   if (Object.keys(attrs).length > 0) tr.setNodeMarkup(pos, null, { ...old.attrs, ...attrs });
@@ -218,7 +240,7 @@ export function replaceMarked(
   suggested: readonly Node[],
 ): Transaction | null {
   const { tr, doc } = state;
-  if (suggested.length === 0) return null;
+  if (!says(suggested, isInCell(doc, range))) return null;
   const nodes = suggested.map(named);
   if (isInCell(doc, range)) {
     const $from = doc.resolve(range.from);
