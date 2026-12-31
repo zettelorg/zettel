@@ -50,6 +50,7 @@ function Row({ node }: { node: PageNode }) {
           links={links}
           comments={null}
           help={help}
+          mention={null}
           maker={page === undefined ? null : by === me.user_id ? "me" : "another"}
         />
       </Suspense>
