@@ -104,11 +104,6 @@ pub(super) fn groups(text: &str) -> impl Iterator<Item = Group> {
     .filter(|group| !group.tokens.is_empty())
 }
 
-/// Whether there is anything in a text that a page can be found by. One of punctuation alone has nothing.
-pub(super) fn has_words(text: &str) -> bool {
-    groups(text).next().is_some()
-}
-
 /// A compound being read.
 struct Compound<'a> {
     text: &'a str,

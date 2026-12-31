@@ -5,7 +5,7 @@ use std::ops::Range;
 use super::block::{Block, BlockKind};
 use super::fold::has_accent;
 use super::lexeme::Lexeme;
-use super::token::{Token, groups, has_words};
+use super::token::{Token, groups};
 
 /// One thing a page can be found by, and where it is.
 ///
@@ -53,7 +53,7 @@ pub fn page_tokens<'a>(
             BlockKind::Comment => Place::Comment,
         };
         // A block without a word is none.
-        if has_words(block.text) {
+        if block.has_words() {
             let goes_on = before.is_some_and(|before| block.kind.goes_on(before));
             before = Some(block.kind);
             return (place, if goes_on { 1 } else { 2 }, block.text);
