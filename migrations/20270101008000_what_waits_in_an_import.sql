@@ -1,0 +1,9 @@
+-- What a page of an import has of properties, and names something that is still to come: a page in a relation, or a property of
+-- a database that is made later. It is stored with the last links (`links_ahead`), once that is there.
+ALTER TABLE import_items
+    ADD COLUMN values_ahead JSONB NOT NULL DEFAULT '[]'
+        CONSTRAINT import_items_values_ahead_check CHECK (jsonb_typeof(values_ahead) = 'array');
+
+-- For whoever stores the last of both.
+DROP INDEX import_items_links_ahead;
+CREATE INDEX import_items_ahead ON import_items (import_id, ordinal) WHERE links_ahead <> '{}' OR values_ahead <> '[]';

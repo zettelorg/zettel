@@ -7,7 +7,7 @@ use std::io::{self, ErrorKind, Read};
 use serde::de::{DeserializeOwned, DeserializeSeed, Deserializer, IgnoredAny};
 use zettel_api::{Person, Tag};
 
-use super::shape::{Piece, Shape};
+use super::shape::{Counted, Piece, Shape};
 use super::{PageNotRead, failed};
 use crate::sidecar::{FileRecord, LeftOut, SpaceRecord};
 
@@ -156,9 +156,9 @@ impl Cost {
         self.bytes.get()
     }
 
-    /// How many comments there were in the threads.
-    pub(super) fn comments(&self) -> usize {
-        self.shape.borrow().comments()
+    /// What there was, whether it was read or not.
+    pub(super) fn counted(&self) -> Counted {
+        self.shape.borrow().counted()
     }
 
     /// What has come in since the last time takes this from now on.

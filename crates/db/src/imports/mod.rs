@@ -26,6 +26,7 @@ mod list;
 mod over;
 mod pages;
 mod past;
+mod properties;
 mod record;
 mod start;
 mod upload;
@@ -43,6 +44,10 @@ pub use job::{
 };
 pub use pages::{ImportedFile, ImportedPage, PageOutcome, PageText};
 pub use past::{PageTimes, PastTime};
+pub use properties::{
+    ImportedCell, ImportedColumn, ImportedDatabase, ImportedGroup, ImportedOption,
+    ImportedProperties, ImportedProperty, ImportedValue, ImportedView, ValueOf,
+};
 pub use upload::ImportUpload;
 
 /// Whether an import still goes on when something was to be stored for it.

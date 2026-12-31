@@ -5,9 +5,11 @@ use std::io::{self, Read};
 use serde_json::{Value, json};
 use zettel_api::{Block, ExportFormat};
 use zettel_export::{
-    Manifest, Metered, PageContent, PageHead, PageNotRead, PagePieces, PageRecord, PageRoom,
+    DatabasePieces, DatabaseRecord, Manifest, Metered, PageContent, PageHead, PageNotRead,
+    PagePieces, PageRecord, PageRoom,
 };
 
+use crate::databases::{database, uuid, values};
 use crate::support::{Setting, Sheet, file_id, page_id, thread, unpacked, written};
 
 const GOLDEN: &str = include_str!("../../../api/src/blocks_golden.json");
@@ -38,6 +40,8 @@ fn trip() -> Sheet {
     trip.other_names = vec!["Journey".to_owned()];
     trip.files = vec![(file_id(3), "map.png".to_owned(), b"png".to_vec())];
     trip.threads = vec![thread(1, "Lanterns"), thread(2, "Whistles")];
+    trip.properties = values();
+    trip.database = Some(database());
     trip
 }
 
@@ -63,9 +67,8 @@ fn a_page_is_the_same_in_pieces() {
         updated_at,
         edited_by: _,
         files,
-        // The import does not take these yet.
-        properties: _,
-        database: _,
+        properties,
+        database,
         content,
         threads,
     } = serde_json::from_slice(&json).unwrap();
@@ -83,6 +86,8 @@ fn a_page_is_the_same_in_pieces() {
         created_at,
         updated_at,
         files,
+        // Its only column belongs to it.
+        database: Some(vec![serde_json::from_value(json!(uuid(25))).unwrap()]),
     };
     assert_eq!(head(&json).unwrap(), expected);
     let PageContent::Whole { blocks } = content else {
@@ -90,6 +95,13 @@ fn a_page_is_the_same_in_pieces() {
     };
     let expected = PagePieces {
         blocks: Some(blocks),
+        properties,
+        properties_left_out: 0,
+        database: database.map(|DatabaseRecord { columns, views }| DatabasePieces {
+            columns,
+            views,
+            left_out: 0,
+        }),
         threads,
         comments_left_out: 0,
         is_damaged: false,
@@ -112,9 +124,23 @@ fn the_order_of_the_fields_does_not_matter() {
         "{{{}, \"further\": [1]}}",
         fields.collect::<Vec<_>>().join(",")
     );
-    assert_eq!(head(json.as_bytes()).unwrap().id, page_id(1));
+    let found = head(json.as_bytes()).unwrap();
+    assert_eq!(
+        (found.id, found.database.map(|it| it.len())),
+        (page_id(1), Some(1))
+    );
     let read = pieces(json.as_bytes(), PLENTY).unwrap();
-    assert_eq!(read, PagePieces::default());
+    let DatabaseRecord { columns, views } = database();
+    let expected = PagePieces {
+        properties: values(),
+        database: Some(DatabasePieces {
+            columns,
+            views,
+            left_out: 0,
+        }),
+        ..PagePieces::default()
+    };
+    assert_eq!(read, expected);
 }
 
 #[test]
@@ -149,6 +175,62 @@ fn a_file_that_ends_early_or_is_something_else_is_damaged() {
     }
 }
 
+/// What a later version knows, or somebody has written by hand, costs nobody the rest of the page.
+#[test]
+fn a_property_that_cannot_be_read_is_counted_and_the_rest_is_there() {
+    let mut json: Value = serde_json::from_slice(&record(trip())).unwrap();
+    json["properties"][1]["kind"] = json!("formula");
+    json["properties"][2] = json!([1, { "a": [{}] }]);
+    json["properties"][3]["value"] = json!({ "kind": "checkbox", "ticked": "yes" });
+    let views = json["database"]["views"].as_array_mut().unwrap();
+    views.push(json!({ "name": "Gantt" }));
+    json["database"]["columns"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "id": uuid(26), "home": "database", "kind": "formula" }));
+    json["database"]["layouts"] = json!([{ "columns": [{}] }]);
+    let json = json.to_string();
+    let read = pieces(json.as_bytes(), PLENTY).unwrap();
+    assert!(read.blocks.is_some() && !read.is_damaged);
+    let all = values().len();
+    // The list in the place of a property is none to count.
+    assert_eq!(
+        (read.properties.len(), read.properties_left_out),
+        (all - 3, 2)
+    );
+    let database = read.database.unwrap();
+    let found = (
+        database.columns.len(),
+        database.views.len(),
+        database.left_out,
+    );
+    assert_eq!(found, (1, 1, 3));
+    assert_eq!(read.threads.len(), 2);
+    // It still belongs to the database, whatever it is.
+    assert_eq!(head(json.as_bytes()).unwrap().database.unwrap().len(), 2);
+}
+
+/// Without room for any of it, whoever reads the report learns how much there was, and that the page is a database.
+#[test]
+fn what_there_is_no_room_for_is_counted() {
+    let json = record(trip());
+    let read = |room| PageRecord::read_beside_content(Metered::new(&mut &*json, within(room)));
+    let none = read(0);
+    assert_eq!(
+        (none.properties.len(), none.properties_left_out),
+        (0, values().len())
+    );
+    assert_eq!(none.database.map(|it| it.left_out), Some(2));
+    assert_eq!(none.comments_left_out, 6);
+    let all = read(1 << 20);
+    assert_eq!((all.properties, all.properties_left_out), (values(), 0));
+    assert_eq!(
+        all.database.map(|it| (it.columns, it.left_out)),
+        Some((database().columns, 0))
+    );
+    assert_eq!((all.blocks, all.threads.len()), (None, 2));
+}
+
 /// The bytes are certain only once the archive has said so at their end.
 #[test]
 fn what_the_archive_takes_back_at_the_end_is_not_given() {
@@ -172,7 +254,7 @@ fn what_the_archive_takes_back_at_the_end_is_not_given() {
     let read = pieces(broken.chain(Torn), PLENTY);
     assert!(matches!(read, Err(PageNotRead::Read(_))), "{read:?}");
     // What was said is counted, and nobody is quoted.
-    let read = PageRecord::read_comments(Metered::new(&mut json.chain(Torn), PLENTY));
+    let read = PageRecord::read_beside_content(Metered::new(&mut json.chain(Torn), PLENTY));
     assert_eq!((read.threads.len(), read.comments_left_out), (0, 6));
 }
 
@@ -247,7 +329,72 @@ fn a_page_takes_no_more_memory_than_it_may() {
         page(json!([vec![json!([]); 100_000]])),
     ];
     let thread = serde_json::to_value(thread(1, "Lanterns")).unwrap();
+    let (value, database) = (&json!(values())[5], json!(database()));
+    let (column, view) = (&database["columns"][0], &database["views"][0]);
+    let set = |of: &Value, field: &str, value: Value| {
+        let mut other = of.clone();
+        other[field] = value;
+        other
+    };
+    let of_properties = |properties: Value, columns: Value, views: Value| {
+        json!({
+            "properties": properties, "database": { "columns": columns, "views": views },
+            "content": { "state": "damaged" },
+        })
+        .to_string()
+    };
+    let none = || json!([]);
+    let options = vec![value["options"][0].clone(); 5_000];
+    pages.push(of_properties(
+        vec![value.clone(); 3_000].into(),
+        none(),
+        none(),
+    ));
+    pages.push(of_properties(
+        json!([set(value, "options", options.clone().into())]),
+        none(),
+        none(),
+    ));
+    pages.push(of_properties(
+        none(),
+        vec![column.clone(); 3_000].into(),
+        none(),
+    ));
+    pages.push(of_properties(
+        none(),
+        json!([set(column, "options", options.into())]),
+        none(),
+    ));
+    pages.push(of_properties(
+        none(),
+        none(),
+        vec![view.clone(); 1_000].into(),
+    ));
+    let test = json!({ "is": "empty" });
+    for (field, many) in [
+        ("filters", vec![test.clone(); 20_000]),
+        ("filter_groups", vec![json!({ "filters": [test] }); 10_000]),
+        ("sorts", vec![json!({ "field": "title" }); 20_000]),
+        ("hidden", vec![json!("a"); 50_000]),
+        ("widths", vec![json!({ "width": 40 }); 20_000]),
+    ] {
+        pages.push(of_properties(
+            none(),
+            none(),
+            json!([set(view, field, many.into())]),
+        ));
+    }
     for more in hostile() {
+        let (value, column, view) = (
+            with_more(value, &more),
+            with_more(column, &more),
+            with_more(view, &more),
+        );
+        pages.push(of_properties(
+            json!([value, value]),
+            json!([column]),
+            json!([view, view]),
+        ));
         // What no version knows, wherever it is.
         pages.push(
             json!({ "content": { "0": more, "state": "damaged" }, "further": more }).to_string(),
@@ -263,7 +410,7 @@ fn a_page_takes_no_more_memory_than_it_may() {
     for json in pages {
         is_within(&json, |json| PageRecord::read_pieces(json).map(drop));
         is_within(&json, |json| {
-            let _read = PageRecord::read_comments(json);
+            let _read = PageRecord::read_beside_content(json);
             Ok(())
         });
     }
@@ -302,6 +449,13 @@ fn what_an_export_says_of_its_pages_takes_no_more_memory_than_it_may() {
             with_more(&head["placement"], &more),
         ));
         heads.push(set(&head, "files", json!([with_more(file, &more), file])));
+        heads.push(set(&head, "properties", json!([more, { "a": more }])));
+        let column = with_more(&head["database"]["columns"][0], &more);
+        heads.push(set(
+            &head,
+            "database",
+            with_more(&json!({ "columns": [column], "views": [more] }), &more),
+        ));
         manifests.push(with_more(&manifest, &more));
         let exported = with_more(&manifest["exported"], &more);
         manifests.push(set(&manifest, "exported", exported));
@@ -346,6 +500,6 @@ fn a_page_with_more_threads_than_there_is_room_for_keeps_its_text() {
     );
     // Whoever reads the report learns of each of the others.
     assert_eq!(read.comments_left_out, (400 - read.threads.len()) * 3);
-    let none = PageRecord::read_comments(Metered::new(&mut &*json, within(0)));
+    let none = PageRecord::read_beside_content(Metered::new(&mut &*json, within(0)));
     assert_eq!((none.threads.len(), none.comments_left_out), (0, 1_200));
 }
