@@ -225,7 +225,7 @@ async fn whoever_comes_to_a_list_later_learns_nothing_of_what_was_there_before()
     let answer = stage.ask(&member, query("marigolt")).await;
     let answer: SearchResponse = answer.map_err(|error| anyhow::anyhow!("{error:?}"))?;
     assert_eq!(
-        (answer.hits.len(), answer.read_as.len()),
+        (answer.items.len(), answer.read_as.len()),
         (0, 0),
         "{answer:?}"
     );
@@ -303,7 +303,7 @@ async fn a_page_of_my_own_does_not_tell_that_others_import_theirs() -> Result<()
     let ask = async |who: &Scope| {
         let answer = stage.ask(who, query("zinnia")).await;
         let answer = answer.map_err(|error| anyhow::anyhow!("{error:?}"))?;
-        anyhow::Ok((answer.hits.len(), answer.index))
+        anyhow::Ok((answer.items.len(), answer.index))
     };
     assert_eq!(ask(&member).await?, (0, IndexState::Building));
     assert_eq!(ask(&guest).await?, (0, IndexState::Ready));

@@ -5,8 +5,9 @@ use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, CopyableLink, CreatedInvite, GivenLevel, Invite, LevelNow, LevelSet,
-    OrphanedAccess, PageSharing, SharingMode, TokenScope, WorkspaceRole, WorkspaceSummary,
+    ApiErrorCode, CopyableLink, CreatedInvite, GivenLevel, InviteList, LevelNow, LevelSet,
+    OrphanedAccessList, PageSharing, SharingMode, SpaceList, TokenScope, WorkspaceRole,
+    WorkspaceSummary,
 };
 use zettel_test_support::fixtures::PageWorld;
 
@@ -181,7 +182,8 @@ async fn a_guest_comes_in_with_a_link_to_one_page() -> Result<()> {
     let listed = send(&app, &world.a.admin, Method::GET, &theirs, Value::Null).await?;
     assert!(
         listed
-            .json::<Vec<Invite>>()?
+            .json::<InviteList>()?
+            .items
             .iter()
             .all(|invite| invite.id != made.invite.id)
     );
@@ -233,7 +235,7 @@ async fn a_guest_comes_in_with_a_link_to_one_page() -> Result<()> {
         Value::Null,
     )
     .await?;
-    assert_eq!(spaces.json::<Vec<Value>>()?.len(), 0);
+    assert_eq!(spaces.json::<SpaceList>()?.items.len(), 0);
     let accepted = send(&app, member, Method::DELETE, &one, Value::Null).await?;
     assert_eq!(accepted.refused_as()?, (409, ApiErrorCode::Conflict));
     db.close().await
@@ -254,11 +256,10 @@ async fn an_expired_invite_is_listed_and_can_be_removed() -> Result<()> {
         &format!("/pages/{}/guest-invites", pages.restricted.0),
     );
     let listed = send(&app, &world.a.member, Method::GET, &invites, Value::Null).await?;
-    let listed: Vec<Value> = listed.json()?;
-    assert_eq!(
-        (listed.len(), &listed[0]["status"]["status"]),
-        (1, &json!("expired"))
-    );
+    let listed = listed.json::<InviteList>()?.items;
+    let states: Vec<_> = listed.iter().map(|invite| json!(invite.status)).collect();
+    assert_eq!(states.len(), 1);
+    assert_eq!(states[0]["status"], "expired");
     let one = format!("{invites}/{}", pages.page_invite.0);
     let renewed = send(
         &app,
@@ -283,7 +284,7 @@ async fn an_admin_takes_over_a_page_that_nobody_has() -> Result<()> {
     let listed = send(&app, admin, Method::GET, &orphans, Value::Null).await?;
     let text = String::from_utf8(listed.body.to_vec())?;
     assert!(!text.contains("Left behind"), "{text}");
-    let listed: Vec<OrphanedAccess> = listed.json()?;
+    let listed = listed.json::<OrphanedAccessList>()?.items;
     assert_eq!(listed.len(), 1);
     let access = uri(&world.a, &format!("/pages/{}/access", pages.orphaned.0));
     let before = send(&app, admin, Method::GET, &access, Value::Null).await?;

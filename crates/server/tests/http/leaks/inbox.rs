@@ -4,7 +4,7 @@
 
 use anyhow::{Context as _, Result, ensure};
 use uuid::Uuid;
-use zettel_api::{NotificationList, NotificationState, Unread, UnreadWorkspace};
+use zettel_api::{InParts, NotificationList, NotificationState, Unread, UnreadWorkspaceList};
 use zettel_ops::Operation;
 use zettel_test_support::TestDb;
 
@@ -70,17 +70,17 @@ async fn theirs(db: &TestDb, workspace: Uuid, truth: &Truth, caller: &Caller) ->
 
 /// A whole list, part by part.
 async fn listed(stage: &Stage, caller: &Caller, at: &str, state: &str) -> Result<Vec<Told>> {
-    let (mut all, mut before) = (Vec::new(), String::new());
+    let (mut all, mut after) = (Vec::new(), String::new());
     loop {
-        let uri = format!("{at}?{state}{before}");
+        let uri = format!("{at}?{state}{after}");
         let part: NotificationList = caller.get(&stage.app, &uri).await?.json().context(uri)?;
-        ensure!(part.notifications.len() <= NotificationList::PART);
-        all.extend(part.notifications.iter().map(|told| Told {
+        ensure!(part.items.len() <= usize::from(NotificationList::MOST));
+        all.extend(part.items.iter().map(|told| Told {
             id: told.id.0,
             is_unread: told.state == NotificationState::Unread,
         }));
         match part.next {
-            Some(next) => before = format!("&before={}", next.0),
+            Some(next) => after = format!("&after={}", next.0),
             None => return Ok(all),
         }
     }
@@ -132,7 +132,8 @@ pub(super) async fn check(
     // or not at all.
     if caller.only_with.is_none() {
         let everywhere = caller.get(&stage.app, "/api/me/unread").await?;
-        let everywhere: Vec<UnreadWorkspace> = everywhere.json().context("/api/me/unread")?;
+        let everywhere: UnreadWorkspaceList = everywhere.json().context("/api/me/unread")?;
+        let everywhere = everywhere.items;
         let mut here = everywhere
             .iter()
             .filter(|it| it.workspace_id.0 == workspace);

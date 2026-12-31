@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import type { AccessLevel, Page } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { aPage, aSpace, positions } from "@/test/sharing";
@@ -58,13 +59,13 @@ export async function openApp({
   const known = new Map([plan, notes, at].map((page) => [page.node.id, page]));
   const api = mockApi({
     "GET /api/session": () => signedIn(),
-    [`GET ${W}/tree`]: () => ({ pages: [...known.values()].map(({ node }) => node), next: null }),
-    [`GET ${W}/spaces`]: () => [aSpace()],
-    [`GET ${W}/favorites`]: () => [],
-    [`GET ${W}/recent`]: () => [],
+    [`GET ${W}/tree`]: () => ({ items: [...known.values()].map(({ node }) => node), next: null }),
+    [`GET ${W}/spaces`]: () => listOf([aSpace()]),
+    [`GET ${W}/favorites`]: () => listOf([]),
+    [`GET ${W}/recent`]: () => listOf([]),
     [`GET ${P}`]: ({ path }) => known.get(path.page_id) ?? apiFailure("not_found"),
     [`PUT ${P}/visit`]: () => null,
-    [`GET ${P}/files`]: () => ({ files: [], next: null }),
+    [`GET ${P}/files`]: () => ({ items: [], next: null }),
     // A page that cannot be read asks for its last version. There is none that could be.
     [`GET ${P}/recovery`]: () => apiFailure("not_found"),
     ...more,

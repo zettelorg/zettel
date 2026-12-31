@@ -1,6 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { call, claim, expectFits, newPerson, read, signIn, workspaceId } from "./support/app.ts";
+import {
+  call,
+  claim,
+  expectFits,
+  itemsIn,
+  newPerson,
+  read,
+  signIn,
+  workspaceId,
+} from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 import { heading, join, makePage, menuOf, pageAddress, teamSpace, tree } from "./support/pages.ts";
 import { comeToRest } from "./support/rest.ts";
@@ -244,7 +253,7 @@ test.describe("against the server's own search", () => {
         path: { workspace_id },
         body: searchFor(text, tag_ids),
       });
-      return JSON.stringify(body).includes('"hits":[{');
+      return JSON.stringify(body).includes('"items":[{');
     };
     await expect.poll(found, { timeout: 15_000 }).toBe(true);
   }
@@ -341,7 +350,7 @@ test.describe("against the server's own search", () => {
     const page_id = await makePage(page, "Orchard", { in: "space", space_id });
     await write(page, page_id, "The quince stands beside the plum.");
     const tags = await call(page, `GET ${W}/tags`, { path: { workspace_id } });
-    const known: unknown[] = Array.isArray(tags.body) ? tags.body : [];
+    const known = itemsIn(tags.body);
     const tag = known[0];
     const tagged = await call(page, `PUT ${W}/pages/{page_id}/tags/{tag_id}`, {
       path: { workspace_id, page_id, tag_id: read(tag, "id") },

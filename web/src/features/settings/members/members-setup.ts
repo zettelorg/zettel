@@ -4,6 +4,7 @@ import type { UserEvent } from "@testing-library/user-event";
 import type { Member, UserId, WorkspaceRole } from "@/api/types";
 import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { passwordOnly } from "@/test/sign-in";
 
 import { anaAs, family } from "../test-data";
@@ -22,7 +23,7 @@ export function serve(role: WorkspaceRole, more: MockHandlers = {}) {
   const api = mockApi({
     "GET /api/session": () => anaAs(role),
     "GET /api/auth/methods": passwordOnly,
-    [`GET ${W}/members`]: () => [...members],
+    [`GET ${W}/members`]: () => listOf([...members]),
     ...more,
   });
   return {

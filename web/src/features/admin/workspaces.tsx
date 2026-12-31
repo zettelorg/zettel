@@ -3,6 +3,7 @@ import { Boxes } from "lucide-react";
 import { useState } from "react";
 
 import { keys } from "@/api/keys";
+import { itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import type { AdminWorkspace } from "@/api/types";
 import {
@@ -75,7 +76,7 @@ function Deleting({ workspace, onClose }: { workspace: AdminWorkspace; onClose: 
 function AllWorkspaces() {
   const workspaces = useQuery({
     queryKey: keys.adminWorkspaces,
-    queryFn: ({ signal }) => request("GET /api/admin/workspaces", {}, signal),
+    queryFn: ({ signal }) => itemsOf(request("GET /api/admin/workspaces", {}, signal)),
   });
   const [deleting, setDeleting] = useState<AdminWorkspace | null>(null);
   return (

@@ -1,7 +1,7 @@
 //! What was found, its picture, and when both go. How a preview goes with its link, and what a copy has, is tested
 //! with a server that reads the text of pages: `crates/server/tests/http/previews/life.rs`.
 
-use zettel_api::{ApiErrorCode, LinkPreviewContent, LinkPreviewState, PreviewDescription};
+use zettel_api::{ApiErrorCode, LinkPreviewContent, LinkPreviewState, PartOf, PreviewDescription};
 use zettel_db::files::ByteRange;
 
 use super::*;
@@ -61,7 +61,15 @@ async fn what_was_found_is_shown_with_its_picture() -> Result<()> {
     let bytes: Vec<Bytes> =
         futures_util::TryStreamExt::try_collect(file.blob.store().read(&file.blob, range)).await?;
     assert_eq!(bytes.concat(), PICTURE);
-    assert_eq!(stage.db.page_files(&reader, None).await?.files.len(), 0);
+    assert_eq!(
+        stage
+            .db
+            .page_files(&reader, PartOf::default())
+            .await?
+            .items
+            .len(),
+        0
+    );
     stage.db.is_still_readable(&reader, picture).await?;
     let other = stage
         .db

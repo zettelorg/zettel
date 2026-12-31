@@ -66,7 +66,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/imports/{import_id}/items",
             path: ready,
-            query: |_| "?state=pending&warning=damaged_content&after=0".to_owned(),
+            query: |_| "?state=pending&warning=damaged_content&after=0&limit=20".to_owned(),
             body: no_body,
             caller: Caller::Member,
             success: StatusCode::OK,

@@ -119,6 +119,11 @@ impl Schemas {
         self.by_name.get(name).map(|it| &it.json)
     }
 
+    /// Whether a value of this type is always null.
+    pub(crate) fn is_nothing(&self, schema: &SchemaRef) -> bool {
+        (self.by_name.get(schema.name())).is_some_and(|it| it.json["type"] == "null")
+    }
+
     /// Every type that a value of this one can have in it, at any depth, and this one.
     #[must_use]
     pub fn reachable(&self, schema: &SchemaRef) -> BTreeSet<SchemaRef> {

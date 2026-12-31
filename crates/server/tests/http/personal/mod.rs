@@ -4,7 +4,7 @@
 use anyhow::Result;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, Favorite, PageId, RecentPage};
+use zettel_api::{ApiErrorCode, FavoriteList, PageId, RecentPageList};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, World};
 
@@ -38,7 +38,7 @@ impl Member {
 
     async fn favorites(&self) -> Result<Vec<PageId>> {
         let list = self.send(Method::GET, "/favorites", Value::Null).await?;
-        let list: Vec<Favorite> = list.json()?;
+        let list = list.json::<FavoriteList>()?.items;
         Ok(list.into_iter().map(|favorite| favorite.page_id).collect())
     }
 }
@@ -81,7 +81,7 @@ async fn an_opened_page_is_recent() -> Result<()> {
         assert_eq!(visited.status, StatusCode::NO_CONTENT);
     }
     let list = member.send(Method::GET, "/recent", Value::Null).await?;
-    let list: Vec<RecentPage> = list.json()?;
+    let list = list.json::<RecentPageList>()?.items;
     let pages: Vec<PageId> = list.iter().map(|visit| visit.page_id).collect();
     assert_eq!(pages, [diary, root]);
     member.db.close().await

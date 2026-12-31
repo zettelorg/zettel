@@ -11,6 +11,7 @@ import type {
 } from "../api/types";
 import type { MockHandlers } from "./api-mock";
 import { daysFromNow, testId, testTime } from "./ids";
+import { listOf } from "./lists";
 import { whereIs } from "./pages";
 
 const W = "/api/workspaces/{workspace_id}";
@@ -21,9 +22,9 @@ const W = "/api/workspaces/{workspace_id}";
  * also listens to the workspace: call `mockSockets()` in a test that opens it.
  */
 export const emptySharing: MockHandlers = {
-  [`GET ${W}/spaces`]: () => [],
-  [`GET ${W}/trash`]: () => ({ pages: [], next: null }),
-  [`GET ${W}/orphans`]: () => [],
+  [`GET ${W}/spaces`]: () => listOf([]),
+  [`GET ${W}/trash`]: () => ({ items: [], next: null }),
+  [`GET ${W}/orphans`]: () => listOf([]),
 };
 
 /** The workspace Family, as `aWorkspace()` makes it. */

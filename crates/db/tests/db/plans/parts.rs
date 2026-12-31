@@ -1,13 +1,14 @@
 //! Long lists come in parts. Whoever is far down in one waits no longer than at its beginning: `later: …` is another part
-//! of the same list, by the same statement, and must not be more work than the first one.
+//! of the same list, by the same statement, and must not be more work than the first one. `short: …` is a part that has one
+//! item because somebody wants no more, which is not more work either.
 
 use std::collections::BTreeMap;
 
 use anyhow::{Context as _, Result, ensure};
 use uuid::Uuid;
 use zettel_api::{
-    ImportId, ItemOrdinal, NotificationId, PageId, Position, SpaceGroup, SpaceId, SpacePlace,
-    ThreadId, ThreadState, TrashCursor, TreeCursor, TreeDepth, TreeLimit, TreePlace,
+    ImportId, ItemOrdinal, Limit, NotificationId, PageId, PartOf, Position, SpaceGroup, SpaceId,
+    SpacePlace, ThreadId, ThreadState, TrashCursor, TreeCursor, TreeDepth, TreePlace,
 };
 use zettel_db::{PageIds, Scope, TreeFrom, WantedTree};
 
@@ -21,9 +22,10 @@ const MORE: f64 = 200.0;
 pub(super) fn are_no_more_work(work: &BTreeMap<Asked, Work>) -> Result<()> {
     let mut compared = 0;
     for ((who, what, sql), later) in work {
-        let Some(list) = what.strip_prefix("later: ") else {
-            continue;
-        };
+        let list = what
+            .strip_prefix("later: ")
+            .or(what.strip_prefix("short: "));
+        let Some(list) = list else { continue };
         let first = work.get(&(who.clone(), list.to_owned(), sql.clone()));
         let Some(first) = first else { continue };
         compared += 1;
@@ -44,21 +46,47 @@ pub(super) async fn of_everything(
 ) -> Result<()> {
     let db = round.db().clone();
     round
-        .ask((who, "the tree"), db.tree_page(scope, None))
+        .ask((who, "the tree"), db.tree_page(scope, PartOf::default()))
         .await?;
     let far = Some(filled.sheet(4000)?);
     round
-        .ask((who, "later: the tree"), db.tree_page(scope, far))
+        .ask(
+            (who, "later: the tree"),
+            db.tree_page(scope, PartOf::behind(far)),
+        )
+        .await?;
+    let one = PartOf {
+        after: far,
+        limit: Limit::ONE,
+    };
+    round
+        .ask((who, "short: the tree"), db.tree_page(scope, one))
         .await?;
     round
-        .ask((who, "every page"), db.every_page(scope, None))
+        .ask((who, "every page"), db.every_page(scope, PartOf::default()))
         .await?;
     round
-        .ask((who, "later: every page"), db.every_page(scope, far))
+        .ask(
+            (who, "later: every page"),
+            db.every_page(scope, PartOf::behind(far)),
+        )
         .await?;
 
     round
-        .ask((who, "the inbox"), db.notifications(scope, None, None))
+        .ask(
+            (who, "the inbox"),
+            db.notifications(scope, None, PartOf::default()),
+        )
+        .await?;
+    let one = PartOf {
+        after: None,
+        limit: Limit::ONE,
+    };
+    round
+        .ask(
+            (who, "short: the inbox"),
+            db.notifications(scope, None, one),
+        )
         .await?;
     let user = scope.user_id().0.to_string();
     if let Some(old) = filled.id(OLD_NOTIFICATION, &user).await? {
@@ -66,17 +94,22 @@ pub(super) async fn of_everything(
         round
             .ask(
                 (who, "later: the inbox"),
-                db.notifications(scope, None, old),
+                db.notifications(scope, None, PartOf::behind(old)),
             )
             .await?;
     }
 
-    let trash = round.ask((who, "the trash"), db.trash(scope, None)).await?;
-    let trash = trash.context("nobody is refused")?.pages;
+    let trash = round
+        .ask((who, "the trash"), db.trash(scope, PartOf::default()))
+        .await?;
+    let trash = trash.context("nobody is refused")?.items;
     if let Some(page) = trash.get(trash.len() / 2) {
         let after = Some(TrashCursor::after(page.at, page.id));
         round
-            .ask((who, "later: the trash"), db.trash(scope, after))
+            .ask(
+                (who, "later: the trash"),
+                db.trash(scope, PartOf::behind(after)),
+            )
             .await?;
     }
 
@@ -89,19 +122,29 @@ pub(super) async fn of_everything(
         round
             .ask(
                 (who, what),
-                db.threads(scope, popular, ThreadState::Open, after),
+                db.threads(scope, popular, ThreadState::Open, PartOf::behind(after)),
             )
             .await?;
     }
     let level = zettel_api::AccessLevel::View;
     if let Ok(popular) = db.page_access(scope, popular, level).await {
         round
-            .ask((who, "links to a page"), db.backlinks(&popular, None))
+            .ask(
+                (who, "links to a page"),
+                db.backlinks(&popular, PartOf::default()),
+            )
+            .await?;
+        let one = PartOf {
+            after: Some(far),
+            limit: Limit::ONE,
+        };
+        round
+            .ask((who, "short: links to a page"), db.backlinks(&popular, one))
             .await?;
         round
             .ask(
                 (who, "later: links to a page"),
-                db.backlinks(&popular, Some(far)),
+                db.backlinks(&popular, PartOf::behind(Some(far))),
             )
             .await?;
     }
@@ -156,7 +199,7 @@ async fn of_the_outline(
         let wanted = WantedTree {
             from,
             depth: TreeDepth::default(),
-            limit: TreeLimit::default(),
+            limit: Limit::USUAL,
         };
         round.ask((who, what), db.page_tree(scope, &wanted)).await?;
     }
@@ -191,7 +234,7 @@ pub(super) async fn of_an_import(round: &mut Round, owner: &Scope, import: Impor
         round
             .ask(
                 ("an import", what),
-                db.import_items(owner, import, (None, None), after),
+                db.import_items(owner, import, (None, None), PartOf::behind(after)),
             )
             .await?;
     }

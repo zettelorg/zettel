@@ -1,3 +1,4 @@
+import { itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import type { PageId, PageNode, Space, TreePage, WorkspaceId } from "@/api/types";
 
@@ -52,7 +53,7 @@ export async function readTree(source: TreeSource, signal: AbortSignal, options:
       continue;
     }
     failures = 0;
-    for (const page of part.pages) pages.push(page);
+    for (const page of part.items) pages.push(page);
     after = part.next;
     if (after === null || pages.length >= limit) return { pages, complete: after === null };
   }
@@ -74,11 +75,13 @@ export function treeSource(workspace: WorkspaceId): TreeSource {
     pages: async (ids) => {
       const answers = await Promise.all(
         inGroups(ids, IDS_PER_REQUEST).map((group) =>
-          request("GET /api/workspaces/{workspace_id}/pages", { path, query: { ids: group } }),
+          itemsOf(
+            request("GET /api/workspaces/{workspace_id}/pages", { path, query: { ids: group } }),
+          ),
         ),
       );
       return answers.flat();
     },
-    spaces: () => request("GET /api/workspaces/{workspace_id}/spaces", { path }),
+    spaces: () => itemsOf(request("GET /api/workspaces/{workspace_id}/spaces", { path })),
   };
 }

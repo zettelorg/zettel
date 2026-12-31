@@ -10,8 +10,8 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, ensure};
 use tokio::time::timeout;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiTokenSecret, Grantee, NewWorkspace, PageRestore, Placement,
-    TokenScope, WorkspaceName, WorkspaceSlug,
+    AccessLevel, ApiErrorCode, ApiTokenSecret, Grantee, NewWorkspace, PageRestore, PartOf,
+    Placement, TokenScope, WorkspaceName, WorkspaceSlug,
 };
 use zettel_db::body::start;
 use zettel_db::{Channel, SecretHash};
@@ -120,7 +120,10 @@ async fn a_deleted_workspace_is_there_for_nobody() -> Result<()> {
         let page = db.page_access(&member, pages.root, AccessLevel::View);
         assert_eq!(refused_as(page.await), Some(ApiErrorCode::NotFound));
         ensure!(
-            db.tree_page(&member, None).await?.pages.is_empty(),
+            db.tree_page(&member, PartOf::default())
+                .await?
+                .items
+                .is_empty(),
             "{when}"
         );
         ensure!(
@@ -206,7 +209,7 @@ async fn deleted_pages_are_there_for_nobody() -> Result<()> {
                 Some(ApiErrorCode::NotFound),
                 "{when}"
             );
-            for page in db.trash(reader, None).await?.pages {
+            for page in db.trash(reader, PartOf::default()).await?.items {
                 ensure!(
                     !page.title.as_str().starts_with("Page "),
                     "{when}: {page:?}"

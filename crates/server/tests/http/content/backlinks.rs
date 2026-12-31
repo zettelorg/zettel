@@ -13,7 +13,7 @@ async fn linking(stage: &Stage, page: PageId) -> Result<Vec<PageId>> {
     let who = stage.member();
     let list = stage.ask(who, Method::GET, (page, "/backlinks"), Value::Null);
     let list: PageList = list.await?.json()?;
-    Ok(list.pages.iter().map(|page| page.id).collect())
+    Ok(list.items.iter().map(|page| page.id).collect())
 }
 
 #[tokio::test]

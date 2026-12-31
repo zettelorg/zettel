@@ -9,7 +9,7 @@ use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
 use uuid::Uuid;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, NewPlace, PageId, PageMove,
-    PageRestore, ParentRef, SubpageCopy, UserId,
+    PageRestore, ParentRef, PartOf, SubpageCopy, UserId,
 };
 use zettel_db::{Db, DbError, Scope};
 use zettel_test_support::TestDb;
@@ -451,7 +451,7 @@ impl Run<'_> {
     async fn check_views(&self) -> Result<()> {
         for scope in self.people {
             let who = scope.user_id();
-            let tree = self.db.tree_page(scope, None).await?.pages;
+            let tree = self.db.tree_page(scope, PartOf::default()).await?.items;
             let tree: Vec<_> = tree
                 .iter()
                 .map(|node| (node.id, node.space_id, node.placement, node.level))
@@ -461,7 +461,7 @@ impl Run<'_> {
                 tree == expected,
                 "{who:?}: {tree:#?}\nexpected: {expected:#?}"
             );
-            let trash = self.db.trash(scope, None).await?.pages;
+            let trash = self.db.trash(scope, PartOf::default()).await?.items;
             let mut trash: Vec<_> = trash.iter().map(|p| (p.id, p.level, p.restore)).collect();
             trash.sort_by_key(|line| line.0);
             let expected = self.model.trash_list(who);

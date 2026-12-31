@@ -8,7 +8,10 @@ use crate::support::{Fake, Home, ID, Ran, error, json};
 const HOSTILE: &str = "\u{1b}]0;x\u{7}\u{9b}2J\u{7f}\u{202e}\u{e0041}\\nrole: owner";
 
 fn group() -> String {
-    format!(r#"[{{"id":"{ID}","name":"a{}b"}}]"#, escaped())
+    format!(
+        r#"{{"items":[{{"id":"{ID}","name":"a{}b"}}],"next":null}}"#,
+        escaped()
+    )
 }
 
 /// As a server writes it: only C0 as `\u`.
@@ -103,7 +106,8 @@ async fn nothing_is_printed_where_there_is_nothing() {
 
 #[tokio::test]
 async fn an_empty_list_says_so_to_people() {
-    let server = Fake::always(200, "[]").await;
+    let nothing = r#"{"items":[],"next":null}"#;
+    let server = Fake::always(200, nothing).await;
     let home = Home::with_token(&server);
     let ran = home.run("groups list").await;
     let note = "There is nothing in this list.\n";
@@ -111,7 +115,10 @@ async fn an_empty_list_says_so_to_people() {
         (ran.code, ran.out.as_str(), ran.err.as_str()),
         (0, "", note)
     );
-    assert_eq!(home.run("groups list -o json").await.printed(), "[]\n");
+    assert_eq!(
+        home.run("groups list -o json").await.printed(),
+        format!("{nothing}\n")
+    );
 }
 
 /// Three parts of a list. Each names the next.
@@ -119,19 +126,19 @@ async fn parts() -> Fake {
     Fake::start(|request, _| {
         let after = request
             .line
-            .split_once("before=")
+            .split_once("after=")
             .map_or("", |(_, after)| after);
         let next = |digit| ID.replace("0192", digit);
         match after {
             "" => json(
                 200,
-                &format!(r#"{{"entries":[{{"n":1}}],"next":"{}"}}"#, next("0001")),
+                &format!(r#"{{"items":[{{"n":1}}],"next":"{}"}}"#, next("0001")),
             ),
             first if first == next("0001") => json(
                 200,
-                &format!(r#"{{"entries":[{{"n":2}}],"next":"{}"}}"#, next("0002")),
+                &format!(r#"{{"items":[{{"n":2}}],"next":"{}"}}"#, next("0002")),
             ),
-            _ => json(200, r#"{"entries":[{"n":3}],"next":null}"#),
+            _ => json(200, r#"{"items":[{"n":3}],"next":null}"#),
         }
     })
     .await
@@ -148,7 +155,7 @@ async fn a_long_list_comes_in_parts() {
         Ran {
             code: 0,
             out: "N\n1\n".to_owned(),
-            err: format!("There is more: add --before {next}, or --all for everything\n"),
+            err: format!("There is more: add --after {next}, or --all for everything\n"),
         }
     );
     assert_eq!(server.seen().len(), 1);
@@ -163,12 +170,12 @@ async fn a_long_list_comes_in_parts() {
         .map(|it| serde_json::from_str(it).unwrap())
         .collect();
     assert_eq!(lines.len(), 3);
-    assert_eq!(lines[2]["entries"][0]["n"], 3);
+    assert_eq!(lines[2]["items"][0]["n"], 3);
 }
 
 #[tokio::test]
 async fn a_list_that_never_ends_is_left() {
-    let endless = format!(r#"{{"entries":[],"next":"{ID}"}}"#);
+    let endless = format!(r#"{{"items":[],"next":"{ID}"}}"#);
     let server = Fake::start(move |_, _| json(200, &endless)).await;
     let ran = Home::with_token(&server).run("audit list --all").await;
     assert_eq!(ran.code, 1);
@@ -176,7 +183,7 @@ async fn a_list_that_never_ends_is_left() {
     assert_eq!(server.seen().len(), 2);
     let server = Fake::start(|_, before| {
         let next = ID.replace("0192", if before % 2 == 0 { "0001" } else { "0002" });
-        json(200, &format!(r#"{{"entries":[],"next":"{next}"}}"#))
+        json(200, &format!(r#"{{"items":[],"next":"{next}"}}"#))
     })
     .await;
     let ran = Home::with_token(&server).run("audit list --all").await;
@@ -206,7 +213,10 @@ async fn every_failure_has_its_exit_code() {
 
 #[tokio::test]
 async fn whoever_has_seen_enough_may_leave() {
-    let long = format!("[{}{{}}]", r#"{"n":"0123456789"},"#.repeat(100_000));
+    let long = format!(
+        r#"{{"items":[{}{{}}],"next":null}}"#,
+        r#"{"n":"0123456789"},"#.repeat(100_000)
+    );
     let server = Fake::start(move |_, _| json(200, &long)).await;
     let home = Home::with_token(&server);
     let line = format!("{} groups list | head -n 1", env!("CARGO_BIN_EXE_ztl"));

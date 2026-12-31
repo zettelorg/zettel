@@ -198,7 +198,7 @@ async fn a_file_that_was_stored_is_said_to_be_there_in_the_list_of_what_programs
     let lines = until_some("both lines say that it was done", async || {
         let lines = web.app.call(Method::GET, &lines).cookie(&a.member);
         let lines: TokenActivityPage = lines.send().await?.json()?;
-        let lines = lines.entries;
+        let lines = lines.items;
         let is_done = lines.iter().all(|it| it.outcome == ActivityOutcome::Done);
         Ok((lines.len() == 2 && is_done).then_some(lines))
     })

@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
+import { joined, nextPart } from "@/api/list";
 import { request } from "@/api/request";
 import type { CompareWith, PageId, PageVersion, VersionId, WorkspaceId } from "@/api/types";
 
@@ -29,11 +30,11 @@ export const versionsQuery = (where: Where) =>
   infiniteQueryOptions({
     queryKey: keys.versions(where.workspace_id, where.page_id),
     queryFn: ({ signal, pageParam }) =>
-      request(`GET ${P}/versions`, { path: where, query: { before: pageParam } }, signal),
+      request(`GET ${P}/versions`, { path: where, query: { after: pageParam } }, signal),
     initialPageParam: fromTheTop(),
     // The place where a part ends is sent back as it came.
-    getNextPageParam: ({ next }) => next,
-    select: ({ pages }) => pages.flatMap((part) => part.versions),
+    getNextPageParam: nextPart,
+    select: joined,
     refetchOnMount: "always",
     meta: shownInPlace,
   });

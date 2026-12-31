@@ -5,6 +5,7 @@ import { expect } from "vitest";
 import type { TrashedPage } from "@/api/types";
 import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { ana, aSpace, ben, positions } from "@/test/sharing";
@@ -54,17 +55,17 @@ export function serve(pages: TrashedPage[] = [plan, budget, notes], more: MockHa
   const sockets = mockSockets();
   const api = mockApi({
     "GET /api/session": () => signedIn(),
-    [`GET ${W}/trash`]: () => ({ pages: now, next: null }),
+    [`GET ${W}/trash`]: () => ({ items: now, next: null }),
     // The question before a restore that changes access asks who the page itself is shared with.
     [`GET ${P}/access`]: () => ({
       mode: "inherited",
       mine: { level: "full", source: { from: "here" } },
       entries: [],
     }),
-    [`GET ${W}/spaces`]: () => [aSpace(), privateSpace, readOnly],
-    [`GET ${W}/tree`]: () => ({ pages: [], next: null }),
-    [`GET ${W}/favorites`]: () => [],
-    [`GET ${W}/recent`]: () => [],
+    [`GET ${W}/spaces`]: () => listOf([aSpace(), privateSpace, readOnly]),
+    [`GET ${W}/tree`]: () => ({ items: [], next: null }),
+    [`GET ${W}/favorites`]: () => listOf([]),
+    [`GET ${W}/recent`]: () => listOf([]),
     ...more,
   });
   served = { sockets, say: (event: object) => say(event) };

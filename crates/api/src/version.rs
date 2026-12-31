@@ -5,6 +5,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::newtypes::{composed, is_invisible, wire_name};
+use crate::parts::wire_list;
 use crate::text::{is_single_line, wire_text};
 use crate::words::words;
 use crate::{Block, Editor, MarkdownLoss, PageTitle, PageVersion, Timestamp, VersionId};
@@ -99,12 +100,9 @@ pub struct KeptVersion {
     pub letters_more: Option<i32>,
 }
 
-/// Up to 50 versions of a page, newest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct VersionList {
-    pub versions: Vec<KeptVersion>,
-    /// Where the next part starts; `null` on the last one.
-    pub next: Option<PageVersion>,
+wire_list! {
+    /// The versions of a page, newest first.
+    VersionList of KeptVersion, after PageVersion, at most 50
 }
 
 /// A version with what was on the page.

@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use time::OffsetDateTime;
-use zettel_api::{PageId, SearchCertainty, SearchLimit, SearchRank};
+use zettel_api::{InParts, PageId, SearchCertainty, SearchRank, SearchResponse};
 use zettel_db::search::Confirmed;
 use zettel_find::constants::{CANDIDATES, ENOUGH, LEAST_ROUNDS, ROUNDS};
 use zettel_find::{
@@ -27,7 +27,7 @@ use super::wanted::{By, Wanted};
 use crate::cpu::{Asking, InVain};
 
 /// How many results are looked for at once, and shown unless somebody wants fewer.
-pub(super) const SHOWN: usize = SearchLimit::MAX.get() as usize;
+pub(super) const SHOWN: usize = SearchResponse::MOST as usize;
 
 /// Asks the database which pages may be shown.
 pub(super) type Database = Asking<Vec<PageId>, Vec<Confirmed>>;

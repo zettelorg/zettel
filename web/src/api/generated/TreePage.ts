@@ -3,12 +3,12 @@ import type { PageId } from "./PageId";
 import type { PageNode } from "./PageNode";
 
 /**
- * Up to 5,000 pages of the tree, by id, without those in the trash and without the rows of the databases that
+ * The pages of the tree, by id, without those in the trash and without the rows of the databases that
  * the reader can open: a row is asked for by its id, or with the rows of its database. A page below a row is here,
  * and names that row as what it is in.
  */
-export type TreePage = { pages: Array<PageNode>, 
+export type TreePage = { items: Array<PageNode>, 
 /**
- * The last id of this part, to ask for the next one with; `null` on the last part.
+ * Where the list goes on: send it as `after`. `null` on the last part.
  */
 next: PageId | null, };

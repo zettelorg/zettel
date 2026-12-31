@@ -33,7 +33,7 @@ export function OnPage({ who, frozen, writesAtOnce }: OnPageProps) {
   const threads = useMemo(
     () =>
       (asked.data?.pages ?? [])
-        .flatMap((part) => part.threads)
+        .flatMap((part) => part.items)
         .filter((thread) => thread.anchor.kind === "page"),
     [asked.data],
   );

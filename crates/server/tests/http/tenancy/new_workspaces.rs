@@ -3,7 +3,7 @@
 use anyhow::Result;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
-use zettel_api::{AdminWorkspace, ApiErrorCode, ChangeKey};
+use zettel_api::{AdminWorkspaceList, ApiErrorCode, ChangeKey};
 use zettel_db::WorkspaceMakers;
 use zettel_server::Config;
 use zettel_test_support::fixtures::{Actor, PageWorld, PublicWorld};
@@ -179,7 +179,7 @@ async fn an_admin_of_the_server_sees_every_workspace_and_ends_one_they_are_not_i
             "/api/admin/workspaces",
             Value::Null,
         );
-        answer.await?.json::<Vec<AdminWorkspace>>()
+        anyhow::Ok(answer.await?.json::<AdminWorkspaceList>()?.items)
     };
     let all = list().await?;
     let slugs: Vec<_> = all.iter().map(|one| one.slug.as_str()).collect();

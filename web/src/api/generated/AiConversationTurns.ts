@@ -4,11 +4,11 @@ import type { AiTurn } from "./AiTurn";
 import type { AiTurnId } from "./AiTurnId";
 
 /**
- * A conversation with a part of its questions and their answers, the oldest of them first: up to 20
- * (`WIRE_LIMITS.assistant_part_turns`), and fewer when they are long (`WIRE_LIMITS.assistant_part_chars`).
+ * A conversation with its questions and their answers, the newest first, so whoever reads on comes to older ones. A part has
+ * fewer than were asked for when they are long (`WIRE_LIMITS.assistant_part_chars`).
  */
-export type AiConversationTurns = { conversation: AiConversation, turns: Array<AiTurn>, 
+export type AiConversationTurns = { conversation: AiConversation, items: Array<AiTurn>, 
 /**
- * The first id of this part, to ask for the ones before it with; `null` when there are none.
+ * Where the list goes on: send it as `after`. `null` on the last part.
  */
-earlier: AiTurnId | null, };
+next: AiTurnId | null, };

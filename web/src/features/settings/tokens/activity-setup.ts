@@ -4,6 +4,7 @@ import { parseText } from "@/api/boundary";
 import type { Day, PageNode, TokenActivity, TokenReads } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aChild, aNode } from "@/test/pages";
 import { aPage, engineering, mine, openApp, P, W } from "@/test/workspace";
 
@@ -56,10 +57,10 @@ export function open({ pages = [soups], entries = [], reads = [], more = {} }: S
     at: path,
     more: {
       ...around,
-      [`GET ${W}/tokens`]: () => [backup, unused],
-      [`GET ${W}/spaces`]: () => [engineering, mine],
-      [`GET ${W}/token-activity`]: () => ({ entries, next: null }),
-      [`GET ${W}/token-reads`]: () => reads,
+      [`GET ${W}/tokens`]: () => listOf([backup, unused]),
+      [`GET ${W}/spaces`]: () => listOf([engineering, mine]),
+      [`GET ${W}/token-activity`]: () => ({ items: entries, next: null }),
+      [`GET ${W}/token-reads`]: () => listOf(reads),
       // A page that is not in the tree is asked for by itself.
       [`GET ${P}/{page_id}`]: ({ path: { page_id } }) =>
         page_id === trashed.id

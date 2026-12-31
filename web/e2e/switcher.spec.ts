@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { call, claim, expectFits, read, signIn, workspaceId } from "./support/app.ts";
+import { call, claim, expectFits, itemsIn, read, signIn, workspaceId } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 import { row, tree } from "./support/pages.ts";
 import { answer, line } from "./support/search.ts";
@@ -35,7 +35,7 @@ async function makePages(page: Page): Promise<Map<string, string>> {
   const spaces = await call(page, "GET /api/workspaces/{workspace_id}/spaces", {
     path: { workspace_id },
   });
-  const first: unknown = Array.isArray(spaces.body) ? spaces.body[0] : undefined;
+  const [first] = itemsIn(spaces.body);
   const space_id = read(first, "id");
   const made = new Map<string, string>();
   for (const title of titles) {
@@ -235,7 +235,7 @@ async function makeFavourites(page: Page, workspace_id: string, wanted: string[]
     path: { workspace_id },
     query: {},
   });
-  const pages: unknown[] = Array.isArray(readList(all.body)) ? readList(all.body) : [];
+  const pages = itemsIn(all.body);
   const ids = wanted.map((title) =>
     read(
       pages.find((one) => read(one, "title") === title),
@@ -251,12 +251,6 @@ async function makeFavourites(page: Page, workspace_id: string, wanted: string[]
     expect(status).toBe(204);
   }
   return ids;
-}
-
-function readList(body: unknown): unknown[] {
-  const pages: unknown =
-    typeof body === "object" && body !== null && "pages" in body ? body.pages : [];
-  return Array.isArray(pages) ? pages : [];
 }
 
 test("the next visit starts from this browser's copy, also without the server", async ({

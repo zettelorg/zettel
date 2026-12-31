@@ -5,7 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    ApiToken, ApiTokenId, ApiTokenSecret, CreatedApiToken, CurrentToken, NewApiToken, WorkspaceId,
+    ApiTokenId, ApiTokenList, ApiTokenSecret, CreatedApiToken, CurrentToken, NewApiToken,
+    WorkspaceId,
 };
 use zettel_db::Refusal;
 
@@ -30,15 +31,15 @@ pub(crate) struct TokenPath {
         ("workspace_id" = WorkspaceId, Path),
     ),
     responses(
-        (status = 200, description = "The tokens, without their secrets", body = [ApiToken]),
+        (status = 200, description = "The tokens, without their secrets", body = ApiTokenList),
         Refusals,
     )
 )]
 pub(crate) async fn list_tokens(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<AnyMemberSession>,
-) -> Result<Json<Vec<ApiToken>>, AppError> {
-    Ok(Json(state.db().api_tokens(&scope).await?))
+) -> Result<Json<ApiTokenList>, AppError> {
+    Ok(Json(state.db().api_tokens(&scope).await?.into()))
 }
 
 /// The API token of this request, with its workspace and whose it is.

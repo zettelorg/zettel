@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-import { at, call, claim, ORIGIN, read, workspaceId } from "./support/app.ts";
+import { at, call, claim, itemsIn, ORIGIN, read, workspaceId } from "./support/app.ts";
 import { type Assistant, send, tell, tokenOf } from "./support/assistant.ts";
 import { expectAccessibleAtEverySize } from "./support/axe.ts";
 import { makePage, ownSpace, teamSpace } from "./support/pages.ts";
@@ -218,8 +218,7 @@ test("Ana connects two programs, one after the other, and sees what each did and
   await expect
     .poll(async () => {
       const { body } = await call(page, `GET ${W}/token-activity`, { path: { workspace_id } });
-      const entries = at(body, "entries");
-      const all: unknown[] = Array.isArray(entries) ? entries : [];
+      const all = itemsIn(body);
       return all.map(
         (entry) => `${read(entry, "outcome", "kind")} ${String(at(entry, "attempts"))}`,
       );

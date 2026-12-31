@@ -2,8 +2,8 @@
 
 use anyhow::Result;
 use zettel_api::{
-    ApiErrorCode, ApiToken, ChangePassword, SessionDevice, SessionInfo, TokenScope, UpdateUser,
-    UserChange, UserId, WorkspaceEvent,
+    ApiErrorCode, ApiTokenList, ChangePassword, SessionDevice, SessionInfo, SessionList,
+    TokenScope, UpdateUser, UserChange, UserId, WorkspaceEvent,
 };
 use zettel_e2e::{Member, Person, Stage, password, refused, typed};
 use zettel_test_support::fixtures::PASSWORD;
@@ -57,7 +57,12 @@ async fn whoever_ends_a_session_elsewhere_signs_that_browser_out() -> Result<()>
     let there = member.elsewhere(stage.db.pool()).await?;
     let (here, there) = (stage.member(member)?, stage.member(&there)?);
     let (mut open_here, open_there) = (here.listen().await?, there.listen().await?);
-    let sessions: Vec<SessionInfo> = here.person().call("list_sessions", &[]).get().await?;
+    let sessions = here
+        .person()
+        .call("list_sessions", &[])
+        .get::<SessionList>()
+        .await?
+        .items;
     let other = |session: &&SessionInfo| session.device == SessionDevice::Other;
     let other = sessions.iter().find(other).unwrap();
     here.person()
@@ -137,7 +142,11 @@ async fn a_token_that_is_revoked_opens_nothing_any_more() -> Result<()> {
     let program = Person::program(stage.server.url(), &secret)?.member_of(a.id);
     let listening = program.listen().await?;
     let admin = stage.member(&a.admin)?;
-    let tokens: Vec<ApiToken> = admin.call("list_tokens", &[]).get().await?;
+    let tokens = admin
+        .call("list_tokens", &[])
+        .get::<ApiTokenList>()
+        .await?
+        .items;
     assert!(secret.ends_with(&tokens[0].last_four));
     admin.call("revoke_token", &[&tokens[0].id]).done().await?;
     is_out(&program, listening, 4401, SIGNED_OUT).await?;

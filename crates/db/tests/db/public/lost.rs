@@ -3,7 +3,7 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    ApiErrorCode, NewPassword, PublicLinksSwitch, ResetToken, TakeoverReason, WorkspaceRole,
+    ApiErrorCode, NewPassword, PartOf, PublicLinksSwitch, ResetToken, TakeoverReason, WorkspaceRole,
 };
 use zettel_db::sso::KnownGroups;
 use zettel_db::{PasswordHash, SecretHash};
@@ -39,7 +39,12 @@ async fn a_link_in_a_space_that_is_given_back_never_works_again() -> Result<()> 
     assert!(test_db.texts(LINKS, &[]).await?.is_empty());
     let line = "owner-a public_link_ended keeper_lost_access".to_owned();
     assert_eq!(log(&test_db).await?.pop(), Some(line));
-    assert!(db.public_links(&owner, None).await?.links.is_empty());
+    assert!(
+        db.public_links(&owner, PartOf::default())
+            .await?
+            .items
+            .is_empty()
+    );
 
     becomes(WorkspaceRole::Guest).await?;
     db.take_over(&admin, pages.private.list, &why).await?;
@@ -75,9 +80,15 @@ async fn whoever_finds_that_nobody_answers_for_a_link_ends_it() -> Result<()> {
             "the page" => {
                 let level = zettel_api::AccessLevel::Full;
                 let page = db.page_access(&owner, page, level).await?;
-                assert_eq!(db.page_public_links(&page).await?.links, []);
+                assert_eq!(db.page_public_links(&page).await?.items, []);
             }
-            "the list" => assert_eq!(db.public_links(&owner, None).await?.links.len(), 1),
+            "the list" => assert_eq!(
+                db.public_links(&owner, PartOf::default())
+                    .await?
+                    .items
+                    .len(),
+                1
+            ),
             "a change" => {
                 let it = (page, link.id);
                 let kept = db.change_public_link(&owner, it, &link.settings).await;

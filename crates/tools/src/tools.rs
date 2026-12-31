@@ -5,12 +5,12 @@ use std::sync::Arc;
 use serde_json::Value;
 use uuid::Uuid;
 use zettel_api::TokenScope;
-use zettel_ops::{Catalog, Effect, Exposure, Operation, OperationId, TokenNeed};
+use zettel_ops::{AFTER, Catalog, Effect, Exposure, LIMIT, Operation, OperationId, TokenNeed};
 
 use crate::api::Api;
 use crate::check::check;
 use crate::comments;
-use crate::excerpt::{self, CONTINUE};
+use crate::excerpt::{self, Long};
 use crate::failure::Failure;
 use crate::file;
 use crate::hits;
@@ -42,8 +42,8 @@ pub struct Tool {
     route: Operation,
     needs: TokenScope,
     input: Input,
-    /// The field of its answer that has a list.
-    list: Option<String>,
+    /// How it gives the list that its answer is, if that can be too long.
+    list: Option<Long>,
     shows_comments: bool,
 }
 
@@ -216,26 +216,43 @@ impl Tool {
         if self.route.id.as_str() == page::READ {
             page::ask_for_a_part(&mut arguments);
         }
-        let from = arguments.remove(CONTINUE).filter(|from| !from.is_null());
+        match self.list {
+            None => self.ask(arguments, (api, &by)).await,
+            Some(Long::Cut) => {
+                let from = arguments.remove(AFTER).filter(|from| !from.is_null());
+                excerpt::cut(self.ask(arguments, (api, &by)).await?, from.as_ref())
+            }
+            Some(Long::AskForFewer) => loop {
+                let answer = self.ask(arguments.clone(), (api, &by)).await?;
+                let Some(fewer) = excerpt::fewer(&answer) else {
+                    return Ok(answer);
+                };
+                arguments.insert(LIMIT.to_owned(), fewer.into());
+            },
+        }
+    }
+
+    /// Asks the route once, for an answer as a model gets it.
+    async fn ask(
+        &self,
+        arguments: JsonObject,
+        (api, by): (&Api<'_>, &ToolCall),
+    ) -> Result<Reply, Failure> {
         let call = self.call(arguments, api.caller.workspace_id.0)?;
         let answer = match self.effect() {
-            Effect::Read => api.read(&call, &by).await,
+            Effect::Read => api.read(&call, by).await?,
             Effect::Add | Effect::Change | Effect::Share | Effect::Destroy => {
-                api.change(&call, &by).await
+                api.change(&call, by).await?
             }
         };
         let answer = match self.route.id.as_str() {
-            hits::SEARCH => answer.map(hits::shorten),
-            _ => answer.map(page::with_path_in_words),
+            hits::SEARCH => hits::shorten(answer),
+            _ => page::with_path_in_words(answer),
         };
-        let answer = match self.shows_comments {
-            true => answer.map(comments::as_markdown),
+        Ok(match self.shows_comments {
+            true => comments::as_markdown(answer),
             false => answer,
-        };
-        match &self.list {
-            Some(list) => excerpt::cut(answer?, list, from.as_ref()),
-            None => answer,
-        }
+        })
     }
 }
 

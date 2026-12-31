@@ -3,9 +3,7 @@
 use axum::Json;
 use axum::extract::State;
 use serde::Deserialize;
-use zettel_api::{
-    PageId, PageTree, SpaceId, TreeCursor, TreeDepth, TreeLimit, TreePlace, WorkspaceId,
-};
+use zettel_api::{PageId, PageTree, PartOf, SpaceId, TreeDepth, TreePlace, WorkspaceId};
 use zettel_db::{DbError, PageIds, Refusal, TreeFrom, WantedTree};
 
 use super::read::comma_separated_if_any;
@@ -15,15 +13,13 @@ use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
 use crate::http::Query;
 
-/// What can be asked for in the address.
+/// What can be asked for in the address, beside the part of the list.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Asked {
     #[serde(default, deserialize_with = "comma_separated_if_any")]
     page_ids: Option<PageIds>,
     space_id: Option<SpaceId>,
     depth: Option<TreeDepth>,
-    limit: Option<TreeLimit>,
-    after: Option<TreeCursor>,
 }
 
 fn wrong(field: &'static str, message: &str) -> AppError {
@@ -50,11 +46,10 @@ fn is_of(place: &TreePlace, start: &TreeFrom) -> bool {
     }
 }
 
-impl TryFrom<Asked> for WantedTree {
-    type Error = AppError;
-
-    fn try_from(asked: Asked) -> Result<Self, AppError> {
-        let start = match (asked.page_ids, asked.space_id) {
+impl Asked {
+    /// What it means together with the part of the list that is asked for.
+    fn wanted(self, part: PartOf<PageTree>) -> Result<WantedTree, AppError> {
+        let start = match (self.page_ids, self.space_id) {
             (None, None) => TreeFrom::Everything,
             (None, Some(space)) => TreeFrom::Space(space),
             (Some(pages), None) => TreeFrom::Pages(pages),
@@ -63,7 +58,7 @@ impl TryFrom<Asked> for WantedTree {
                 return Err(wrong("space_id", message));
             }
         };
-        let from = match asked.after {
+        let from = match part.after {
             None => start,
             Some(after) if is_of(after.place(), &start) => TreeFrom::After(after),
             Some(_) => {
@@ -72,10 +67,10 @@ impl TryFrom<Asked> for WantedTree {
                 return Err(wrong("after", message));
             }
         };
-        Ok(Self {
+        Ok(WantedTree {
             from,
-            depth: asked.depth.unwrap_or_default(),
-            limit: asked.limit.unwrap_or_default(),
+            depth: self.depth.unwrap_or_default(),
+            limit: part.limit,
         })
     }
 }
@@ -87,7 +82,8 @@ impl TryFrom<Asked> for WantedTree {
 /// every item that has `subpages` and none of them behind it: up to 100 pages in one request, as `page_ids`, and a space as
 /// `space_id`. Every page of `page_ids` is in the answer, in that order, with what is below it as far as there is room, the
 /// shortest lists first. One that is missing is in the trash, or the caller cannot open it.
-/// Only a list that is too long for any answer is cut: `next` says where it goes on, and is sent as `after`.
+/// `limit` does not count what you name yourself. Only a list that is too long for any answer is cut: `next` says where it
+/// goes on, and is sent as `after`, without `page_ids` and `space_id` if you like: it says by itself which list that is.
 /// The rows of a database are counted as its `subpages`, and shown only if the database itself is in `page_ids`. Pages in
 /// something that the caller cannot open come last, as `detached`, but not with `page_ids`. What is in the trash is left out.
 /// `bad_request`: `after` is in a list that is not here any more, so ask from the beginning.
@@ -107,8 +103,7 @@ impl TryFrom<Asked> for WantedTree {
         ("page_ids" = Option<Vec<PageId>>, Query, style = Form, explode = false, description = "Only these pages and what is below them: 1 to 100 ids, with commas between them"),
         ("space_id" = Option<SpaceId>, Query, description = "Only this space and what is in it. Not together with `page_ids`"),
         ("depth" = Option<TreeDepth>, Query, description = "How many levels to show below the first one; 3 if it is left out"),
-        ("limit" = Option<TreeLimit>, Query, description = "The most items in one answer, beside those that you name; 300 if it is left out"),
-        ("after" = Option<TreeCursor>, Query, description = "The `next` of the part before. It says which list goes on, so `page_ids` and `space_id` can be left out with it"),
+        PartOf<PageTree>,
     ),
     responses(
         (status = 200, description = "Some levels of the tree", body = PageTree),
@@ -118,9 +113,10 @@ impl TryFrom<Asked> for WantedTree {
 pub(crate) async fn get_page_tree(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
+    Query(part): Query<PartOf<PageTree>>,
     Query(asked): Query<Asked>,
 ) -> Result<Json<PageTree>, AppError> {
-    let wanted = asked.try_into()?;
+    let wanted = asked.wanted(part)?;
     match state.db().page_tree(&scope, &wanted).await {
         Err(DbError::Refused(refusal @ Refusal::NO_SUCH_LIST)) => {
             Err(wrong("after", refusal.message))
@@ -133,16 +129,16 @@ pub(crate) async fn get_page_tree(
 mod tests {
     use axum::extract::Query as Read;
     use axum::http::Uri;
-    use zettel_api::Position;
+    use zettel_api::{Limit, Position, TreeCursor};
 
     use super::*;
 
     fn wanted(query: &str) -> Result<WantedTree, String> {
         let uri: Uri = format!("/tree?{query}").parse().unwrap();
-        let read = Read::<Asked>::try_from_uri(&uri).map_err(|refused| refused.body_text());
-        read?
-            .0
-            .try_into()
+        let Read(asked) = Read::<Asked>::try_from_uri(&uri).map_err(|it| it.body_text())?;
+        let part = Read::<PartOf<PageTree>>::try_from_uri(&uri).map_err(|it| it.body_text());
+        asked
+            .wanted(part?.0)
             .map_err(|error: AppError| error.to_string())
     }
 
@@ -150,7 +146,7 @@ mod tests {
         WantedTree {
             from,
             depth: TreeDepth::default(),
-            limit: TreeLimit::default(),
+            limit: Limit::USUAL,
         }
     }
 
@@ -161,7 +157,7 @@ mod tests {
         let of_pages = WantedTree {
             from: TreeFrom::Pages(vec![page, other].try_into().unwrap()),
             depth: TreeDepth::MAX,
-            limit: TreeLimit::MIN,
+            limit: Limit::ONE,
         };
         let query = format!("page_ids={},{}&depth=5&limit=1", page.0, other.0);
         assert_eq!(wanted(&query), Ok(of_pages));

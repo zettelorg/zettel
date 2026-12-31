@@ -4,7 +4,7 @@ use anyhow::Result;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, ApiToken, AuditAction, AuditPage, AuditVia, CreatedApiToken, CurrentToken,
+    ApiErrorCode, ApiTokenList, AuditAction, AuditPage, AuditVia, CreatedApiToken, CurrentToken,
     GroupId, SpaceId, TokenScope, WorkspaceRole,
 };
 use zettel_test_support::fixtures::PageWorld;
@@ -39,7 +39,7 @@ async fn the_secret_is_shown_once_and_does_what_its_scope_says() -> Result<()> {
         );
     }
     assert_eq!(
-        list.json::<Vec<ApiToken>>()?,
+        list.json::<ApiTokenList>()?.items,
         [all.token.clone(), read.token.clone()]
     );
 
@@ -213,7 +213,7 @@ async fn a_space_beside_the_whole_workspace_is_refused() -> Result<()> {
         assert_eq!(refused.field.as_deref(), Some(field), "{reach}");
     }
     let made = send(&app, &a.member, Method::GET, &tokens, Value::Null).await?;
-    assert_eq!(made.json::<Vec<ApiToken>>()?, []);
+    assert_eq!(made.json::<ApiTokenList>()?.items, []);
     db.close().await
 }
 
@@ -274,7 +274,7 @@ async fn the_log_says_through_what_something_was_done() -> Result<()> {
 
     let log = send(&rest, admin, Method::GET, &uri(a, "/audit"), Value::Null).await?;
     let log: AuditPage = log.json()?;
-    let created = log.entries.into_iter();
+    let created = log.items.into_iter();
     let created = created.filter(|entry| entry.action == AuditAction::GroupCreated);
     let created: Vec<_> = created
         .map(|entry| (entry.detail.unwrap_or_default(), entry.via))

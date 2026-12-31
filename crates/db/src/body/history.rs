@@ -13,8 +13,8 @@ use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, Block, BodyPoint, Editor, KeptVersion, PageId, PageVersion, Person,
-    UserId, VersionCause, VersionChange, VersionId, VersionList, VersionName,
+    AccessLevel, ApiErrorCode, Block, BodyPoint, Editor, KeptVersion, PageId, PageVersion, PartOf,
+    Person, UserId, VersionCause, VersionChange, VersionId, VersionList, VersionName,
 };
 
 use super::column::point;
@@ -24,9 +24,6 @@ use crate::editor::{How, editor};
 use crate::tree::{LivePage, part};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, PageAccess, PagePlace, Refusal, Scope};
-
-/// How many versions one part of the list has. The API says so too, at [`VersionList`].
-const PART: u16 = 50;
 
 impl Refusal {
     /// For a version that does not exist, one that was deleted because of its age, and one of another page.
@@ -170,7 +167,7 @@ impl Db {
         }
     }
 
-    /// A part of the versions of a page, newest first: those before `before`, or the latest.
+    /// A part of the versions of a page, newest first.
     ///
     /// # Errors
     ///
@@ -178,9 +175,11 @@ impl Db {
     pub async fn versions(
         &self,
         page: &PageHistory,
-        before: Option<PageVersion>,
+        wanted: PartOf<VersionList>,
     ) -> Result<VersionList, DbError> {
-        let before = before.map(|version| version.on(page.0.page_id()).parts());
+        let before = wanted
+            .after
+            .map(|version| version.on(page.0.page_id()).parts());
         let (generation, seq) = match before {
             // No version is of an entry that does not fit in its column.
             Some((generation, seq, _)) => (i32::try_from(generation), i64::from(seq)),
@@ -198,25 +197,20 @@ impl Db {
         .bind(id)
         .bind(generation.unwrap_or(i32::MAX))
         .bind(seq)
-        .bind(part::limit(PART))
+        .bind(part::limit(wanted.limit))
         .fetch_all(&self.pool)
         .await?;
         let people = self.contributors(&rows).await?;
-        let mut versions = Vec::with_capacity(rows.len());
-        let mut last = None;
         // The one more that comes tells how much the last one has changed.
-        let has_more = rows.len() > usize::from(PART);
+        let mut versions = Vec::with_capacity(rows.len());
         let mut rows = rows.into_iter().peekable();
-        while let Some(row) = rows.next()
-            && versions.len() < usize::from(PART)
-        {
-            last = Some(PageVersion::of(page.0.page_id(), row.point()?));
-            versions.push(row.read(rows.peek(), &people)?);
+        while let Some(row) = rows.next() {
+            let version = PageVersion::of(page.0.page_id(), row.point()?);
+            versions.push((version, row.read(rows.peek(), &people)?));
         }
-        Ok(VersionList {
-            versions,
-            next: last.filter(|_| has_more),
-        })
+        let (versions, next) = part::cut(versions, wanted.limit, |(version, _)| *version);
+        let items = versions.into_iter().map(|(_, kept)| kept).collect();
+        Ok(VersionList { items, next })
     }
 
     /// One version of a page, without what was on it.

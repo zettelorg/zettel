@@ -76,7 +76,7 @@ pub(crate) async fn write(stage: &Stage) -> Result<()> {
     let write = owner.call("write_page_blocks", &[&pages.root]).body(&all);
     write.get::<WrittenBody>().await?;
     let kept = owner.call("list_versions", &[&pages.root]);
-    let kept = kept.get::<VersionList>().await?.versions;
+    let kept = kept.get::<VersionList>().await?.items;
     let mut kept = kept.iter();
     let before = kept.find(|version| version.cause == VersionCause::BeforeReplace);
     let before = before.context("nothing was kept of the first plan")?.id;
@@ -88,7 +88,7 @@ pub(crate) async fn write(stage: &Stage) -> Result<()> {
     // What is made of a text in the background: its words to search for, and its links.
     until("the page that the plan links to knows of it", async || {
         let linked = owner.call("list_page_backlinks", &[&pages.extended]);
-        let linked = linked.get::<PageList>().await?.pages;
+        let linked = linked.get::<PageList>().await?.items;
         Ok(linked.iter().any(|page| page.id == pages.root))
     })
     .await

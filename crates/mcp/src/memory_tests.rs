@@ -85,7 +85,7 @@ fn a_long_page_is_there_only_once() {
 #[test]
 fn a_long_list_is_not_there_again_either() {
     let item = r#"{"id":"00000000-0000-7000-8000-000000000001","name":"Parents","members":[]}"#;
-    let list = format!("[{}]", filled(item, 4 * MIB));
+    let list = format!(r#"{{"items":[{}],"next":null}}"#, filled(item, 4 * MIB));
     let (taken, sent) = taken("list_groups", &json!({}), "groups", list);
     println!("{} KiB, sent {} KiB", taken / KIB, sent / KIB);
     assert!(sent < 200 * KIB, "{sent}");

@@ -102,9 +102,9 @@ describe("the history of a page", () => {
     const served = serve({
       more: history([], {
         [`GET ${V}`]: ({ query }) =>
-          query["before"] === undefined
-            ? { versions: newer, next: cursor }
-            : { versions: older, next: null },
+          query["after"] === undefined
+            ? { items: newer, next: cursor }
+            : { items: older, next: null },
       }),
     });
     const { user, dialog } = await openHistory(served);
@@ -118,7 +118,7 @@ describe("the history of a page", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Show older versions" }));
     await waitFor(() => expect(within(dialog).getAllByRole("radio")).toHaveLength(5));
-    expect(served.api.calls(`GET ${V}`).at(-1)?.query).toEqual({ before: cursor });
+    expect(served.api.calls(`GET ${V}`).at(-1)?.query).toEqual({ after: cursor });
     expect(within(dialog).queryByRole("button", { name: "Show older versions" })).toBeNull();
     expect(within(dialog).getAllByRole("group").at(-1)).toHaveAccessibleName(/2025/);
   });

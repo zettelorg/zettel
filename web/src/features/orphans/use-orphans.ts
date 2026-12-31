@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
+import { itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import type { OrphanedAccess } from "@/api/types";
 import { useWorkspace } from "@/app/session";
@@ -20,7 +21,8 @@ export function useOrphans() {
   const { id } = useWorkspace();
   return useQuery({
     queryKey: keys.orphans(id),
-    queryFn: ({ signal }) => request(`GET ${W}/orphans`, { path: { workspace_id: id } }, signal),
+    queryFn: ({ signal }) =>
+      itemsOf(request(`GET ${W}/orphans`, { path: { workspace_id: id } }, signal)),
   });
 }
 

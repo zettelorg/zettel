@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::parts::wire_list;
 use crate::{DisplayName, EmailAddress, GroupId, GroupName, Timestamp, UserId, WorkspaceRole};
 
 /// A name to show next to something. Never an email address.
@@ -34,6 +35,11 @@ pub struct Member {
     pub account: Option<MemberAccount>,
 }
 
+wire_list! {
+    /// The members of a workspace, by name.
+    MemberList of Member, whole
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct UpdateMember {
     pub role: WorkspaceRole,
@@ -45,6 +51,11 @@ pub struct Group {
     pub name: GroupName,
     pub member_ids: Vec<UserId>,
     pub filling: GroupFilling,
+}
+
+wire_list! {
+    /// The groups of a workspace, by name.
+    GroupList of Group, whole
 }
 
 /// Who decides who is in a group.
@@ -85,9 +96,9 @@ pub struct GroupInput {
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    Member::export_all(config)?;
+    MemberList::export_all(config)?;
     UpdateMember::export_all(config)?;
-    Group::export_all(config)?;
+    GroupList::export_all(config)?;
     RemovedFromGroup::export_all(config)?;
     GroupInput::export_all(config)
 }

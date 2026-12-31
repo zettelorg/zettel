@@ -15,7 +15,7 @@ mod rows;
 
 use std::collections::HashSet;
 
-use zettel_api::{ApiErrorCode, PageId, PageTree, SpaceId, TreeCursor, TreeDepth, TreeLimit};
+use zettel_api::{ApiErrorCode, Limit, PageId, PageTree, SpaceId, TreeCursor, TreeDepth};
 
 use self::grown::{Grown, NextLevel};
 use self::lists::List;
@@ -51,7 +51,7 @@ pub struct WantedTree {
     pub from: TreeFrom,
     pub depth: TreeDepth,
     /// The most items beside the space or the pages that are asked for.
-    pub limit: TreeLimit,
+    pub limit: Limit<PageTree>,
 }
 
 impl Db {
@@ -93,7 +93,7 @@ impl Look<'_> {
         &mut self,
         grown: &mut Grown,
         from: &TreeFrom,
-        limit: TreeLimit,
+        limit: Limit<PageTree>,
     ) -> Result<Option<TreeCursor>, DbError> {
         let (above, lists) = match from {
             TreeFrom::Everything => (None, List::of_everything()),

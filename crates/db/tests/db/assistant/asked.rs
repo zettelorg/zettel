@@ -2,7 +2,7 @@
 //! of its spaces, and a member who has agreed and has a conversation.
 
 use anyhow::{Context as _, Result, bail};
-use zettel_api::{AiConversationId, AiQuestion, AiTurnId, NewAiConversation, PageId};
+use zettel_api::{AiConversationId, AiQuestion, AiTurnId, NewAiConversation, PageId, PartOf};
 use zettel_db::assistant::{
     AnswerText, AskedTurn, Ended, GoOn, MaySend, NotBegun, RunningTurn, StoredTurn, Tokens, TurnEnd,
 };
@@ -133,7 +133,7 @@ impl Asking {
     pub(super) async fn turns(&self) -> Result<Vec<StoredTurn>> {
         let stored = self
             .db
-            .ai_conversation(&self.member, self.conversation, None);
+            .ai_conversation(&self.member, self.conversation, PartOf::default());
         Ok(stored.await?.turns)
     }
 

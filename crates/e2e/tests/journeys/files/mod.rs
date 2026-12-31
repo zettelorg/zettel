@@ -33,7 +33,7 @@ async fn download(who: &Member, page: PageId, file: FileId) -> Result<Vec<u8>, C
 
 async fn listed(who: &Member, page: PageId) -> Result<Vec<StoredFile>, CallError> {
     let list: FileList = who.call("list_files", &[&page]).get().await?;
-    Ok(list.files)
+    Ok(list.items)
 }
 
 async fn count(stage: &Stage, sql: &'static str) -> Result<usize> {

@@ -3,10 +3,10 @@ import type { ImportItem } from "./ImportItem";
 import type { ItemOrdinal } from "./ItemOrdinal";
 
 /**
- * Up to 500 items of an import, in their order.
+ * The items of an import, in their order.
  */
 export type ImportItems = { items: Array<ImportItem>, 
 /**
- * The last ordinal of this part, to ask for the next one with; `null` on the last part.
+ * Where the list goes on: send it as `after`. `null` on the last part.
  */
 next: ItemOrdinal | null, };

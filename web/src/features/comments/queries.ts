@@ -6,6 +6,7 @@ import type {
 } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
+import { nextPart } from "@/api/list";
 import { request } from "@/api/request";
 import type {
   CommentId,
@@ -61,7 +62,7 @@ export const threadsQuery = (where: Where, state: ThreadState): InParts<ThreadLi
   queryFn: ({ signal, pageParam }) =>
     request(`GET ${P}/threads`, { path: where, query: { state, after: pageParam } }, signal),
   initialPageParam: null,
-  getNextPageParam: ({ next }) => next,
+  getNextPageParam: nextPart,
   meta: shownInPlace,
 });
 
@@ -78,7 +79,7 @@ export const threadQuery = (
       signal,
     ),
   initialPageParam: null,
-  getNextPageParam: ({ next }) => next,
+  getNextPageParam: nextPart,
   retry: false,
   meta: shownInPlace,
 });

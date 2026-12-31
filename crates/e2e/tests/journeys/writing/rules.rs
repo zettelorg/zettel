@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use anyhow::{Context as _, anyhow};
 use proptest::prelude::Rng;
 use serde_json::{Value, json};
-use zettel_api::{SsoRule, SsoRulePreview, StoredSsoRule};
+use zettel_api::{SsoRule, SsoRuleList, SsoRulePreview};
 use zettel_e2e::{CallError, Person};
 
 /// The writer's own name for a rule, as for a page.
@@ -123,7 +123,7 @@ impl Rules {
     async fn id(&self, rule: Key, root: &Person) -> Result<Value, CallError> {
         let group = &self.known(rule)?.group;
         let all = root.call("list_sso_rules", &[]);
-        let all: Vec<StoredSsoRule> = all.get().await?;
+        let all = all.get::<SsoRuleList>().await?.items;
         let its = all.iter().find(|it| match &it.rule {
             SsoRule::Workspace { rule } => rule.group == *group,
             SsoRule::Group { .. } => false,

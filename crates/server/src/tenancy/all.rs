@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{AdminWorkspace, WorkspaceId, WorkspaceSlug};
+use zettel_api::{AdminWorkspaceList, WorkspaceId, WorkspaceSlug};
 
 use super::workspaces::Confirm;
 use crate::AppState;
@@ -27,15 +27,15 @@ pub(crate) struct AnyWorkspace {
     tag = "admin",
     extensions(("x-audience" = json!("instance_admin")), ("x-token" = json!("none"))),
     responses(
-        (status = 200, description = "The workspaces", body = [AdminWorkspace]),
+        (status = 200, description = "The workspaces", body = AdminWorkspaceList),
         Refusals,
     )
 )]
 pub(crate) async fn list_all_workspaces(
     State(state): State<AppState>,
     AsInstanceAdmin(admin): AsInstanceAdmin,
-) -> Result<Json<Vec<AdminWorkspace>>, AppError> {
-    Ok(Json(state.db().workspaces_for_admins(&admin).await?))
+) -> Result<Json<AdminWorkspaceList>, AppError> {
+    Ok(Json(state.db().workspaces_for_admins(&admin).await?.into()))
 }
 
 /// Deletes any workspace of this server and everything in it, for good.

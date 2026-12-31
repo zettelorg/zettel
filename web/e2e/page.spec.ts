@@ -6,6 +6,7 @@ import {
   claim,
   expectFits,
   fillAccount,
+  itemsIn,
   newPerson,
   pathOf,
   read,
@@ -87,7 +88,7 @@ test("a title is saved when the window goes right after the last key: closed, re
   await signIn(page, ana);
   const workspace_id = await workspaceId(page, "family");
   const spaces = await call(page, `GET ${W}/spaces`, { path: { workspace_id } });
-  const all: unknown[] = Array.isArray(spaces.body) ? spaces.body : [];
+  const all = itemsIn(spaces.body);
   const mine = all.find((space) => read(at(space, "kind"), "kind") === "private");
   const made = await call(page, `POST ${W}/pages`, {
     path: { workspace_id },
@@ -201,7 +202,7 @@ test("somebody else's title arrives while the page is open, and a page that is t
 
   // A page in the team space, which both can change.
   const spaces = await call(page, `GET ${W}/spaces`, { path: { workspace_id } });
-  const all: unknown[] = Array.isArray(spaces.body) ? spaces.body : [];
+  const all = itemsIn(spaces.body);
   const team = all.find((space) => read(space, "name") === "General");
   const made = await call(page, `POST ${W}/pages`, {
     path: { workspace_id },
@@ -248,7 +249,7 @@ test("a title that somebody else changed unseen is not replaced: the server refu
   await signIn(page, ana);
   const workspace_id = await workspaceId(page, "family");
   const spaces = await call(page, `GET ${W}/spaces`, { path: { workspace_id } });
-  const all: unknown[] = Array.isArray(spaces.body) ? spaces.body : [];
+  const all = itemsIn(spaces.body);
   const team = all.find((space) => read(space, "name") === "General");
   const made = await call(page, `POST ${W}/pages`, {
     path: { workspace_id },
@@ -307,7 +308,7 @@ for (const width of [320, 390, 768]) {
     await signIn(page, ana);
     const workspace_id = await workspaceId(page, "family");
     const tree = await call(page, `GET ${W}/tree`, { path: { workspace_id } });
-    const budget = pagesIn(tree.body).find((node) => read(node, "title") === "Budget");
+    const budget = itemsIn(tree.body).find((node) => read(node, "title") === "Budget");
     await page.goto(pageAddress(read(budget, "id")));
     await expect(titleField(page)).toHaveValue("Budget");
     await expectFits(page);
@@ -336,11 +337,4 @@ for (const width of [320, 390, 768]) {
     await expectFits(page);
     await expectAccessible(page);
   });
-}
-
-/** The pages of a part of the tree. */
-function pagesIn(body: unknown): unknown[] {
-  const pages: unknown =
-    typeof body === "object" && body !== null && "pages" in body ? body.pages : [];
-  return Array.isArray(pages) ? pages : [];
 }

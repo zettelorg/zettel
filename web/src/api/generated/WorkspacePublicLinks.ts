@@ -4,10 +4,10 @@ import type { PublicLinksAllowed } from "./PublicLinksAllowed";
 import type { WorkspacePublicLink } from "./WorkspacePublicLink";
 
 /**
- * Up to 100 public links of a workspace, the newest first.
+ * The public links of a workspace, the newest first.
  */
-export type WorkspacePublicLinks = { allowed: PublicLinksAllowed, links: Array<WorkspacePublicLink>, 
+export type WorkspacePublicLinks = { allowed: PublicLinksAllowed, items: Array<WorkspacePublicLink>, 
 /**
- * The last id of this part, to ask for the next one with; `null` on the last part.
+ * Where the list goes on: send it as `after`. `null` on the last part.
  */
 next: PublicLinkId | null, };

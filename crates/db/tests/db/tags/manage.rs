@@ -4,7 +4,9 @@ use std::collections::BTreeSet;
 
 use anyhow::Result;
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, BlockColor, Tag, TagEdit, TagId, TokenActivityId, TokenScope};
+use zettel_api::{
+    ApiErrorCode, BlockColor, PartOf, Tag, TagEdit, TagId, TokenActivityId, TokenScope,
+};
 use zettel_db::{Constraint, DbError, WorkspaceSignal};
 use zettel_test_support::fixtures::{PageWorld, TagWorld};
 
@@ -198,7 +200,7 @@ async fn a_tag_of_another_workspace_is_unknown() -> Result<()> {
         let edited = db.edit_tag(&both, tag, &rename("Mine")?).await;
         assert_eq!(refused_as(edited), Some(ApiErrorCode::NotFound));
         db.delete_tag(&both, tag).await?;
-        let listed = db.tagged_pages(&both, tag, None).await;
+        let listed = db.tagged_pages(&both, tag, PartOf::default()).await;
         assert_eq!(code(listed), Some(ApiErrorCode::NotFound));
     }
     assert_eq!(tenant_rows(&stage.test_db, b.id).await?, before);

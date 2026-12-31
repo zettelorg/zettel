@@ -14,8 +14,8 @@ use zettel_test_support::fixtures::TagWorld;
 use super::{Library, filtered, query, shown, titles, with};
 
 fn only(answer: &SearchResponse) -> Result<&SearchHit> {
-    assert_eq!(answer.hits.len(), 1, "{answer:?}");
-    answer.hits.first().context("nothing found")
+    assert_eq!(answer.items.len(), 1, "{answer:?}");
+    answer.items.first().context("nothing found")
 }
 
 #[tokio::test]
@@ -79,7 +79,7 @@ async fn whatever_a_page_was_found_by_is_marked() -> Result<()> {
 
     let find = async |text: &str| {
         let answer = library.search(library.member(), &query(text)).await?;
-        let hit = answer.hits.first().context("nothing found")?.clone();
+        let hit = answer.items.first().context("nothing found")?.clone();
         assert_eq!(hit.page.id, page, "{text}: {answer:?}");
         anyhow::Ok((hit, answer.read_as))
     };
@@ -152,8 +152,8 @@ async fn parts_follow_each_other_without_a_gap_and_without_repeating() -> Result
             let place = after.map_or_else(|| json!({}), |after| json!({ "after": after }));
             let part = with(search.clone(), &place);
             let part = library.search(library.member(), &part).await?;
-            sizes.push(part.hits.len());
-            found.extend(part.hits.iter().map(|hit| hit.page.clone()));
+            sizes.push(part.items.len());
+            found.extend(part.items.iter().map(|hit| hit.page.clone()));
             after = part.next;
             if after.is_none() {
                 break;
@@ -288,7 +288,9 @@ async fn a_search_answers_with_as_many_pages_as_are_wanted() -> Result<()> {
     }
     let member = library.member();
     let all = query("kohlrabi");
-    let found = library.until(member, &all, |it| it.hits.len() == 3).await?;
+    let found = library
+        .until(member, &all, |it| it.items.len() == 3)
+        .await?;
     assert_eq!(
         titles(&found),
         by_title,

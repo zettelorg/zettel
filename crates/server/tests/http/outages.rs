@@ -91,7 +91,7 @@ async fn what_postgres_went_away_in_the_middle_of_is_read_again() -> Result<()> 
     ended?;
     let read = read?;
     assert_eq!(read.status, 200, "{read:?}");
-    assert!(!read.json::<TreePage>()?.pages.is_empty());
+    assert!(!read.json::<TreePage>()?.items.is_empty());
     app.settled().await;
     db.close().await
 }

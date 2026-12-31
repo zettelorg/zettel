@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Favorite, PageNode, RecentPage } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { daysFromNow } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aChild, aNode, testPosition } from "@/test/pages";
 import { addressOf, openApp, P, W, type Opening } from "@/test/workspace";
 import { settle } from "@/test/rest";
@@ -32,8 +33,8 @@ async function open(favourites: Favorite[], more: Opening["more"] = {}, at?: str
     pages,
     ...(at !== undefined && { at }),
     more: {
-      [`GET ${W}/favorites`]: () => kept,
-      [`GET ${W}/recent`]: () => [visit(budget, 2), visit(notes, 5)],
+      [`GET ${W}/favorites`]: () => listOf(kept),
+      [`GET ${W}/recent`]: () => listOf([visit(budget, 2), visit(notes, 5)]),
       // The server keeps the order it is asked for.
       [`PUT ${P}/{page_id}/favorite`]: ({ path, body }) => {
         kept = [...moved(kept, path.page_id, body.order)];
@@ -191,7 +192,7 @@ describe("the home of a workspace", () => {
   });
 
   it("says what each list is for while it is empty", async () => {
-    await open([], { [`GET ${W}/recent`]: () => [] });
+    await open([], { [`GET ${W}/recent`]: () => listOf([]) });
     expect(await screen.findByText(/The pages you open are listed here/)).toBeVisible();
     expect(screen.getByText(/Mark a page as a favourite from its menu/)).toBeVisible();
   });
@@ -199,7 +200,7 @@ describe("the home of a workspace", () => {
   it("says when a list could not be loaded, and tries again when asked", async () => {
     let fails = true;
     const { user } = await open([], {
-      [`GET ${W}/recent`]: () => (fails ? apiFailure("unavailable") : [visit(notes, 1)]),
+      [`GET ${W}/recent`]: () => (fails ? apiFailure("unavailable") : listOf([visit(notes, 1)])),
     });
     const recent = within(await list("Recently opened"));
     await recent.findByText(/could not be loaded/);

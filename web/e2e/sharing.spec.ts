@@ -5,6 +5,7 @@ import {
   call,
   claim,
   fillAccount,
+  itemsIn,
   newPerson,
   pathOf,
   read,
@@ -45,7 +46,7 @@ test("Ana shares a page with Bob and restricts it again, and Bob's open browser 
 
   // A page in Ana's private space, which nobody else can open.
   const spaces = await call(page, `GET ${W}/spaces`, { path: { workspace_id } });
-  const all: unknown[] = Array.isArray(spaces.body) ? spaces.body : [];
+  const all = itemsIn(spaces.body);
   const mine = all.find((space) => read(at(space, "kind"), "kind") === "private");
   const made = await call(page, `POST ${W}/pages`, {
     path: { workspace_id },

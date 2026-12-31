@@ -284,7 +284,7 @@ async fn an_error_names_the_flag_that_has_to_change() {
     for (command, field, how) in [
         ("groups create --name x", "name", "--name"),
         ("groups rename ID --name x", "group_id", "<GROUP>"),
-        ("audit list", "before", "--before"),
+        ("audit list", "after", "--after"),
         ("groups list", "workspace_id", "--workspace"),
         (
             "pages move ID --parent-page-id ID",

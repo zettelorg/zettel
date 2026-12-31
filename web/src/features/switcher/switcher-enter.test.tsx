@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listenForSwitcherKey } from "@/lib/quick-open";
+import { listOf } from "@/test/lists";
 import { aNode } from "@/test/pages";
 import { addressOf, engineering as engineeringSpace, mine, openApp, P, W } from "@/test/workspace";
 
@@ -97,7 +98,7 @@ describe("Enter, when the matcher is slower than the person", () => {
     const slow = slowTitleIndex();
     vi.mocked(openTitles).mockImplementation(slow.open);
     const { user, router, box } = await openSwitcher({
-      more: { [`GET ${W}/recent`]: () => [visit(backup, 1)] },
+      more: { [`GET ${W}/recent`]: () => listOf([visit(backup, 1)]) },
     });
     expect(highlighted()).toContain("Backup and restore");
     slow.hold();
@@ -116,7 +117,7 @@ describe("Enter, when the matcher is slower than the person", () => {
     const slow = slowTitleIndex();
     vi.mocked(openTitles).mockImplementation(slow.open);
     const { user, router } = await openSwitcher({
-      more: { [`GET ${W}/recent`]: () => [visit(backup, 1)] },
+      more: { [`GET ${W}/recent`]: () => listOf([visit(backup, 1)]) },
     });
     slow.hold();
     await user.keyboard("zzz{Enter}");
@@ -130,7 +131,7 @@ describe("the selection, when the lists change under it", () => {
   it("stays on its page when the server's recent pages arrive after a start from the copy", async () => {
     let recent = [visit(packing, 1)];
     const { say, queryClient, user, router } = await openSwitcher({
-      more: { [`GET ${W}/recent`]: () => recent },
+      more: { [`GET ${W}/recent`]: () => listOf(recent) },
     });
     expect(highlighted()).toContain("Packing list");
     // The list is asked for again, and another page is first in it now.
@@ -148,7 +149,7 @@ describe("the selection, when the lists change under it", () => {
     await user.keyboard("pack");
     await waitFor(() => expect(highlighted()).toContain("Packing list"));
     // A colleague's page gets a title that is found too, and is listed above.
-    api.mock({ [`GET ${P}`]: () => [{ ...architecture, title: "Pack of cards" }] });
+    api.mock({ [`GET ${P}`]: () => listOf([{ ...architecture, title: "Pack of cards" }]) });
     say({ type: "pages_changed", page_ids: [architecture.id] });
     await waitFor(() => expect(options()).toHaveLength(2));
     expect(options()[0]).toContain("Pack of cards");

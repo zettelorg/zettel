@@ -8,12 +8,12 @@ use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 use uuid::Uuid;
 use zettel_ops::{
-    Body, Kind, Method, Named, Operation, Parameter as Described, Place, SchemaRef, Schemas,
+    AFTER, Body, Kind, Method, Named, Operation, Parameter as Described, Place, SchemaRef, Schemas,
 };
 
 use crate::JsonObject;
 use crate::brief::shorten;
-use crate::excerpt::{self, CONTINUE};
+use crate::excerpt::{self, Long};
 use crate::failure::Failure;
 use crate::file::{self, CONTENT, SHOW, Source, URL};
 
@@ -111,8 +111,8 @@ impl Input {
             arguments.add(&read.name, described(parameter, schemas), is_required)?;
             parameters.push(read);
         }
-        if excerpt::list_in(operation).is_some() {
-            arguments.add(CONTINUE, excerpt::argument(), false)?;
+        if excerpt::list_in(operation) == Some(Long::Cut) {
+            arguments.add(AFTER, excerpt::argument(), false)?;
         }
         let mut input = Self {
             schema: Arc::default(),

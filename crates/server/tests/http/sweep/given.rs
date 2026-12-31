@@ -18,14 +18,14 @@ pub(super) fn no_query(_: &World) -> String {
     String::new()
 }
 
-/// For a list whose parts are asked for with `before`, newest first: everything.
-pub(super) fn before_the_end(_: &World) -> String {
-    "?before=ffffffff-ffff-7fff-bfff-ffffffffffff".to_owned()
+/// For a list that has the newest first: everything, up to what every list gives at once.
+pub(super) fn after_the_newest(_: &World) -> String {
+    "?after=ffffffff-ffff-7fff-bfff-ffffffffffff&limit=20".to_owned()
 }
 
-/// For a list whose parts are asked for with `after`: everything.
+/// The same for one that has the oldest first.
 pub(super) fn after_the_start(_: &World) -> String {
-    "?after=00000000-0000-7000-8000-000000000000".to_owned()
+    "?after=00000000-0000-7000-8000-000000000000&limit=20".to_owned()
 }
 
 pub(super) fn no_body(_: &World) -> Value {

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::parts::wire_list;
 use crate::words::words;
 use crate::{
     BlockId, Comment, Icon, NamedInComments, NotificationId, PageId, PageTitle, Person, ThreadId,
@@ -116,19 +117,12 @@ pub struct Notification {
     pub about: NotificationAbout,
 }
 
-/// Up to 50 notifications of the reader in a workspace, newest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct NotificationList {
-    pub notifications: Vec<Notification>,
-    /// The last of `notifications` if older ones follow; `null` on the last part.
-    pub next: Option<NotificationId>,
-    /// Whoever the comments here mention, and the pages that they link to, as for a thread.
-    pub named: NamedInComments,
-}
-
-impl NotificationList {
-    /// The most notifications in one part.
-    pub const PART: usize = 50;
+wire_list! {
+    /// The notifications of the reader in a workspace, newest first.
+    NotificationList of Notification, after NotificationId, at most 50, {
+        /// Whoever the comments here mention, and the pages that they link to, as for a thread.
+        named: NamedInComments,
+    }
 }
 
 /// Whether a count is the number itself.
@@ -225,11 +219,16 @@ pub struct UnreadWorkspace {
     pub unread: Unread,
 }
 
+wire_list! {
+    /// The workspaces of the caller in which something is unread.
+    UnreadWorkspaceList of UnreadWorkspace, whole
+}
+
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     SetNotificationState::export_all(config)?;
     ReadThrough::export_all(config)?;
     NotificationList::export_all(config)?;
-    UnreadWorkspace::export_all(config)
+    UnreadWorkspaceList::export_all(config)
 }
 
 #[cfg(test)]

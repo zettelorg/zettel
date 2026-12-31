@@ -9,6 +9,7 @@ import { readStored, writeStored } from "@/lib/storage";
 import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { aBlock, aPageVersion } from "@/test/history";
 import { testId, testSlug } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aNode, aSpace } from "@/test/pages";
 import { aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
@@ -89,7 +90,7 @@ export function serve(workspaces: WorkspaceSummary[] = [family], more: MockHandl
   let made = FIRST - 1;
   return mockApi({
     "GET /api/session": () => signedIn({ workspaces }),
-    [SPACES]: ({ path }) => listed.get(path.workspace_id) ?? [],
+    [SPACES]: ({ path }) => listOf(listed.get(path.workspace_id) ?? []),
     [PAGES]: ({ body }) => {
       made += 1;
       return aPage(aNode(made, { title: body.title }));

@@ -6,6 +6,7 @@ use utoipa::ToSchema;
 
 use crate::lists::{a_few_if_any, up_to};
 use crate::newtypes::wire_name;
+use crate::parts::wire_list;
 use crate::{BlockColor, TagId, WrongField};
 
 /// How many tags a page may have, and so how many one request names. An import leaves out what is over.
@@ -35,6 +36,11 @@ pub struct Tag {
     pub id: TagId,
     pub name: TagName,
     pub color: BlockColor,
+}
+
+wire_list! {
+    /// Tags, by name.
+    TagList of Tag, whole
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -114,7 +120,7 @@ impl From<TagEdit> for ChangeTag {
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    Tag::export_all(config)?;
+    TagList::export_all(config)?;
     NewTag::export_all(config)?;
     ChangeTag::export_all(config)
 }

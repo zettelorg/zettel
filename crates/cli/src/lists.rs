@@ -2,17 +2,18 @@
 
 use std::collections::BTreeMap;
 
-use zettel_ops::{Answer, Catalog, Kind, Method, Operation, Place, SchemaRef, Schemas, Shape};
+use zettel_ops::{
+    Answer, Catalog, ITEMS, Kind, Method, Operation, Place, SchemaRef, Schemas, Shape,
+};
 
 use crate::tree::{is_in_workspace, is_ordinary};
 
 /// The type of what is in the list that an operation answers with.
 pub(crate) fn items(schemas: &Schemas, operation: &Operation) -> Option<SchemaRef> {
     match &operation.answer {
-        Answer::Json(Shape::List(items)) => Some(items.clone()),
-        Answer::Json(Shape::Part { whole, items, .. }) => {
+        Answer::Json(Shape::List { whole, .. }) => {
             let fields = schemas.fields(whole)?.all.into_iter();
-            let list = fields.into_iter().find(|field| field.name == *items)?;
+            let list = fields.into_iter().find(|field| field.name == ITEMS)?;
             let Kind::List(item) = list.kind else {
                 return None;
             };

@@ -44,7 +44,7 @@ calls! {
 
 #[cfg(test)]
 mod fits {
-    use zettel_ops::{Answer, Body, Catalog, Shape};
+    use zettel_ops::{Answer, Body, Catalog};
 
     /// What the document calls a type.
     pub(super) trait Wire {
@@ -84,7 +84,6 @@ mod fits {
         };
         let answer = match &operation.answer {
             Answer::Nothing => None,
-            Answer::Json(Shape::List(items)) => Some(format!("[{}]", items.name())),
             Answer::Json(shape) => Some(shape.schema().name().to_owned()),
             Answer::Bytes(_) | Answer::Events(_) | Answer::Socket | Answer::Redirect => {
                 panic!("{id} has no JSON")

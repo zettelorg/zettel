@@ -5,7 +5,7 @@ use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use zettel_api::{
     ActivityOutcome, ApiErrorCode, ChangeKey, ParentRef, TokenActivity, TokenActivityPage,
-    TokenReads, TokenScope, TokenVia,
+    TokenReadsList, TokenScope, TokenVia,
 };
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
 use zettel_test_support::{Seen, TestDb, until_found, until_seen, until_some};
@@ -38,7 +38,7 @@ impl Scene {
     async fn activity(&self, of: &Actor) -> Result<Vec<TokenActivity>> {
         let uri = uri(&self.world.a, "/token-activity");
         let answer = send(&self.app, of, Method::GET, &uri, Value::Null).await?;
-        Ok(answer.json::<TokenActivityPage>()?.entries)
+        Ok(answer.json::<TokenActivityPage>()?.items)
     }
 
     /// The same once every outcome is stored, which happens after the answers.
@@ -529,12 +529,12 @@ async fn the_list_comes_in_parts() -> Result<()> {
         answer.json::<TokenActivityPage>()
     };
     let newest = part(&first).await?;
-    assert_eq!(newest.entries.len(), 100);
-    assert_eq!(newest.entries[0].operation, "change_page_130");
+    assert_eq!(newest.items.len(), 100);
+    assert_eq!(newest.items[0].operation, "change_page_130");
     let next = newest.next.context("there is more")?;
-    let rest = part(&format!("{first}?before={}", next.0)).await?;
-    assert_eq!((rest.entries.len(), rest.next), (30, None));
-    assert_eq!(rest.entries[29].operation, "change_page_1");
+    let rest = part(&format!("{first}?after={}", next.0)).await?;
+    assert_eq!((rest.items.len(), rest.next), (30, None));
+    assert_eq!(rest.items[29].operation, "change_page_1");
     scene.db.close().await
 }
 
@@ -546,7 +546,7 @@ async fn only_the_owner_of_a_token_sees_how_much_it_read() -> Result<()> {
     let reads = async |of: &Actor| {
         let uri = uri(a, "/token-reads");
         let answer = send(&scene.app, of, Method::GET, &uri, Value::Null).await?;
-        answer.json::<Vec<TokenReads>>()
+        anyhow::Ok(answer.json::<TokenReadsList>()?.items)
     };
     let [own] = reads(&a.member).await?.try_into().ok().context("not one")?;
     assert_eq!((own.token_id, own.pages, own.searches), (a.token, 1, 0));

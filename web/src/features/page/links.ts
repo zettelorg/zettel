@@ -7,9 +7,10 @@ import {
 import { useMemo } from "react";
 
 import { keys } from "@/api/keys";
+import { allParts } from "@/api/list";
 import { request } from "@/api/request";
 import { routeUrl } from "@/api/route";
-import type { LinkPreview, LinkPreviewId, LinkPreviewList, PageId, WorkspaceId } from "@/api/types";
+import type { LinkPreview, LinkPreviewId, PageId, WorkspaceId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import type { AskedOfServer, Followed, LinkSource } from "@/editor";
 
@@ -66,21 +67,14 @@ export function linkSource(client: QueryClient, workspace: WorkspaceId, page: Pa
   });
   const previews = new QueryObserver(client, {
     queryKey: key,
-    queryFn: async ({ signal }) => {
-      const all: LinkPreview[] = [];
-      let after: LinkPreviewId | null = null;
-      do {
-        // Each part names the preview that the next one starts after.
-        const part: LinkPreviewList = await request(
+    queryFn: ({ signal }) =>
+      allParts((after: LinkPreviewId | null) =>
+        request(
           "GET /api/workspaces/{workspace_id}/pages/{page_id}/link-previews",
           { path, query: { after } },
           signal,
-        );
-        all.push(...part.previews);
-        after = part.next;
-      } while (after !== null);
-      return all;
-    },
+        ),
+      ),
   });
   return {
     offers: followed(offers, ({ link_previews, embeds }) => ({ link_previews, embeds })),

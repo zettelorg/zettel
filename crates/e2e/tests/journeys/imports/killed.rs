@@ -3,7 +3,7 @@
 use std::pin::pin;
 
 use anyhow::{Context as _, Result, ensure};
-use zettel_api::{Import, ImportLeft, ImportProblem, ImportStatus};
+use zettel_api::{ImportLeft, ImportList, ImportProblem, ImportStatus};
 use zettel_e2e::{Stage, rounds, until};
 use zettel_test_support::trilium::{TriliumNote, export};
 
@@ -30,7 +30,11 @@ async fn an_upload_that_the_server_did_not_survive_can_be_done_again() -> Result
         Ok(!stage.db.texts(chunks, &[]).await?.is_empty())
     })
     .await?;
-    let imports: Vec<Import> = member.call("list_imports", &[]).get().await?;
+    let imports = member
+        .call("list_imports", &[])
+        .get::<ImportList>()
+        .await?
+        .items;
     let [import] = &imports[..] else {
         anyhow::bail!("{imports:?}");
     };

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 
 import { DoneBefore } from "./errors";
 import { request } from "./request";
@@ -28,7 +29,7 @@ describe("a change to a property that the server has made before", () => {
     mockApi({
       [`POST ${W}/properties`]: () =>
         apiFailure("already_done", { made: { kind: "property", property_id } }),
-      [`GET ${W}/properties`]: () => [other, status],
+      [`GET ${W}/properties`]: () => listOf([other, status]),
     });
     const body = { name: "Status", kind: { kind: "select" } } as const;
     expect(await request(`POST ${W}/properties`, { path: { workspace_id }, body })).toEqual(status);
@@ -38,7 +39,7 @@ describe("a change to a property that the server has made before", () => {
     mockApi({
       [`POST ${W}/properties/{property_id}/options`]: () =>
         apiFailure("already_done", { made: { kind: "option", option_id: doing.id } }),
-      [`GET ${W}/properties`]: () => [other, status],
+      [`GET ${W}/properties`]: () => listOf([other, status]),
     });
     const path = { workspace_id, property_id };
     const body = { name: "Doing", color: { color: "by_name" }, to: { to: "last" } } as const;
@@ -66,7 +67,7 @@ describe("a change to a property that the server has made before", () => {
     const has: PageProperty = { ...status, now: { now: "empty" } };
     mockApi({
       [`PATCH ${W}/pages/{page_id}/properties/{property_id}`]: () => apiFailure("already_done"),
-      [`GET ${W}/pages/{page_id}/properties`]: () => [{ ...has, ...other }, has],
+      [`GET ${W}/pages/{page_id}/properties`]: () => listOf([{ ...has, ...other }, has]),
     });
     const path = { workspace_id, page_id, property_id };
     const body = { edit: "clear" } as const;
@@ -78,7 +79,7 @@ describe("a change to a property that the server has made before", () => {
   it("says that it was done when the property is not among those that are read again", async () => {
     mockApi({
       [`POST ${W}/properties/{property_id}/restore`]: () => apiFailure("already_done"),
-      [`GET ${W}/properties`]: () => [other],
+      [`GET ${W}/properties`]: () => listOf([other]),
     });
     const path = { workspace_id, property_id };
     const failure = await failureOf(

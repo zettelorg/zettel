@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::parts::wire_list;
 use crate::words::words;
 use crate::{
     AccessLevel, Icon, IconOrNone, ListEnd, Position, SpaceId, SpaceName, UserId, WrongField,
@@ -35,6 +36,11 @@ pub struct Space {
     /// What the reader may do with the pages that have no access list of their own.
     pub level: AccessLevel,
     pub assistant: SpaceAssistant,
+}
+
+wire_list! {
+    /// The spaces that the reader can open.
+    SpaceList of Space, whole
 }
 
 /// Whether the assistant may read the pages of a space, where a workspace has one. It never reads for
@@ -195,7 +201,7 @@ impl From<SpaceEdit> for ChangeSpace {
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    Space::export_all(config)?;
+    SpaceList::export_all(config)?;
     NewSpace::export_all(config)?;
     SpaceAssistantInput::export_all(config)?;
     ChangeSpace::export_all(config)

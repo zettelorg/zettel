@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchRequest, SearchResponse } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aNode } from "@/test/pages";
 import { holdClock, passes } from "@/test/rest";
 import { aHit, found, parts } from "@/test/search";
@@ -36,7 +37,7 @@ async function searching(
         asked.push(body);
         return answer(body);
       },
-      [`GET ${W}/tags`]: () => [recipes],
+      [`GET ${W}/tags`]: () => listOf([recipes]),
     },
   });
   return { ...app, asked };
@@ -291,9 +292,9 @@ describe("the filters under the box", () => {
         [`GET ${W}/tags`]: () =>
           new Promise<(typeof recipes)[]>((resolve) => {
             arrive = resolve;
-          }),
+          }).then(listOf),
         // The page that opens at the end is not in the tree, which asks for it.
-        [`GET ${W}/pages`]: () => [],
+        [`GET ${W}/pages`]: () => listOf([]),
       },
     });
     holdClock();

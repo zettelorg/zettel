@@ -3,10 +3,10 @@ import type { FileId } from "./FileId";
 import type { StoredFile } from "./StoredFile";
 
 /**
- * Up to 500 files of a page, oldest first.
+ * The files of a page, oldest first.
  */
-export type FileList = { files: Array<StoredFile>, 
+export type FileList = { items: Array<StoredFile>, 
 /**
- * The last id of this part, to ask for the next one with; `null` on the last part.
+ * Where the list goes on: send it as `after`. `null` on the last part.
  */
 next: FileId | null, };

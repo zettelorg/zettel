@@ -5,6 +5,7 @@ import { keys } from "@/api/keys";
 import type { RecentPage, TreePage } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { signedIn } from "@/test/people";
 import { mockSockets, type MockSocket } from "@/test/socket-mock";
 
@@ -33,9 +34,9 @@ let stop: () => void;
 function server(tree: () => TreePage | Promise<TreePage>, more: MockHandlers = {}) {
   return mockApi({
     [`GET ${W}/tree`]: tree,
-    [`GET ${W}/spaces`]: () => [aSpace(1)],
-    [`GET ${W}/favorites`]: () => [],
-    [`GET ${W}/recent`]: () => [visit(1), visit(2)],
+    [`GET ${W}/spaces`]: () => listOf([aSpace(1)]),
+    [`GET ${W}/favorites`]: () => listOf([]),
+    [`GET ${W}/recent`]: () => listOf([visit(1), visit(2)]),
     ...more,
   });
 }
@@ -127,7 +128,7 @@ describe("the pages of a workspace, live", () => {
 
   it("asks for the pages that changed, and marks their open pages as out of date", async () => {
     const api = server(() => aPart([aNode(1), aNode(2)]), {
-      [`GET ${W}/pages`]: () => [aNode(2, { title: "Renamed" })],
+      [`GET ${W}/pages`]: () => listOf([aNode(2, { title: "Renamed" })]),
     });
     await say({ type: "ready" });
     client.setQueryData(keys.page(workspace, page(2)), "page 2");
@@ -149,7 +150,7 @@ describe("the pages of a workspace, live", () => {
     { type: "tree_changed" },
     { type: "access_changed" },
   ])("marks the inbox as out of date on $type, and nothing of the people", async (event) => {
-    server(() => aPart([aNode(1), aNode(2)]), { [`GET ${W}/pages`]: () => [aNode(2)] });
+    server(() => aPart([aNode(1), aNode(2)]), { [`GET ${W}/pages`]: () => listOf([aNode(2)]) });
     await say({ type: "ready" });
     client.setQueryData(keys.inbox(workspace), "what somebody was told");
     client.setQueryData(keys.members(workspace), []);
@@ -161,7 +162,7 @@ describe("the pages of a workspace, live", () => {
 
   it("asks for the favourites and the recent pages again when a page appears, once for a burst", async () => {
     const api = server(() => aPart([aNode(1)]), {
-      [`GET ${W}/pages`]: () => [aNode(1), aNode(2), aNode(3)],
+      [`GET ${W}/pages`]: () => listOf([aNode(1), aNode(2), aNode(3)]),
     });
     await say({ type: "ready" });
     // Page 1 only changed. Pages 2 and 3 are new here: restored, shared or made.

@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
-import { call, read } from "./app.ts";
+import { call, itemsIn, read } from "./app.ts";
 import { alert, dialogOf, press, rowDialog, type Screen } from "./screen.ts";
 import { importScreens } from "./screens-import.ts";
 
@@ -37,7 +37,7 @@ const connecting = (program: string, part: (dialog: Locator) => Locator) => asyn
  */
 async function disabled(page: Page, name: string): Promise<void> {
   const { body } = await call(page, "GET /api/admin/users");
-  const all: unknown[] = Array.isArray(body) ? body : [];
+  const all = itemsIn(body);
   const user = all.find((one) => read(one, "display_name") === name);
   if (read(user, "account", "status") === "enabled") {
     const change = await call(page, "PATCH /api/admin/users/{user_id}", {

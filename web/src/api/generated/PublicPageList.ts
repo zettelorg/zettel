@@ -3,10 +3,10 @@ import type { PageId } from "./PageId";
 import type { PublicPageRef } from "./PublicPageRef";
 
 /**
- * Up to 200 pages directly below another one, in their order.
+ * The pages directly below another one, in their order.
  */
-export type PublicPageList = { pages: Array<PublicPageRef>, 
+export type PublicPageList = { items: Array<PublicPageRef>, 
 /**
- * The last id of this part, to ask for the next one with; `null` on the last part.
+ * Where the list goes on: send it as `after`. `null` on the last part.
  */
 next: PageId | null, };

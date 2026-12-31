@@ -30,7 +30,7 @@ describe("the audit log of the server", () => {
     mockApi({
       "GET /api/session": () => signedIn({ instance_role: "admin" }),
       "GET /api/admin/audit": () => ({
-        entries: [
+        items: [
           anEntry(3, {}),
           anEntry(2, {
             action: "password_reset",
@@ -67,9 +67,9 @@ describe("the audit log of the server", () => {
     const api = mockApi({
       "GET /api/session": () => signedIn({ instance_role: "admin" }),
       "GET /api/admin/audit": ({ query }) =>
-        query["before"] === undefined
-          ? { entries: [newer], next: newer.id }
-          : { entries: [anEntry(1, { action: "user_enabled" })], next: null },
+        query["after"] === undefined
+          ? { items: [newer], next: newer.id }
+          : { items: [anEntry(1, { action: "user_enabled" })], next: null },
     });
     renderApp(path);
 
@@ -80,7 +80,7 @@ describe("the audit log of the server", () => {
     ).toBeInTheDocument();
     expect(api.calls("GET /api/admin/audit")).toEqual([
       { path: null, query: {}, body: null },
-      { path: null, query: { before: newer.id }, body: null },
+      { path: null, query: { after: newer.id }, body: null },
     ]);
   });
 });

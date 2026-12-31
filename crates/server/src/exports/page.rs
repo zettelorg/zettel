@@ -1,6 +1,6 @@
 //! One page of an export, read when its turn comes, by the functions that every reader of a page goes through.
 
-use zettel_api::{FileId, PageId, StoredFile, Tag};
+use zettel_api::{FileId, PageId, PartOf, StoredFile, Tag};
 use zettel_db::{Db, DbError, PageAccess, PagePlace, Refusal, Scope};
 use zettel_doc::markdown::Names;
 use zettel_export::{PageContent, PageData};
@@ -99,11 +99,11 @@ async fn read_live(state: &AppState, access: PageAccess) -> Result<Read, AppErro
 async fn files(db: &Db, page: &PageAccess) -> Result<Vec<StoredFile>, DbError> {
     let (mut files, mut after): (Vec<StoredFile>, Option<FileId>) = (Vec::new(), None);
     loop {
-        let part = db.page_files(page, after).await?;
-        files.extend(part.files);
-        match part.next {
-            Some(next) => after = Some(next),
-            None => return Ok(files),
+        let part = db.page_files(page, PartOf::behind(after)).await?;
+        files.extend(part.items);
+        after = part.next;
+        if after.is_none() {
+            return Ok(files);
         }
     }
 }

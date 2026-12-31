@@ -5,14 +5,15 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    AccessLevel, PageId, PageList, PagesTagging, Tag, TagId, TagPages, TaggedPages, WorkspaceId,
+    AccessLevel, PageId, PageList, PagesTagging, PartOf, TagId, TagList, TagPages, TaggedPages,
+    WorkspaceId,
 };
 
 use super::TagPath;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{After, Body, PathParams, Query};
+use crate::http::{Body, PathParams, Query};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
 
@@ -23,7 +24,7 @@ pub(crate) struct TagOnPage {
     tag_id: TagId,
 }
 
-/// Lists the pages that have a tag, by id and 100 at a time.
+/// Lists the pages that have a tag, by id.
 ///
 /// Only those that the caller can see, and none that is in the trash. A tag that `list_tags` does not show the
 /// caller is `not_found`.
@@ -40,7 +41,7 @@ pub(crate) struct TagOnPage {
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("tag_id" = TagId, Path),
-        ("after" = Option<PageId>, Query, description = "The `next` of the part before this one; left out for the first part"),
+        PartOf<PageList>,
     ),
     responses(
         (status = 200, description = "One part of the pages", body = PageList),
@@ -51,9 +52,9 @@ pub(crate) async fn list_tagged_pages(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(TagPath { tag_id }): PathParams<TagPath>,
-    Query(After { after }): Query<After>,
+    Query(part): Query<PartOf<PageList>>,
 ) -> Result<Json<PageList>, AppError> {
-    Ok(Json(state.db().tagged_pages(&scope, tag_id, after).await?))
+    Ok(Json(state.db().tagged_pages(&scope, tag_id, part).await?))
 }
 
 /// Lists the tags on a page, by name.
@@ -72,7 +73,7 @@ pub(crate) async fn list_tagged_pages(
         ("page_id" = PageId, Path),
     ),
     responses(
-        (status = 200, description = "The tags of the page", body = [Tag]),
+        (status = 200, description = "The tags of the page", body = TagList),
         Refusals,
     )
 )]
@@ -80,9 +81,9 @@ pub(crate) async fn list_tags_on_page(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-) -> Result<Json<Vec<Tag>>, AppError> {
+) -> Result<Json<TagList>, AppError> {
     let access = state.db().page_access(&scope, page_id, AccessLevel::View);
-    Ok(Json(state.db().tags_on_page(&access.await?).await?))
+    Ok(Json(state.db().tags_on_page(&access.await?).await?.into()))
 }
 
 /// Puts a tag on a page.

@@ -28,7 +28,12 @@ const was = (placement: Placement): MockHandlers => ({
     path.page_id === roadmap
       ? aPage({ id: roadmap, title: "Roadmap", placement: { at: "root" } })
       : inTrash(placement),
-  [`GET ${P}/public-links`]: () => ({ allowed: "yes", links: [aPublicLink()], above: [] }),
+  [`GET ${P}/public-links`]: () => ({
+    allowed: "yes",
+    items: [aPublicLink()],
+    next: null,
+    above: [],
+  }),
 });
 const belowRoadmap = was({ at: "child", parent_id: roadmap });
 

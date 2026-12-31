@@ -11,7 +11,7 @@ use crate::operation::{
 };
 use crate::problem::Broken;
 use crate::rules;
-use crate::schema::{Field, Kind, SchemaRef, Schemas};
+use crate::schema::{SchemaRef, Schemas};
 
 /// What is sent, in one of the ways there are.
 enum Sent {
@@ -96,58 +96,9 @@ fn success(status: &str, response: &RefOr<Response>, schemas: &Schemas) -> Resul
     }
     Ok(match sent(status, response.content.iter(), schemas)? {
         Sent::Json(Named::One(schema)) => Answer::Json(Shape::One(schema)),
-        Sent::Json(Named::List(schema)) => Answer::Json(Shape::List(schema)),
+        Sent::Json(Named::List(_)) => return Err(Broken::BareList),
         Sent::Bytes(media) => Answer::Bytes(Bytes { media, ..FILE }),
         Sent::Events(event) => Answer::Events(event),
-    })
-}
-
-/// An object with a `next` is a part of a longer list: it has one list, and the route has a parameter to
-/// go on with. A search is asked with a body, and that body goes on with it. No program reads such an answer to
-/// its end by itself, so it is no list in parts.
-pub(super) fn in_parts(
-    answer: Answer,
-    (parameters, body): (&[Parameter], &Body),
-    schemas: &Schemas,
-) -> Result<Answer, Broken> {
-    let Answer::Json(Shape::One(whole)) = answer else {
-        return Ok(answer);
-    };
-    let fields = schemas.fields(&whole).map(|fields| fields.all);
-    let fields = fields.unwrap_or_default();
-    let Some(next) = fields.iter().find(|field| field.name == "next") else {
-        return Ok(Answer::Json(Shape::One(whole)));
-    };
-    if goes_on_in(body, next, schemas) {
-        return Ok(Answer::Json(Shape::One(whole)));
-    }
-    let mut lists = (fields.iter()).filter(|field| matches!(field.kind, Kind::List(_)));
-    let (Some(list), None) = (lists.next(), lists.next()) else {
-        return Err(Broken::Next);
-    };
-    let goes_on = |parameter: &&Parameter| {
-        parameter.place == Place::Query
-            && matches!(parameter.name.as_str(), "before" | "after")
-            && matches!(&parameter.value, Named::One(schema) if schemas.kind(schema) == next.kind)
-    };
-    let parameter = parameters.iter().find(goes_on).ok_or(Broken::Next)?;
-    Ok(Answer::Json(Shape::Part {
-        whole,
-        items: list.name.clone(),
-        next: next.name.clone(),
-        parameter: parameter.name.clone(),
-    }))
-}
-
-/// Whether a `next` can be sent back in the body.
-fn goes_on_in(body: &Body, next: &Field, schemas: &Schemas) -> bool {
-    let Body::Json(body) = body else {
-        return false;
-    };
-    let fields = schemas.fields(body).map(|fields| fields.all);
-    fields.into_iter().flatten().any(|field| {
-        matches!(field.name.as_str(), "before" | "after")
-            && (&field.of, &field.kind) == (&next.of, &next.kind)
     })
 }
 

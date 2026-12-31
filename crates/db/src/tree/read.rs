@@ -4,8 +4,8 @@ use sqlx::types::time::OffsetDateTime;
 use sqlx::{FromRow, PgExecutor};
 use uuid::Uuid;
 use zettel_api::{
-    Page, PageId, PageKind, PageList, PageNode, PageState, PublicLinksSwitch, SpaceId, TagId,
-    TreePage,
+    Page, PageId, PageKind, PageList, PageNode, PageState, PartOf, PublicLinksSwitch, SpaceId,
+    TagId, TreePage,
 };
 
 use super::locate::placement;
@@ -16,12 +16,6 @@ use crate::codec::decode;
 use crate::editor::{How, editor};
 use crate::tenancy::person;
 use crate::{Db, DbError, Refusal, Scope};
-
-/// How many pages one part of the tree has.
-const PART: u16 = 5000;
-
-/// And one part of another list.
-const SHORT_PART: u16 = 100;
 
 /// A query for pages as their reader may know them: [`NodeRow`], with more columns and joins, and what
 /// comes after `WHERE workspace_id = $1 AND`, up to a `LIMIT`. Its own values start at `$5`.
@@ -281,7 +275,7 @@ pub(crate) async fn tagged_part(
     conn: impl PgExecutor<'_>,
     scope: &Scope,
     tag: TagId,
-    after: Option<PageId>,
+    wanted: PartOf<PageList>,
 ) -> Result<PageList, DbError> {
     let sql = nodes!(
         "",
@@ -300,11 +294,11 @@ pub(crate) async fn tagged_part(
     );
     let rows = as_reader::<NodeRow>(sql, scope)
         .bind(tag.0)
-        .bind(part::after(after.map(|page| page.0)))
-        .bind(part::limit(SHORT_PART));
+        .bind(part::after(wanted.after.map(|page| page.0)))
+        .bind(part::limit(wanted.limit));
     let pages = seen_by(rows.fetch_all(conn).await?, scope)?;
-    let (pages, next) = part::cut(pages, SHORT_PART, |page| page.id);
-    Ok(PageList { pages, next })
+    let (items, next) = part::cut(pages, wanted.limit, |page| page.id);
+    Ok(PageList { items, next })
 }
 
 /// The live pages that link to `page`, by id: a part of them, as `Db::backlinks` answers with it. None for
@@ -314,7 +308,7 @@ pub(crate) async fn tagged_part(
 pub(crate) async fn linking_part(
     conn: impl PgExecutor<'_>,
     page: &PageAccess,
-    after: Option<PageId>,
+    wanted: PartOf<PageList>,
 ) -> Result<PageList, DbError> {
     let sql = nodes!(
         "",
@@ -335,15 +329,15 @@ pub(crate) async fn linking_part(
     );
     let rows = as_reader::<NodeRow>(sql, page.scope())
         .bind(page.page_id().0)
-        .bind(part::after(after.map(|page| page.0)))
-        .bind(part::limit(SHORT_PART));
+        .bind(part::after(wanted.after.map(|page| page.0)))
+        .bind(part::limit(wanted.limit));
     let pages = seen_by(rows.fetch_all(conn).await?, page.scope())?;
-    let (pages, next) = part::cut(pages, SHORT_PART, |page| page.id);
-    Ok(PageList { pages, next })
+    let (items, next) = part::cut(pages, wanted.limit, |page| page.id);
+    Ok(PageList { items, next })
 }
 
 impl Db {
-    /// The live pages the caller can see, by id: the first 5,000, or those that follow `after`. The rows of a
+    /// The live pages the caller can see, by id: a part of them. The rows of a
     /// database that the caller can open are not among them: there may be a hundred thousand, and
     /// [`Db::pages_by_id`] gives one that is asked for. A row of a database that the caller cannot open is
     /// here like any page below something hidden, so that leaving it out tells nothing of what is above it.
@@ -354,13 +348,13 @@ impl Db {
     pub async fn tree_page(
         &self,
         scope: &Scope,
-        after: Option<PageId>,
+        wanted: PartOf<TreePage>,
     ) -> Result<TreePage, DbError> {
-        self.part_of_pages(tree_part!(), scope, after).await
+        self.part_of_pages(tree_part!(), scope, wanted).await
     }
 
-    /// Every live page the caller can see, the rows of databases too, by id: the first 5,000, or those that
-    /// follow `after`. For whatever takes all of them, such as an export.
+    /// Every live page the caller can see, the rows of databases too, by id: a part of
+    /// them. For whatever takes all of them, such as an export.
     ///
     /// # Errors
     ///
@@ -368,26 +362,26 @@ impl Db {
     pub async fn every_page(
         &self,
         scope: &Scope,
-        after: Option<PageId>,
+        wanted: PartOf<TreePage>,
     ) -> Result<TreePage, DbError> {
         let sql = nodes!(
             many "trashed_at IS NULL AND id > $5 ORDER BY id LIMIT $6"
         );
-        self.part_of_pages(sql, scope, after).await
+        self.part_of_pages(sql, scope, wanted).await
     }
 
     async fn part_of_pages(
         &self,
         sql: &'static str,
         scope: &Scope,
-        after: Option<PageId>,
+        wanted: PartOf<TreePage>,
     ) -> Result<TreePage, DbError> {
         let rows = as_reader::<NodeRow>(sql, scope)
-            .bind(part::after(after.map(|page| page.0)))
-            .bind(part::limit(PART));
+            .bind(part::after(wanted.after.map(|page| page.0)))
+            .bind(part::limit(wanted.limit));
         let pages = seen_by(rows.fetch_all(&self.pool).await?, scope)?;
-        let (pages, next) = part::cut(pages, PART, |page| page.id);
-        Ok(TreePage { pages, next })
+        let (items, next) = part::cut(pages, wanted.limit, |page| page.id);
+        Ok(TreePage { items, next })
     }
 
     /// Those of `ids` that are live and that the caller can see, by id.

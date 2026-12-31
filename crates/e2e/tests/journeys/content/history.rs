@@ -37,7 +37,7 @@ async fn read(member: &Member, page: PageId) -> Result<Vec<String>> {
 /// The newest version that was kept because a program replaced the text.
 async fn replaced(member: &Member, page: PageId) -> Result<VersionId> {
     let list = member.call("list_versions", &[&page]).get::<VersionList>();
-    let versions = list.await?.versions;
+    let versions = list.await?.items;
     let mut versions = versions.iter();
     let version = versions.find(|version| version.cause == VersionCause::BeforeReplace);
     Ok(version.context("nothing was kept")?.id)
@@ -126,7 +126,7 @@ async fn an_old_version_comes_back_while_somebody_types() -> Result<()> {
     // What was typed before is on the page if it came a moment too late for the version, or else in it.
     let kept = restored.kept.context("nothing was kept")?;
     let list = owner.call("list_versions", &[&page]).get::<VersionList>();
-    let versions = list.await?.versions.into_iter();
+    let versions = list.await?.items.into_iter();
     let before = versions.filter(|version| version.cause == VersionCause::BeforeRestore);
     let before: Vec<_> = before.map(|version| version.id).collect();
     assert_eq!(before, [kept], "one, however often it began again");
@@ -196,7 +196,7 @@ async fn a_server_that_is_killed_has_restored_all_of_it_or_nothing() -> Result<(
 /// The version with the plan and nothing else.
 async fn plan(member: &Member, page: PageId) -> Result<VersionId> {
     let list = member.call("list_versions", &[&page]).get::<VersionList>();
-    for version in list.await?.versions {
+    for version in list.await?.items {
         let read = member.call("read_version", &[&page, &version.id]);
         if lines(&read.get::<VersionMarkdown>().await?.markdown) == ["The plan"] {
             return Ok(version.id);

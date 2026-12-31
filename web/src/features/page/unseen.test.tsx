@@ -135,7 +135,7 @@ describe("a title the server refuses because somebody else's stands there", () =
     const sent: ChangePage[] = [];
     served.change({ ...plan, node: { ...plan.node, title: "Agenda" } });
     served.api.mock({
-      [`GET ${W}/tree`]: () => ({ pages: [roadmap.node, plan.node], next: null }),
+      [`GET ${W}/tree`]: () => ({ items: [roadmap.node, plan.node], next: null }),
       [`PATCH ${P}`]: ({ body }) => {
         sent.push(body);
         const now = served.now(plan);

@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{ChangePassword, Me, SessionId, SessionInfo, UpdateProfile};
+use zettel_api::{ChangePassword, Me, SessionId, SessionList, UpdateProfile};
 use zettel_db::{Refusal, SecretHash, SessionSecret};
 
 use crate::AppState;
@@ -91,15 +91,15 @@ pub(crate) async fn change_password(
     tag = "me",
     extensions(("x-audience" = json!("session")), ("x-token" = json!("none"))),
     responses(
-        (status = 200, description = "The sessions", body = [SessionInfo]),
+        (status = 200, description = "The sessions", body = SessionList),
         Refusals,
     )
 )]
 pub(crate) async fn list_sessions(
     State(state): State<AppState>,
     CurrentSession(session): CurrentSession,
-) -> Result<Json<Vec<SessionInfo>>, AppError> {
-    Ok(Json(state.db().sessions(&session).await?))
+) -> Result<Json<SessionList>, AppError> {
+    Ok(Json(state.db().sessions(&session).await?.into()))
 }
 
 /// Signs out every session but this one.

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::parts::wire_list;
 use crate::{
     AccessLevel, Editor, Icon, OtherName, PageId, PageKind, PageTitle, Position, SpaceId, Timestamp,
 };
@@ -70,17 +71,20 @@ pub struct PageNode {
     pub is_public: bool,
 }
 
-/// Up to 5,000 pages of the tree, by id, without those in the trash and without the rows of the databases that
-/// the reader can open: a row is asked for by its id, or with the rows of its database. A page below a row is here,
-/// and names that row as what it is in.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct TreePage {
-    pub pages: Vec<PageNode>,
-    /// The last id of this part, to ask for the next one with; `null` on the last part.
-    pub next: Option<PageId>,
+wire_list! {
+    /// The pages that were asked for by id, without those that the reader cannot open.
+    PagesById of PageNode, whole
+}
+
+wire_list! {
+    /// The pages of the tree, by id, without those in the trash and without the rows of the databases that
+    /// the reader can open: a row is asked for by its id, or with the rows of its database. A page below a row is here,
+    /// and names that row as what it is in.
+    TreePage of PageNode, after PageId, at most 5000
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
+    PagesById::export_all(config)?;
     ParentRef::export_all(config)?;
     PageOrder::export_all(config)?;
     TreePage::export_all(config)

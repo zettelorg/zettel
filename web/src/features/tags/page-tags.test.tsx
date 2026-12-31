@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { READ_AFTER_MS } from "@/features/changes";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
+import { listOf } from "@/test/lists";
 import { aWorkspace } from "@/test/people";
 import { found } from "@/test/search";
 import { addressOf, openApp, W } from "@/test/workspace";
@@ -146,7 +147,7 @@ describe("the tags of a page", () => {
         // To the server "STRASSE" is taken. To this browser the two are not the same name.
         [`POST ${W}/tags`]: () =>
           apiFailure("conflict", { field: "name", message: "a tag has this name" }),
-        [`GET ${W}/tags`]: ({ query }) => ("name" in query ? [strasse] : []),
+        [`GET ${W}/tags`]: ({ query }) => ("name" in query ? listOf([strasse]) : listOf([])),
       },
     });
     await user.click(await field());
@@ -292,7 +293,9 @@ describe("what the workspace says about tags", () => {
   it("reads the tags of the page again when the page is said to have changed", async () => {
     const server = tagServer([home, work], [work]);
     // The tree asks for the page that changed.
-    const { tags, say } = await openPlan(server, { more: { [`GET ${W}/pages`]: () => [plan] } });
+    const { tags, say } = await openPlan(server, {
+      more: { [`GET ${W}/pages`]: () => listOf([plan]) },
+    });
     await waitFor(() => expect(chips(tags)).toEqual(["Work"]));
     server.tag(home);
     say({ type: "pages_changed", page_ids: [plan.id] });

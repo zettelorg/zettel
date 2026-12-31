@@ -259,7 +259,9 @@ impl Reading<'_> {
                         .map(|part| format!("?ids={}", part.join(",")));
                     queries.extend(parts);
                 }
-                (Place::Query, "before" | "after") => queries.push(String::new()),
+                (Place::Query, "after") => queries.push(String::new()),
+                // How much of a list there is at once changes nothing about what is in it.
+                (Place::Query, "limit") => {}
                 (Place::Query, "state") if said::lists(operation) => queries.extend(said::states()),
                 (Place::Query, "state") if inbox::lists(operation) => {
                     queries.extend(inbox::states());

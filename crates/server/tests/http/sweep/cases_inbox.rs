@@ -23,7 +23,9 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/notifications",
             path: in_workspace,
-            query: |_| "?before=ffffffff-ffff-7fff-bfff-ffffffffffff&state=unread".to_owned(),
+            query: |_| {
+                "?after=ffffffff-ffff-7fff-bfff-ffffffffffff&limit=20&state=unread".to_owned()
+            },
             body: no_body,
             caller: Caller::Both,
             success: StatusCode::OK,

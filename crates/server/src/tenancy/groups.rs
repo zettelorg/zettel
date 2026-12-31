@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{Group, GroupId, GroupInput, RemovedFromGroup, UserId, WorkspaceId};
+use zettel_api::{Group, GroupId, GroupInput, GroupList, RemovedFromGroup, UserId, WorkspaceId};
 
 use crate::app_error::AppError;
 use crate::auth::{FullMember, Scoped, WorkspaceAdmin};
@@ -33,15 +33,15 @@ pub(crate) struct GroupMemberPath {
         ("workspace_id" = WorkspaceId, Path),
     ),
     responses(
-        (status = 200, description = "The groups", body = [Group]),
+        (status = 200, description = "The groups", body = GroupList),
         Refusals,
     )
 )]
 pub(crate) async fn list_groups(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMember>,
-) -> Result<Json<Vec<Group>>, AppError> {
-    Ok(Json(state.db().groups(&scope).await?))
+) -> Result<Json<GroupList>, AppError> {
+    Ok(Json(state.db().groups(&scope).await?.into()))
 }
 
 /// Creates an empty group.

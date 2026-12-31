@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Invite } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 
 import { ShareButton } from "./ShareButton";
 import {
@@ -23,7 +24,10 @@ const invite_id = testId("InviteId", 1);
 
 function serve(invites: Invite[], more: MockHandlers = {}) {
   let now = invites;
-  const served = serveSharing(restricted, { [`GET ${P}/guest-invites`]: () => now, ...more });
+  const served = serveSharing(restricted, {
+    [`GET ${P}/guest-invites`]: () => listOf(now),
+    ...more,
+  });
   return {
     ...served,
     setInvites: (next: Invite[]) => {

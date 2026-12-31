@@ -7,6 +7,7 @@ use zettel_db::Clock;
 
 use super::{REPLY, kinds, mentioning, thread_for, told_of};
 use crate::tree::support::Stage;
+use zettel_api::PartOf;
 
 /// What a clock says that is a day ahead.
 fn tomorrow() -> SystemTime {
@@ -37,8 +38,8 @@ async fn an_answer_comes_after_what_was_written_while_the_clock_was_ahead() -> R
     let again = db.add_comment(&stage.admin, at, &plain).await?.id;
     assert!(answer < again);
 
-    let shown = db.thread(&stage.admin, at, None).await?;
-    let ids: Vec<_> = shown.comments.iter().map(|said| said.id).collect();
+    let shown = db.thread(&stage.admin, at, PartOf::default()).await?;
+    let ids: Vec<_> = shown.items.iter().map(|said| said.id).collect();
     assert_eq!(ids, [thread.first.id, first, second, answer, again]);
     assert_eq!(shown.thread.first.id, thread.first.id);
     assert_eq!(shown.thread.last.map(|said| said.id), Some(again));

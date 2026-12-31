@@ -192,7 +192,7 @@ async fn look_at_all(stage: &Stage, secret: &str, shown: &BTreeSet<&str>) -> Res
             below(title)
         };
         assert_eq!(
-            (titles(&list.pages), list.next),
+            (titles(&list.items), list.next),
             (expected.into_iter().map(str::to_owned).collect(), None)
         );
     }
@@ -251,7 +251,7 @@ async fn a_page_that_is_restricted_or_trashed_later_is_not_there_any_more() -> R
         }
         let list = format!("{}/below", page(stage.pages["Shared"]));
         let list: PublicPageList = visit(&stage.app, &secret, &list).await?.json()?;
-        assert!(list.pages.is_empty(), "{way}: {list:?}");
+        assert!(list.items.is_empty(), "{way}: {list:?}");
         stage.db.close().await?;
     }
     Ok(())
@@ -276,7 +276,7 @@ async fn a_long_list_comes_in_parts_and_none_is_missing() -> Result<()> {
     loop {
         let part = format!("{}/below{after}", page(page_id));
         let part: PublicPageList = visit(&stage.app, &secret, &part).await?.json()?;
-        found.extend(part.pages.iter().map(|it| it.page_id));
+        found.extend(part.items.iter().map(|it| it.page_id));
         let Some(next) = part.next else {
             break;
         };

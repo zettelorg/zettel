@@ -19,7 +19,7 @@ const ROUTES: &[(&str, &str, &str)] = &[
     ("invites", "preview_invite", "preview"),
     ("session", "start_session", "start"),
     ("session", "end_current_session", "end-current"),
-    ("session", "list_sign_in_methods", "list-sign-in-methods"),
+    ("session", "get_sign_in_methods", "sign-in-methods"),
     ("session", "reset_password", "reset-password"),
     ("session", "finish_sso_sign_in", "finish-sso-sign-in"),
     ("session", "start_sso_sign_in", "start-sso-sign-in"),

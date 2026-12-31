@@ -12,7 +12,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use zettel_api::{AuditEntryId, PageId, PublicConsent, SessionKind};
+use zettel_api::{PublicConsent, SessionKind};
 use zettel_db::{NewSession, SecretHash, SessionSecret};
 
 use super::client_info;
@@ -95,18 +95,6 @@ where
         let extract::Query(params) = extract::Query::from_request_parts(parts, state).await?;
         Ok(Self(params))
     }
-}
-
-/// `?before=`, for the next page of a log.
-#[derive(Debug, Deserialize)]
-pub(crate) struct Before<Id = AuditEntryId> {
-    pub(crate) before: Option<Id>,
-}
-
-/// `?after=`, for the next part of a list of pages.
-#[derive(Debug, Deserialize)]
-pub(crate) struct After {
-    pub(crate) after: Option<PageId>,
 }
 
 /// `?public=accept`, of whatever may put a page where a public link shows it.

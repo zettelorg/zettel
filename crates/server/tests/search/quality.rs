@@ -33,7 +33,7 @@ async fn gate(corpus: &Corpus, sets: Vec<(&str, Vec<Query>, [f64; 3])>) -> Resul
             async move {
                 let (answer, _) = ana.search(&query.text).await?;
                 let numbers: Vec<u32> = answer
-                    .hits
+                    .items
                     .iter()
                     .map(|hit| number_of(hit.page.id))
                     .collect();
@@ -77,7 +77,7 @@ async fn pasted(library: &Library, corpus: &Corpus) -> Result<()> {
     for page in hers.filter(|page| !words(&page.title).is_empty()) {
         let (answer, _) = library.ana.search(&page.title).await?;
         let first = answer
-            .hits
+            .items
             .first()
             .map(|hit| words(hit.page.title.as_str()));
         ensure!(

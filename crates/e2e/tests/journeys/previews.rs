@@ -30,7 +30,7 @@ async fn ask(who: &Member, page: PageId, href: &str) -> Result<LinkPreview> {
 
 async fn seen(who: &Member, page: PageId) -> Result<Vec<LinkPreview>> {
     let list = who.call("list_previews", &[&page]);
-    Ok(list.get::<LinkPreviewList>().await?.previews)
+    Ok(list.get::<LinkPreviewList>().await?.items)
 }
 
 async fn until_done(who: &Member, page: PageId) -> Result<Vec<LinkPreview>> {

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::parts::wire_list;
 use crate::words::words;
 use crate::{
     ApiErrorCode, ApiTokenId, Day, PageWas, ParentRef, Timestamp, TokenActivityId, TokenName,
@@ -64,12 +65,9 @@ pub struct TokenActivity {
     pub attempts: u32,
 }
 
-/// Up to 100 entries, newest first. They are kept for 90 days.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct TokenActivityPage {
-    pub entries: Vec<TokenActivity>,
-    /// Where the next page starts; `null` on the last one.
-    pub next: Option<TokenActivityId>,
+wire_list! {
+    /// What programs did, newest first. It is kept for 90 days.
+    TokenActivityPage of TokenActivity, after TokenActivityId, at most 100
 }
 
 /// How much one token read on one day.
@@ -84,9 +82,14 @@ pub struct TokenReads {
     pub searches: u32,
 }
 
+wire_list! {
+    /// How much the tokens of the caller read, one line for each token and day.
+    TokenReadsList of TokenReads, whole
+}
+
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     TokenActivityPage::export_all(config)?;
-    TokenReads::export_all(config)
+    TokenReadsList::export_all(config)
 }
 
 #[cfg(test)]

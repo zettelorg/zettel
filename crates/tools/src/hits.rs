@@ -4,15 +4,13 @@
 use serde::Serialize;
 use serde_json::{Value, json};
 use zettel_api::{Edge, PageId, SearchCertainty, SearchHit, SearchSnippet, TextPart, Timestamp};
+use zettel_ops::ITEMS;
 
 use crate::page::{MORE, path_in_words};
 use crate::reply::Reply;
 
 /// The tool whose answer this is.
 pub(crate) const SEARCH: &str = "search_pages";
-
-/// The field that has the pages.
-const HITS: &str = "hits";
 
 /// Said beside what the route says about itself.
 pub(crate) const ABOUT: &str =
@@ -69,7 +67,7 @@ fn piece(snippet: &SearchSnippet) -> String {
 
 /// The answer of a search with less about each page.
 pub(crate) fn shorten(mut answer: Reply) -> Reply {
-    let Some(hits) = answer.get(HITS) else {
+    let Some(hits) = answer.get(ITEMS) else {
         return answer;
     };
     match serde_json::from_slice::<Vec<SearchHit>>(hits) {
@@ -78,7 +76,7 @@ pub(crate) fn shorten(mut answer: Reply) -> Reply {
                 .into_iter()
                 .map(|hit| json!(ShortHit::from(hit)))
                 .collect();
-            answer.insert(HITS, hits);
+            answer.insert(ITEMS, hits);
         }
         // It is the answer all the same.
         Err(error) => tracing::error!(%error, "a search does not answer with its type"),
@@ -116,7 +114,7 @@ mod tests {
             "parts": [{ "text": "a hot ", "emphasis": "plain" }, { "text": "soup", "emphasis": "matched" }],
             "start": "cut", "end": "whole",
         });
-        let whole = json!({ "hits": [hit("complete", &snippet), hit("guessed", &Value::Null)], "next": null });
+        let whole = json!({ "items": [hit("complete", &snippet), hit("guessed", &Value::Null)], "next": null });
         let answer = Reply::read(&whole.to_string().into()).unwrap();
         let mut expected = json!({
             "id": "00000000-0000-7000-8000-000000000001",
@@ -127,11 +125,11 @@ mod tests {
             "url": "https://notes.example.org/p/1",
         });
         let short = shorten(answer).into_value();
-        assert_eq!(short["hits"][0], expected);
+        assert_eq!(short["items"][0], expected);
         assert!(short["next"].is_null());
         expected.as_object_mut().unwrap().remove("snippet");
         expected["certainty"] = json!("guessed");
-        assert_eq!(short["hits"][1], expected);
+        assert_eq!(short["items"][1], expected);
         assert!(short.to_string().len() * 2 < whole.to_string().len());
     }
 }

@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use sha2::{Digest as _, Sha256};
 use zettel_api::{
     Block, BlockColor, BlockContent, ImportItemState, ImportProblem, ImportStatus, ImportWarning,
-    PageId, WarningCount,
+    PageId, PartOf, WarningCount,
 };
 use zettel_db::DbError;
 use zettel_db::body::Fenced;
@@ -140,7 +140,7 @@ async fn a_batch_is_stored_as_a_whole_and_once() -> Result<()> {
     let scope = stage.scope(member).await?;
     let listed = stage
         .db
-        .import_items(&scope, import, (None, None), None)
+        .import_items(&scope, import, (None, None), PartOf::default())
         .await?
         .items;
     let states: Vec<_> = listed.iter().map(|item| item.state).collect();

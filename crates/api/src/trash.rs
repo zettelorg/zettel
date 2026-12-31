@@ -7,6 +7,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::newtypes::branded;
+use crate::parts::wire_list;
 use crate::{AccessLevel, Icon, PageId, PageTitle, Person, Timestamp};
 
 /// What it takes to get a page out of the trash. `original`: it can go back to where it was. `choose`: the
@@ -34,12 +35,9 @@ pub struct TrashedPage {
     pub restore: RestorePlace,
 }
 
-/// Up to 500 lines of the trash, newest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct TrashPart {
-    pub pages: Vec<TrashedPage>,
-    /// Where this part ends, to ask for the next one with; `null` on the last part.
-    pub next: Option<TrashCursor>,
+wire_list! {
+    /// The trash, newest first.
+    TrashPart of TrashedPage, after TrashCursor, at most 500
 }
 
 /// A place in the trash. Send back what `next` says. It holds the time as well as the page, so it still

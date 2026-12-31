@@ -9,7 +9,7 @@ use zettel_test_support::fixtures::TagWorld;
 use super::{Library, filtered, query, titles};
 
 fn has(page: PageId) -> impl Fn(&SearchResponse) -> bool {
-    move |answer| answer.hits.iter().any(|hit| hit.page.id == page)
+    move |answer| answer.items.iter().any(|hit| hit.page.id == page)
 }
 
 fn has_not(page: PageId) -> impl Fn(&SearchResponse) -> bool {

@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest";
 
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aWorkspace, signedIn } from "@/test/people";
 
 import { aChild, aDetached, aNode, aPart, manyNodes } from "./testing";
@@ -171,7 +172,8 @@ describe("what others change", () => {
     const { say } = await openTree({
       pages: family,
       more: {
-        [`GET ${P}`]: () => [aNode(4, { title: "Minutes" }), aNode(6, { title: "Recipes" })],
+        [`GET ${P}`]: () =>
+          listOf([aNode(4, { title: "Minutes" }), aNode(6, { title: "Recipes" })]),
       },
     });
     say({ type: "pages_changed", page_ids: [page(4), page(6)] });
@@ -186,7 +188,7 @@ describe("what others change", () => {
     const { say, api } = await openTree({ pages: family });
     api.mock({
       [`GET ${W}/tree`]: () => aPart(family.filter(({ space_id }) => space_id === mine.id)),
-      [`GET ${W}/spaces`]: () => [mine],
+      [`GET ${W}/spaces`]: () => listOf([mine]),
     });
     say({ type: "access_changed" });
     await waitFor(() => expect(rowNames()).toEqual(["Private", "Diary"]));

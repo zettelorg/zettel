@@ -171,7 +171,7 @@ async fn paste_a_link(member: &Member, page: PageId, site: &Site) -> Result<()> 
     ask.get::<LinkPreview>().await?;
     until("the preview is there", async || {
         let list = member.call("list_previews", &[&page]);
-        let previews = list.get::<LinkPreviewList>().await?.previews;
+        let previews = list.get::<LinkPreviewList>().await?.items;
         let [preview] = &previews[..] else {
             bail!("{previews:?}");
         };

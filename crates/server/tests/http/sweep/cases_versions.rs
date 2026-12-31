@@ -19,7 +19,7 @@ pub(super) fn cases() -> Vec<Case> {
             op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/versions",
             path: edited_by_members,
             // Before the last entry that there can be.
-            query: |_| format!("?before={}{}", "7fffffffffffffff", "0".repeat(32)),
+            query: |_| format!("?after={}{}&limit=20", "7fffffffffffffff", "0".repeat(32)),
             body: no_body,
             caller: Caller::Member,
             success: StatusCode::OK,

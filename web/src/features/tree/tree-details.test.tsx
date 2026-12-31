@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Page } from "@/api/types";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aWorkspace, signedIn } from "@/test/people";
 import { holdClock, passes, settle } from "@/test/rest";
 
@@ -67,7 +68,7 @@ describe("a page that is being made", () => {
     const made = aNode(9, { title: "", space_id: mine.id });
     const { user, say, api, tree } = await openTree({
       pages,
-      more: { [`POST ${P}`]: () => reply.promise, [`GET ${P}`]: () => [made] },
+      more: { [`POST ${P}`]: () => reply.promise, [`GET ${P}`]: () => listOf([made]) },
     });
     showRows(tree, 20);
     await user.click(screen.getByRole("button", { name: "New page" }));
@@ -102,7 +103,7 @@ describe("a page that is taken away", () => {
   it("does not open its name field again when it comes back", async () => {
     const { user, say } = await openTree({
       pages,
-      more: { [`GET ${P}`]: () => [aNode(3, { title: "Recipes" })] },
+      more: { [`GET ${P}`]: () => listOf([aNode(3, { title: "Recipes" })]) },
     });
     act(() => row("Recipes").focus());
     await user.keyboard("{F2}");
@@ -137,7 +138,7 @@ describe("a workspace that gets another name", () => {
     await settle();
     expect(api.calls(`GET ${W}/tree`)).toHaveLength(1);
     // The same socket still speaks.
-    api.mock({ [`GET ${P}`]: () => [aNode(3, { title: "Still listening" })] });
+    api.mock({ [`GET ${P}`]: () => listOf([aNode(3, { title: "Still listening" })]) });
     say({ type: "pages_changed", page_ids: [page(3)] });
     expect(await screen.findByRole("treeitem", { name: "Still listening" })).toBeInTheDocument();
   });

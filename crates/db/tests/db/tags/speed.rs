@@ -5,7 +5,7 @@ use anyhow::{Context as _, Result, ensure};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
-use zettel_api::{PageId, TagEdit, TagId};
+use zettel_api::{PageId, PartOf, TagEdit, TagId};
 use zettel_db::Db;
 use zettel_test_support::fixtures::Tags;
 use zettel_test_support::until;
@@ -131,11 +131,19 @@ async fn only_what_is_shown_or_changed_is_read() -> Result<()> {
             assert_eq!(db.tags(&guest).await?.len(), 0);
             costs("the tags for a guest", 5 * all).await?;
             for after in [None, Some(middle)] {
-                let part = db.tagged_pages(&owner, common, after).await?;
-                assert_eq!(part.pages.len(), 100);
+                let part = db
+                    .tagged_pages(&owner, common, PartOf::behind(after))
+                    .await?;
+                assert_eq!(part.items.len(), 100);
                 costs("a part of the pages with a tag", part_of_many).await?;
             }
-            assert_eq!(db.tagged_pages(&owner, rare, None).await?.pages.len(), 3);
+            assert_eq!(
+                db.tagged_pages(&owner, rare, PartOf::default())
+                    .await?
+                    .items
+                    .len(),
+                3
+            );
             costs("the few pages with a tag", 100).await?;
             // A few rows, and the versions of them that the rounds before have left: Postgres clears those away when
             // it gets to it, which is later on a busy machine. Far from the 20,000 that a wrong statement reads.

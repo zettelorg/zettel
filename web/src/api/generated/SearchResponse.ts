@@ -5,10 +5,10 @@ import type { SearchCursor } from "./SearchCursor";
 import type { SearchHit } from "./SearchHit";
 
 /**
- * Up to 20 pages, or as many as were asked for. There is no total: it would count pages that the reader cannot see.
+ * The pages that were found. There is no total: it would count pages that the reader cannot see.
  */
-export type SearchResponse = { hits: Array<SearchHit>, read_as: Array<ReadAs>, index: IndexState, 
+export type SearchResponse = { read_as: Array<ReadAs>, index: IndexState, items: Array<SearchHit>, 
 /**
- * Where this part ends, to ask for the next one with; `null` on the last part.
+ * Where the list goes on: send it as `after`. `null` on the last part.
  */
 next: SearchCursor | null, };

@@ -109,10 +109,10 @@ mod tests {
             "GET /api/workspaces/{}/pages/{ID}/threads/{ID}",
             caller.workspace_id.0
         );
-        let api = FakeApi::default().answers(route, 200, json!({ "comments": [comment("Yes.")] }));
+        let api = FakeApi::default().answers(route, 200, json!({ "items": [comment("Yes.")] }));
         let tools = Tools::read(&catalog_of_the_api()).unwrap();
         let call = ("get_thread", json!({ "page_id": ID, "thread_id": ID }));
         let answer = run(&tools, call, &caller, &api).await.unwrap();
-        assert_eq!(answer["comments"], json!([short("Yes.")]));
+        assert_eq!(answer["items"], json!([short("Yes.")]));
     }
 }

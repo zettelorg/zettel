@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
-use zettel_api::{AccessLevel, Grantee, SsoRulePreview, StoredSsoRule, WorkspaceRole};
+use zettel_api::{AccessLevel, Grantee, SsoRuleList, SsoRulePreview, WorkspaceRole};
 use zettel_e2e::{Member, Person, Provider, Settings, Stage};
 use zettel_test_support::TestDb;
 
@@ -74,7 +74,11 @@ async fn somebody_new_has_all_that_the_rules_from_the_browser_give() -> Result<(
     assert!(cleo.titles().await?.contains(&"Bread".to_owned()));
 
     let root = Person::signed_in(stage.server.url(), &stage.world.instance_admin)?;
-    let rules: Vec<StoredSsoRule> = root.call("list_sso_rules", &[]).get().await?;
+    let rules = root
+        .call("list_sso_rules", &[])
+        .get::<SsoRuleList>()
+        .await?
+        .items;
     let kitchen = rules
         .iter()
         .find(|it| it.rule.to_string().contains("kitchen"));

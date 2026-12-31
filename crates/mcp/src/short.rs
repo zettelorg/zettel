@@ -23,7 +23,7 @@ const MORE: &str = "`find_tools` with this name has the rest.";
 const FIELDS: &str = "`find_tools` has its fields.";
 
 /// An argument that many tools have, in few words: an earlier answer says what it is for.
-const SAID_ELSEWHERE: (&str, &str) = ("continue", "The `more` of an answer.");
+const SAID_ELSEWHERE: (&str, &str) = ("after", "The `next` of an answer.");
 
 /// The text and the arguments of a tool.
 pub(crate) fn in_short(tool: &Tool) -> (String, Arc<JsonObject>) {

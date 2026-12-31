@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
+import { itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import type { ImportId, ImportStatus, WorkspaceId } from "@/api/types";
 
@@ -44,7 +45,8 @@ export function movesByItself({ is }: ImportStatus): boolean {
 export const importsQuery = (workspace_id: WorkspaceId) =>
   queryOptions({
     queryKey: keys.imports(workspace_id),
-    queryFn: ({ signal }) => request(`GET ${W}/imports`, { path: { workspace_id } }, signal),
+    queryFn: ({ signal }) =>
+      itemsOf(request(`GET ${W}/imports`, { path: { workspace_id } }, signal)),
     // The screen says in its own place that its list could not be loaded.
     meta: { handles: "all" },
   });

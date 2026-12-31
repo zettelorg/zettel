@@ -5,8 +5,8 @@ import { AuditLog, SettingsPage, useAuditLog } from "@/features/settings";
 import { AdminFrame } from "./frame";
 
 function ServerAudit() {
-  const log = useAuditLog(keys.adminAudit, (before, signal) =>
-    request("GET /api/admin/audit", { query: { before } }, signal),
+  const log = useAuditLog(keys.adminAudit, (after, signal) =>
+    request("GET /api/admin/audit", { query: { after } }, signal),
   );
   return (
     <SettingsPage

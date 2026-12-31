@@ -3,9 +3,9 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, Grantee, NewPlace, PageId, PageMove, PageTree,
-    ParentRef, Position, SpaceGroup, SpacePlace, SubpageCount, TreeCursor, TreeItem, TreeItemKind,
-    TreeLimit, TreePlace,
+    AccessChangeConsent, AccessLevel, ApiErrorCode, Grantee, Limit, ListLimit, NewPlace, PageId,
+    PageMove, PageTree, ParentRef, Position, SpaceGroup, SpacePlace, SubpageCount, TreeCursor,
+    TreeItem, TreeItemKind, TreePlace,
 };
 use zettel_db::{Db, PageIds, Scope, TreeFrom, WantedTree};
 use zettel_test_support::fixtures::{DatabaseWorld, PageWorld, Tree};
@@ -104,7 +104,7 @@ async fn several_pages_are_shown_at_once_and_those_that_are_not_there_are_left_o
     assert_eq!(lines(&both), expected);
     // With room for one, only the shorter list is there. Asked for alone, the other one is cut.
     let one = |from| WantedTree {
-        limit: TreeLimit::MIN,
+        limit: Limit::ONE,
         ..usual(from)
     };
     let both = one(pages([made.root, made.child])?);
@@ -194,7 +194,7 @@ async fn a_long_list_comes_in_parts_and_its_length_is_counted_to_a_thousand() ->
     // The owner cannot open the one page that was there before.
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     let mut ask = WantedTree {
-        limit: TreeLimit::MAX,
+        limit: Limit::MOST,
         ..usual(pages([there.child])?)
     };
     let (mut titles, mut sizes) = (Vec::new(), Vec::new());
@@ -230,7 +230,7 @@ async fn nothing_is_missing_after_the_last_page_of_a_part_was_moved() -> Result<
     }
     let member = scope(&db, &world.a.member, world.a.id).await?;
     let first = WantedTree {
-        limit: TreeLimit::try_from(2)?,
+        limit: Limit::read(Some(ListLimit::try_from(2)?))?,
         ..usual(pages([above])?)
     };
     let first = db.page_tree(&member, &first).await?;

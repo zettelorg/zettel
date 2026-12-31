@@ -10,9 +10,7 @@ use std::io::{Cursor, Read as _};
 use anyhow::{Context as _, Result, ensure};
 use axum::http::StatusCode;
 use serde_json::Value;
-use zettel_api::{
-    AccessLevel, ApiErrorCode, NotificationList, PageId, SearchResponse, TreePage, Unread,
-};
+use zettel_api::{AccessLevel, ApiErrorCode, NotificationList, PageId, Unread};
 use zettel_export::Manifest;
 use zettel_test_support::fixtures::Actor;
 
@@ -70,27 +68,26 @@ async fn compare(sweep: &Sweep<'_>, needed: AccessLevel) -> Result<()> {
     Ok(())
 }
 
-/// Whether the body of an answer is a list without anything in it: `[]`, a part of the tree, a search that
-/// found nothing, an inbox with nothing in it or with nothing unread, or an export without a page.
+/// Whether the body of an answer is a list without anything in it, such as a search that found nothing, a count of
+/// nothing, or an export without a page.
 pub(super) fn is_empty_list(body: &[u8]) -> bool {
-    match serde_json::from_slice(body) {
-        Ok(Value::Array(list)) => list.is_empty(),
-        Ok(found) if found["hits"].is_array() => serde_json::from_value::<SearchResponse>(found)
-            .is_ok_and(|it| it.hits.is_empty() && it.read_as.is_empty() && it.next.is_none()),
-        Ok(found) if found["notifications"].is_array() => {
-            // Nor a name: what the comments of an inbox name is of pages and people, too.
-            serde_json::from_value::<NotificationList>(found).is_ok_and(|it| {
-                let names_nothing = it.named.people.is_empty() && it.named.pages.is_empty();
-                it.notifications.is_empty() && names_nothing && it.next.is_none()
-            })
-        }
+    match serde_json::from_slice::<Value>(body) {
         // A count of nothing: a number of what is hidden would tell that it is there.
         Ok(found) if found["count"].is_string() => {
             serde_json::from_value::<Unread>(found).is_ok_and(Unread::is_nothing)
         }
-        Ok(part) => serde_json::from_value::<TreePage>(part)
-            .is_ok_and(|part| part.pages.is_empty() && part.next.is_none()),
+        Ok(list) => list["items"].is_array() && list["next"].is_null() && has_nothing(&list),
         Err(_) => is_empty_export(body),
+    }
+}
+
+/// Whether no list in an answer has anything in it: neither its own, nor one of names beside it. What the comments of an
+/// inbox name is of pages and people, too.
+fn has_nothing(answer: &Value) -> bool {
+    match answer {
+        Value::Array(items) => items.is_empty(),
+        Value::Object(fields) => fields.values().all(has_nothing),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => true,
     }
 }
 
@@ -209,29 +206,28 @@ fn what_depends_on_access_says_so() -> Result<()> {
 }
 
 /// An inbox without a notification that names a page all the same, and one that names a person.
-const NAMES_A_PAGE: &str = r#"{"notifications":[],"next":null,"named":{"people":[],"pages":[{"page_id":"0190b2f0-7c3a-7e4b-9a51-0242ac120001","title":"x"}]}}"#;
-const NAMES_SOMEBODY: &str = r#"{"notifications":[],"next":null,"named":{"people":[{"user_id":"0190b2f0-7c3a-7e4b-9a51-0242ac120001","display_name":"x"}],"pages":[]}}"#;
+const NAMES_A_PAGE: &str = r#"{"items":[],"next":null,"named":{"people":[],"pages":[{"page_id":"0190b2f0-7c3a-7e4b-9a51-0242ac120001","title":"x"}]}}"#;
+const NAMES_SOMEBODY: &str = r#"{"items":[],"next":null,"named":{"people":[{"user_id":"0190b2f0-7c3a-7e4b-9a51-0242ac120001","display_name":"x"}],"pages":[]}}"#;
 
 #[test]
 fn an_empty_list_is_recognised() {
     for (body, is_empty) in [
-        (r#"[]"#, true),
-        (r#"{"pages":[],"next":null}"#, true),
-        (r#"[{"id":"x"}]"#, false),
-        (r#"{"pages":[{"id":"x"}],"next":null}"#, false),
+        (r#"{"items":[],"next":null}"#, true),
+        (r#"[]"#, false),
+        (r#"{"items":[{"id":"x"}],"next":null}"#, false),
         // It says that there is more.
-        (r#"{"pages":[],"next":"x"}"#, false),
+        (r#"{"items":[],"next":"x"}"#, false),
         (
-            r#"{"hits":[],"read_as":[],"index":{"index":"ready"},"next":null}"#,
+            r#"{"items":[],"read_as":[],"index":{"index":"ready"},"next":null}"#,
             true,
         ),
         // It tells that some page has the word.
         (
-            r#"{"hits":[],"read_as":[{"typed":"x","words":["y"]}],"index":{"index":"ready"},"next":null}"#,
+            r#"{"items":[],"read_as":[{"typed":"x","words":["y"]}],"index":{"index":"ready"},"next":null}"#,
             false,
         ),
         (
-            r#"{"notifications":[],"next":null,"named":{"people":[],"pages":[]}}"#,
+            r#"{"items":[],"next":null,"named":{"people":[],"pages":[]}}"#,
             true,
         ),
         // It names a page, or somebody.
@@ -248,6 +244,6 @@ fn an_empty_list_is_recognised() {
     // Both are inboxes as the API writes them, and not empty for their names alone.
     for body in [NAMES_A_PAGE, NAMES_SOMEBODY] {
         let read = serde_json::from_str::<NotificationList>(body);
-        assert!(read.is_ok_and(|it| it.notifications.is_empty()), "{body}");
+        assert!(read.is_ok_and(|it| it.items.is_empty()), "{body}");
     }
 }

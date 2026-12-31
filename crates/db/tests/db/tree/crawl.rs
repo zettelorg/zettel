@@ -5,7 +5,8 @@
 use anyhow::{Result, ensure};
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, Grantee, PageId, TreeDepth, TreeItem, TreeItemKind, TreeLimit, WorkspaceId,
+    AccessLevel, Grantee, Limit, PageId, PageTree, PartOf, TreeDepth, TreeItem, TreeItemKind,
+    WorkspaceId,
 };
 use zettel_db::{Db, PageIds, Scope, TreeFrom, WantedTree};
 use zettel_test_support::TestDb;
@@ -62,7 +63,7 @@ impl Reader {
 async fn read_all(
     db: &Db,
     scope: &Scope,
-    (depth, limit): (TreeDepth, TreeLimit),
+    (depth, limit): (TreeDepth, Limit<PageTree>),
     most: usize,
 ) -> Result<Vec<PageId>> {
     let mut reader = Reader::default();
@@ -132,11 +133,15 @@ async fn whoever_does_as_the_tool_says_reads_everything_in_a_few_calls() -> Resu
     PageWorld::create(&test_db, a).await?;
     let member = scope(&db, &a.member, a.id).await?;
     let all = async || -> Result<Vec<PageId>> {
-        let all = db.every_page(&member, None).await?.pages.into_iter();
+        let all = db
+            .every_page(&member, PartOf::default())
+            .await?
+            .items
+            .into_iter();
         Ok(all.map(|page| page.id).collect())
     };
     // However little there is in one answer, there is an end, and nothing comes twice.
-    let least = (TreeDepth::MIN, TreeLimit::MIN);
+    let least = (TreeDepth::MIN, Limit::ONE);
     assert_eq!(read_all(&db, &member, least, 20).await?, all().await?);
 
     let fixtures = Tree::new(&test_db, a);
@@ -154,8 +159,8 @@ async fn whoever_does_as_the_tool_says_reads_everything_in_a_few_calls() -> Resu
     assert!(all.len() > 4_980, "one part has them all: {}", all.len());
     // With 500 in each, 10 calls are the fewest there can be, and 17 with 300.
     for (asked, most) in [
-        ((TreeDepth::MAX, TreeLimit::MAX), 15),
-        ((TreeDepth::default(), TreeLimit::default()), 22),
+        ((TreeDepth::MAX, Limit::MOST), 15),
+        ((TreeDepth::default(), Limit::USUAL), 22),
     ] {
         assert_eq!(read_all(&db, &member, asked, most).await?, all, "{asked:?}");
     }

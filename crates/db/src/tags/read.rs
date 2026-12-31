@@ -2,7 +2,7 @@
 
 use sqlx::{FromRow, PgExecutor};
 use uuid::Uuid;
-use zettel_api::{PageId, PageList, SearchText, Tag, TagId, WorkspaceId};
+use zettel_api::{PageList, PartOf, SearchText, Tag, TagId, WorkspaceId};
 use zettel_text::FoldedName;
 
 use crate::access::{as_reader, list_of, readable_cte};
@@ -133,7 +133,7 @@ impl Db {
         Ok(tags)
     }
 
-    /// The live pages with a tag that the caller can see, by id: the first 100, or those that follow `after`.
+    /// The live pages with a tag that the caller can see, by id: a part of them.
     ///
     /// # Errors
     ///
@@ -143,10 +143,10 @@ impl Db {
         &self,
         scope: &Scope,
         tag: TagId,
-        after: Option<PageId>,
+        wanted: PartOf<PageList>,
     ) -> Result<PageList, DbError> {
         let known = knows(&self.pool, scope, tag);
-        let part = tagged_part(&self.pool, scope, tag, after);
+        let part = tagged_part(&self.pool, scope, tag, wanted);
         let ((), part) = tokio::try_join!(known, part)?;
         Ok(part)
     }

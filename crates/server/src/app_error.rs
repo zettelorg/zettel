@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::extract::rejection::{BytesRejection, PathRejection, QueryRejection};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use zettel_api::{ApiErrorCode, StoredFile, WrongField};
+use zettel_api::{ApiErrorCode, StoredFile, WrongField, WrongLimit};
 use zettel_db::{DbError, NotBuilt, Refusal};
 
 use crate::auth::HashError;
@@ -187,6 +187,15 @@ impl From<WrongField> for AppError {
         Self::BadRequest {
             message: wrong.message.to_owned(),
             field: Some(wrong.field.to_owned()),
+        }
+    }
+}
+
+impl From<WrongLimit> for AppError {
+    fn from(wrong: WrongLimit) -> Self {
+        Self::BadRequest {
+            message: wrong.to_string(),
+            field: Some(WrongLimit::FIELD.to_owned()),
         }
     }
 }

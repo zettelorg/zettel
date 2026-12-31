@@ -2,6 +2,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { settle } from "@/test/rest";
 
 import { drag } from "./drag-testing";
@@ -141,7 +142,7 @@ describe("dragging a page", () => {
 describe("while a page is dragged", () => {
   it("keeps the rows where they are, and moves the page to the one that was aimed at", async () => {
     const { held, sent, say, api } = await open();
-    api.mock({ [`GET ${P}`]: () => [aNode(0, { title: "New above" })] });
+    api.mock({ [`GET ${P}`]: () => listOf([aNode(0, { title: "New above" })]) });
     const one = held("One");
     one.over(row("Three"), { part: 0.5 });
     // Somebody adds a page at the top while the page is held over Three.

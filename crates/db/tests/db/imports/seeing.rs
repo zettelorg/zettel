@@ -3,7 +3,7 @@
 use anyhow::Result;
 use zettel_api::{
     ImportFile, ImportItemFilter, ImportItemState, ImportSkip, ImportStatus, ImportWarning,
-    ImportedNote, ItemOrdinal, ReportedLabels, WarningCount,
+    ImportedNote, ItemOrdinal, PartOf, ReportedLabels, WarningCount,
 };
 use zettel_db::imports::{NewItem, NewItemState};
 use zettel_db::{DbError, Refusal};
@@ -52,7 +52,7 @@ async fn an_admin_sees_that_there_is_an_import_and_not_what_it_is_about() -> Res
         assert_eq!(report.labels == ReportedLabels::Private, !is_own);
         let items = stage
             .db
-            .import_items(&scope, import, (None, None), None)
+            .import_items(&scope, import, (None, None), PartOf::default())
             .await?
             .items;
         assert_eq!(items.len(), 4);
@@ -74,7 +74,7 @@ async fn an_admin_sees_that_there_is_an_import_and_not_what_it_is_about() -> Res
         assert!(matches!(unknown, Err(DbError::Refused(Refusal::NO_IMPORT))));
         let unknown = stage
             .db
-            .import_items(&scope, hidden, (None, None), None)
+            .import_items(&scope, hidden, (None, None), PartOf::default())
             .await;
         assert!(matches!(unknown, Err(DbError::Refused(Refusal::NO_IMPORT))));
         let cancelled = stage.db.cancel_import(&scope, hidden).await;
@@ -91,7 +91,7 @@ async fn items_say_where_a_note_is_and_come_in_parts() -> Result<()> {
     let scope = stage.scope(member).await?;
     let items = stage
         .db
-        .import_items(&scope, import, (None, None), None)
+        .import_items(&scope, import, (None, None), PartOf::default())
         .await?;
     assert_eq!(items.next, None);
     let places: Vec<_> = items.items.iter().map(|item| item.note.clone()).collect();
@@ -120,12 +120,15 @@ async fn items_say_where_a_note_is_and_come_in_parts() -> Result<()> {
         anyhow::Ok(ordinals.collect::<Vec<_>>())
     };
     let pending = Some(ImportItemFilter::Pending);
-    assert_eq!(ordinals((pending, None), None).await?, [0, 2]);
-    assert_eq!(ordinals((pending, None), Some(ItemOrdinal(0))).await?, [2]);
-    let color = Some(ImportWarning::ColorChanged);
-    assert_eq!(ordinals((None, color), None).await?, [2]);
+    assert_eq!(ordinals((pending, None), PartOf::default()).await?, [0, 2]);
     assert_eq!(
-        ordinals((None, Some(ImportWarning::LayoutLost)), None).await?,
+        ordinals((pending, None), PartOf::behind(Some(ItemOrdinal(0)))).await?,
+        [2]
+    );
+    let color = Some(ImportWarning::ColorChanged);
+    assert_eq!(ordinals((None, color), PartOf::default()).await?, [2]);
+    assert_eq!(
+        ordinals((None, Some(ImportWarning::LayoutLost)), PartOf::default()).await?,
         [0; 0]
     );
 
@@ -137,7 +140,7 @@ async fn items_say_where_a_note_is_and_come_in_parts() -> Result<()> {
     let scope = stage.scope(owner).await?;
     let first = stage
         .db
-        .import_items(&scope, import, (None, None), None)
+        .import_items(&scope, import, (None, None), PartOf::default())
         .await?;
     assert_eq!(
         (first.items.len(), first.next),
@@ -145,7 +148,7 @@ async fn items_say_where_a_note_is_and_come_in_parts() -> Result<()> {
     );
     let last = stage
         .db
-        .import_items(&scope, import, (None, None), first.next)
+        .import_items(&scope, import, (None, None), PartOf::behind(first.next))
         .await?;
     assert_eq!((last.items.len(), last.next), (1, None));
     stage.end().await

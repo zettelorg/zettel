@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::parts::wire_list;
 use crate::words::words;
 use crate::{
     AccessLevel, CopyableLink, DisplayName, EmailAddress, InviteId, InviteLabel, InviteToken,
@@ -105,6 +106,11 @@ pub struct Invite {
     pub status: InviteStatus,
 }
 
+wire_list! {
+    /// Invites, newest first.
+    InviteList of Invite, whole
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct NewInvite {
     pub role: InviteRole,
@@ -193,6 +199,7 @@ pub struct AcceptInvite {
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
+    InviteList::export_all(config)?;
     NewInvite::export_all(config)?;
     CreatedInvite::export_all(config)?;
     InviteTokenInput::export_all(config)?;

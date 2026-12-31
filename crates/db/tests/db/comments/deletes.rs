@@ -1,7 +1,7 @@
 //! Deleting comments and threads, and that no thread is ever left without a comment.
 
 use anyhow::Result;
-use zettel_api::{ApiErrorCode, AuditAction, CommentId, ThreadState, TokenScope};
+use zettel_api::{ApiErrorCode, AuditAction, CommentId, PartOf, ThreadState, TokenScope};
 use zettel_test_support::fixtures::{Comments, words};
 
 use super::{commented, count, empty_threads, program};
@@ -38,15 +38,17 @@ async fn people_delete_their_own_comments_and_full_access_those_of_anybody() -> 
     assert!(announced(&mut signals).is_ok());
     assert_eq!(logged(&stage).await?, [], "their own is nobody's business");
     let left = db
-        .thread(&stage.member, (page, comments.open), None)
+        .thread(&stage.member, (page, comments.open), PartOf::default())
         .await?;
-    assert_eq!((left.thread.replies, left.comments.len()), (0, 1));
+    assert_eq!((left.thread.replies, left.items.len()), (0, 1));
 
     // The owner has full access, and it is written down who took away the words of another.
     let _ = db.delete_comment(&stage.owner, question).await?;
     let removed = AuditAction::CommentRemoved.as_str().to_owned();
     assert_eq!(logged(&stage).await?, [Some(removed)]);
-    let gone = db.thread(&stage.member, (page, comments.open), None).await;
+    let gone = db
+        .thread(&stage.member, (page, comments.open), PartOf::default())
+        .await;
     assert_eq!(
         refused_as(gone),
         Some(ApiErrorCode::NotFound),
@@ -80,15 +82,19 @@ async fn a_thread_has_a_comment_until_it_goes_with_its_last_one() -> Result<()> 
             all.push(fixture.answer((page, thread), &a.member, &line).await?);
         }
         for (done, nth) in order.into_iter().enumerate() {
-            let whole = db.thread(&stage.guest, (page, thread), None).await?;
-            assert_eq!(whole.comments.len(), 3 - done, "{order:?}");
-            assert_eq!(whole.thread.first, whole.comments[0]);
+            let whole = db
+                .thread(&stage.guest, (page, thread), PartOf::default())
+                .await?;
+            assert_eq!(whole.items.len(), 3 - done, "{order:?}");
+            assert_eq!(whole.thread.first, whole.items[0]);
             let _ = db
                 .delete_comment(&stage.member, (page, thread, all[nth]))
                 .await?;
             assert_eq!(empty_threads(&stage).await?, 0, "{order:?}");
         }
-        let gone = db.thread(&stage.guest, (page, thread), None).await;
+        let gone = db
+            .thread(&stage.guest, (page, thread), PartOf::default())
+            .await;
         assert_eq!(refused_as(gone), Some(ApiErrorCode::NotFound), "{order:?}");
     }
     // Two people take the last two at the same moment.
@@ -131,7 +137,9 @@ async fn full_access_deletes_a_thread_with_all_that_was_said_in_it() -> Result<(
     let again = db.delete_thread(&stage.owner, at).await;
     assert_eq!(refused_as(again), Some(ApiErrorCode::NotFound));
     let open = ThreadState::Open;
-    let list = db.threads(&stage.guest, page, open, None).await?;
-    assert_eq!(list.threads, []);
+    let list = db
+        .threads(&stage.guest, page, open, PartOf::default())
+        .await?;
+    assert_eq!(list.items, []);
     stage.close().await
 }

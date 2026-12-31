@@ -20,7 +20,7 @@ vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", async () => {
 const page = (n: number) => testId("PageId", n);
 const moves = `POST ${P}/{page_id}/move`;
 
-const linked: PagePublicLinks = { allowed: "yes", links: [aPublicLink()], above: [] };
+const linked: PagePublicLinks = { allowed: "yes", items: [aPublicLink()], next: null, above: [] };
 
 // Engineering: Plan (1, public) > Budget (2, public); Notes (4). Private: Diary (5).
 const family = [
@@ -69,7 +69,7 @@ describe("the page whose link will show a page", () => {
   it("is a page above the place otherwise, as far as the reader may know it", () => {
     const above = (one: PagePublicLinks["above"][number]): PagePublicLinks => ({
       ...linked,
-      links: [],
+      items: [],
       above: [one],
     });
     expect(linkedFrom(above({ kind: "page", page_id: page(9), title: "Roadmap" }), "Plan")).toBe(
@@ -84,13 +84,14 @@ describe("the page whose link will show a page", () => {
     // What comes below Plan is shown by the link of Roadmap: the one of Plan does not reach it.
     const only = (above: PagePublicLinks["above"]): PagePublicLinks => ({
       allowed: "yes",
-      links: [alone],
+      items: [alone],
+      next: null,
       above,
     });
     expect(linkedFrom(only([roadmap]), "Plan")).toBe("“Roadmap”");
     expect(linkedFrom({ ...linked, above: [roadmap] }, "Plan")).toBe("“Plan”");
     // One link of several that shows what is below the place is enough.
-    expect(linkedFrom({ ...only([roadmap]), links: [alone, aPublicLink()] }, "Plan")).toBe(
+    expect(linkedFrom({ ...only([roadmap]), items: [alone, aPublicLink()] }, "Plan")).toBe(
       "“Plan”",
     );
     expect(linkedFrom(only([{ kind: "hidden_page" }]), "Plan")).toBe("a page above it");
@@ -152,7 +153,7 @@ describe("a move that puts a page where a public link shows it", () => {
   });
 
   it("asks anew whose link it is, whatever an older answer said", async () => {
-    let asked: PagePublicLinks = { allowed: "yes", links: [], above: [] };
+    let asked: PagePublicLinks = { allowed: "yes", items: [], next: null, above: [] };
     const { user } = await openTree({
       pages: family,
       more: { ...asking(["public"]), [`GET ${P}/{page_id}/public-links`]: () => asked },

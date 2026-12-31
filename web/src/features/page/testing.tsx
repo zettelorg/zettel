@@ -5,6 +5,7 @@ import { vi } from "vitest";
 import type { Favorite, Me, Page, ChangePage, PageNode, Space } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { ana, aPage, aSpace, ben, positions } from "@/test/sharing";
@@ -79,14 +80,16 @@ export function serve({
   const sockets = mockSockets();
   const api = mockApi({
     "GET /api/session": () => signedIn(me),
-    [`GET ${W}/tree`]: () => ({ pages: live().map(({ node }) => node), next: null }),
+    [`GET ${W}/tree`]: () => ({ items: live().map(({ node }) => node), next: null }),
     [`GET ${W}/pages`]: ({ query }) =>
-      live()
-        .map(({ node }) => node)
-        .filter(({ id }) => query["ids"]?.split(",").includes(id)),
-    [`GET ${W}/spaces`]: () => [...spaces],
-    [`GET ${W}/favorites`]: () => [...favorites],
-    [`GET ${W}/recent`]: () => [],
+      listOf(
+        live()
+          .map(({ node }) => node)
+          .filter(({ id }) => query["ids"]?.split(",").includes(id)),
+      ),
+    [`GET ${W}/spaces`]: () => listOf([...spaces]),
+    [`GET ${W}/favorites`]: () => listOf([...favorites]),
+    [`GET ${W}/recent`]: () => listOf([]),
     [`GET ${P}`]: ({ path }) => known.get(path.page_id) ?? apiFailure("not_found"),
     [`PUT ${P}/visit`]: () => null,
     ...more,

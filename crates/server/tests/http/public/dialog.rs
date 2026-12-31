@@ -35,7 +35,7 @@ async fn a_page_gets_links_that_are_changed_and_ended_one_by_one() -> Result<()>
         send(app, owner, method, uri, body).await
     };
     let now: PagePublicLinks = ask(Method::GET, &all, Value::Null).await?.json()?;
-    assert_eq!((now.allowed, now.links.len()), (PublicLinksAllowed::Yes, 0));
+    assert_eq!((now.allowed, now.items.len()), (PublicLinksAllowed::Yes, 0));
     let nothing = links(a, root, Some((stage.public.link, "")));
     let none = ask(
         Method::PUT,
@@ -98,9 +98,9 @@ async fn a_page_gets_links_that_are_changed_and_ended_one_by_one() -> Result<()>
     let text = String::from_utf8(now.body.to_vec())?;
     assert!(!text.contains(first) && !text.contains(second), "{text}");
     let now: PagePublicLinks = now.json()?;
-    let ids: Vec<_> = now.links.iter().map(|link| link.id).collect();
+    let ids: Vec<_> = now.items.iter().map(|link| link.id).collect();
     assert_eq!(ids, [other.link.id, made.link.id]);
-    let name = now.links[1].settings.name.as_ref();
+    let name = now.items[1].settings.name.as_ref();
     assert_eq!(name.map(|name| name.as_str()), Some("For the board"));
 
     let it = links(a, root, Some((made.link.id, "")));
@@ -172,8 +172,8 @@ async fn the_twenty_first_link_of_a_page_is_refused() -> Result<()> {
     );
     let now = send(app, &a.owner, Method::GET, &all, Value::Null).await?;
     let now: PagePublicLinks = now.json()?;
-    assert_eq!(now.links.len(), 20);
-    let last = links(a, stage.pages.root, Some((now.links[0].id, "")));
+    assert_eq!(now.items.len(), 20);
+    let last = links(a, stage.pages.root, Some((now.items[0].id, "")));
     let ended = send(app, &a.owner, Method::DELETE, &last, Value::Null).await?;
     assert_eq!(ended.status, StatusCode::NO_CONTENT);
     assert_eq!(one_more().await?.status, StatusCode::CREATED);
@@ -205,7 +205,7 @@ async fn links_can_be_turned_off_for_a_workspace_and_for_the_server() -> Result<
     refuses(&off).await?;
     let seen = overview(&off).await?;
     assert_eq!(
-        (seen.allowed, seen.links.len()),
+        (seen.allowed, seen.items.len()),
         (PublicLinksAllowed::OffOnServer, 3)
     );
     let mine = send(&off, &a.owner, Method::GET, &link, Value::Null).await?;
@@ -219,7 +219,7 @@ async fn links_can_be_turned_off_for_a_workspace_and_for_the_server() -> Result<
     refuses(&stage.app).await?;
     let seen = overview(&stage.app).await?;
     assert_eq!(
-        (seen.allowed, seen.links.len()),
+        (seen.allowed, seen.items.len()),
         (PublicLinksAllowed::OffInWorkspace, 0)
     );
     assert_eq!(
@@ -257,7 +257,7 @@ async fn taking_a_link_over_leaves_what_was_decided_about_it_meanwhile() -> Resu
     assert!(granted.status.is_success(), "{granted:?}");
     let listed = send(app, &a.member, Method::GET, &all, Value::Null).await?;
     let listed: PagePublicLinks = listed.json()?;
-    assert_eq!(listed.links[0].settings.shows, PublicReach::PageAndBelow);
+    assert_eq!(listed.items[0].settings.shows, PublicReach::PageAndBelow);
 
     // The owner decides that the pages below are not for everybody after all.
     let one = links(a, root, Some((made.link.id, "")));
@@ -280,6 +280,6 @@ async fn taking_a_link_over_leaves_what_was_decided_about_it_meanwhile() -> Resu
     assert!(other.status.is_client_error(), "{other:?}");
     let now = send(app, &a.owner, Method::GET, &all, Value::Null).await?;
     let now: PagePublicLinks = now.json()?;
-    assert_eq!(now.links[0].kept_by.user_id, a.member.id);
+    assert_eq!(now.items[0].kept_by.user_id, a.member.id);
     stage.db.close().await
 }

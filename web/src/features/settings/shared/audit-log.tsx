@@ -1,23 +1,24 @@
 import { useInfiniteQuery, type QueryKey } from "@tanstack/react-query";
 import { ScrollText } from "lucide-react";
 
+import { joined, nextPart } from "@/api/list";
 import type { AuditEntry, AuditEntryId, AuditPage } from "@/api/types";
 
 import { sentence, through, type AuditNames } from "./audit-sentences";
 import type { Column } from "./data-table";
 import { ListSection } from "./list";
-import { joined, LoadMore, nextPart } from "./paged";
+import { LoadMore } from "./paged";
 import { When } from "./time";
 
 const newest: AuditEntryId | null = null;
 
 /**
- * An audit log, newest first, a page at a time. `load` asks for the entries before the one given,
+ * An audit log, newest first, a page at a time. `load` asks for the entries that follow `after`,
  * or for the newest. The pages come back joined, as one list.
  */
 export function useAuditLog(
   key: QueryKey,
-  load: (before: AuditEntryId | null, signal: AbortSignal) => Promise<AuditPage>,
+  load: (after: AuditEntryId | null, signal: AbortSignal) => Promise<AuditPage>,
 ) {
   return useInfiniteQuery({
     queryKey: key,

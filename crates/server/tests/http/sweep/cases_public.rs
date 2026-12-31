@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use serde_json::json;
 
 use super::world::{Caller, World};
-use super::{Case, before_the_end, in_workspace, no_body, no_query};
+use super::{Case, after_the_newest, in_workspace, no_body, no_query};
 
 /// The page of the member that has a link already.
 fn restricted(w: &World) -> Vec<(&'static str, String)> {
@@ -97,7 +97,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/public-links",
             path: in_workspace,
-            query: before_the_end,
+            query: after_the_newest,
             body: no_body,
             caller: Caller::Admin,
             success: StatusCode::OK,
@@ -129,7 +129,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/shared/{secret}/pages/{page_id}/below",
             path: open,
-            query: |w| format!("?after={}", w.public.inside.0),
+            query: |w| format!("?after={}&limit=20", w.public.inside.0),
             body: no_body,
             caller: Caller::Nobody,
             success: StatusCode::OK,

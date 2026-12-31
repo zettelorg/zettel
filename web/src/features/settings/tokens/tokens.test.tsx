@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { daysFromNow, testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { renderApp } from "@/test/render-app";
 
 import { formatDate } from "../shared/time";
@@ -231,7 +232,7 @@ describe("a new token", () => {
       [`POST ${W}/tokens`]: () => ({ token: backup, secret }),
       [`GET ${W}/tokens`]: () => {
         asked += 1;
-        return asked === 1 ? [backup] : new Promise(() => undefined);
+        return asked === 1 ? listOf([backup]) : new Promise(() => undefined);
       },
     });
     renderApp(path);

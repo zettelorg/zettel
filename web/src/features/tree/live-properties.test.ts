@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { keys } from "@/api/keys";
 import { mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { mockSockets, type MockSocket } from "@/test/socket-mock";
 
 import { createLive } from "./live";
@@ -53,10 +54,10 @@ beforeEach(async () => {
   mockApi({
     [`GET ${W}/tree`]: () =>
       aPart([aNode(1, { kind: "database" }), aNode(2, { kind: "database" })]),
-    [`GET ${W}/spaces`]: () => [aSpace(1)],
-    [`GET ${W}/favorites`]: () => [],
-    [`GET ${W}/recent`]: () => [],
-    [`GET ${W}/pages`]: () => [aNode(1, { kind: "database" })],
+    [`GET ${W}/spaces`]: () => listOf([aSpace(1)]),
+    [`GET ${W}/favorites`]: () => listOf([]),
+    [`GET ${W}/recent`]: () => listOf([]),
+    [`GET ${W}/pages`]: () => listOf([aNode(1, { kind: "database" })]),
   });
   stop = createLive(client, workspace).connect(() => undefined);
   sockets.at(-1)?.accept();

@@ -4,8 +4,8 @@ use axum::Json;
 use axum::extract::State;
 use serde::Deserialize;
 use zettel_api::{
-    NotificationId, NotificationList, NotificationState, ReadThrough, SetNotificationState, Unread,
-    WorkspaceId,
+    NotificationId, NotificationList, NotificationState, PartOf, ReadThrough, SetNotificationState,
+    Unread, WorkspaceId,
 };
 
 use crate::AppState;
@@ -14,10 +14,9 @@ use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams, Query};
 
-/// `?before=&state=`: where the list goes on, and which notifications.
+/// `?state=`: which notifications.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Listed {
-    before: Option<NotificationId>,
     state: Option<NotificationState>,
 }
 
@@ -27,7 +26,7 @@ pub(crate) struct NotificationPath {
     notification_id: NotificationId,
 }
 
-/// Lists what the caller was told in the workspace, newest first and 50 at a time.
+/// Lists what the caller was told in the workspace, newest first.
 ///
 /// Somebody is told when a comment mentions them, when somebody answers in a thread that they wrote in, and
 /// when somebody starts a thread on a page that they made. Each notification has its page as it is called now
@@ -45,7 +44,7 @@ pub(crate) struct NotificationPath {
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
-        ("before" = Option<NotificationId>, Query, description = "The `next` of the part before this one; left out for the newest"),
+        PartOf<NotificationList>,
         ("state" = Option<NotificationState>, Query, description = "Only those in this state; all if left out"),
     ),
     responses(
@@ -56,12 +55,10 @@ pub(crate) struct NotificationPath {
 pub(crate) async fn list_notifications(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
-    Query(Listed {
-        before,
-        state: which,
-    }): Query<Listed>,
+    Query(part): Query<PartOf<NotificationList>>,
+    Query(Listed { state: which }): Query<Listed>,
 ) -> Result<Json<NotificationList>, AppError> {
-    let told = state.db().notifications(&scope, which, before);
+    let told = state.db().notifications(&scope, which, part);
     Ok(Json(told.await?))
 }
 

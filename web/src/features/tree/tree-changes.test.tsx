@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Page } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { settle } from "@/test/rest";
 
 import { aChild, aNode } from "./testing";
@@ -207,7 +208,7 @@ describe("changing pages from the tree", () => {
   it("keeps what is being typed while other pages change", async () => {
     const { user, say } = await openTree({
       pages: family,
-      more: { [`GET ${P}`]: () => [aNode(1, { title: "Plan B" })] },
+      more: { [`GET ${P}`]: () => listOf([aNode(1, { title: "Plan B" })]) },
     });
     act(() => row("Notes").focus());
     await user.keyboard("{F2}Shop");
@@ -224,7 +225,7 @@ describe("changing pages from the tree", () => {
     async (key) => {
       const { user, say, api } = await openTree({
         pages: family,
-        more: { [`GET ${P}`]: () => [aNode(4, { title: "Minutes" })] },
+        more: { [`GET ${P}`]: () => listOf([aNode(4, { title: "Minutes" })]) },
       });
       act(() => row("Notes").focus());
       await user.keyboard("{F2}");

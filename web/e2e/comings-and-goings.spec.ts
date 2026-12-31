@@ -77,7 +77,10 @@ test("6. a guest whom Ana invites to one page sees that page and what is in it, 
 
   // The server says the same: no spaces, no list of members, no other page.
   const path = { workspace_id: await workspaceId(guests, "family") };
-  expect(await call(guests, `GET ${W}/spaces`, { path })).toEqual({ status: 200, body: [] });
+  expect(await call(guests, `GET ${W}/spaces`, { path })).toEqual({
+    status: 200,
+    body: { items: [], next: null },
+  });
   expect((await call(guests, `GET ${W}/members`, { path })).status).toBe(403);
   expect(await statusOf(guests, hidden)).toBe(404);
   await guests.goto(pageAddress(hidden));

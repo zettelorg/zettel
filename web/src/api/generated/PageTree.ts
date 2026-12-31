@@ -7,11 +7,11 @@ import type { TreeItem } from "./TreeItem";
  * pages in something that the reader cannot open at the end.
  *
  * What is directly below an item is there as a whole or not at all, so an item with `subpages` and none of them behind it
- * is one to ask for. The one list that can be cut is the one that `next` goes on with.
+ * is one to ask for. The one list that can be cut is the one that `next` goes on with: it says by itself which list that
+ * is, and is `null` if none was cut.
  */
 export type PageTree = { items: Array<TreeItem>, 
 /**
- * Where a list goes on that is too long for one answer. Send it as `after`; it says by itself which list that is.
- * `null` if none was cut.
+ * Where the list goes on: send it as `after`. `null` on the last part.
  */
 next: TreeCursor | null, };

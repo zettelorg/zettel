@@ -92,6 +92,7 @@ mod once;
 mod page;
 mod page_edit;
 mod page_tree;
+mod parts;
 mod personal;
 mod place;
 mod previews;
@@ -130,12 +131,14 @@ use utoipa::ToSchema;
 pub use account::{
     ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, NewWorkspaces,
     PasswordResetDone, ResetAccount, ResetPassword, SessionDevice, SessionInfo, SessionKind,
-    SessionState, UpdateProfile,
+    SessionList, SessionState, UpdateProfile,
 };
-pub use activity::{ActivityOutcome, TokenActivity, TokenActivityPage, TokenReads, TokenVia};
+pub use activity::{
+    ActivityOutcome, TokenActivity, TokenActivityPage, TokenReads, TokenReadsList, TokenVia,
+};
 pub use admin::{
-    AccountRole, AccountStatus, AdminUser, AdminWorkspace, CopyableLink, DisabledBy, UpdateUser,
-    UserChange,
+    AccountRole, AccountStatus, AdminUser, AdminUserList, AdminWorkspace, AdminWorkspaceList,
+    CopyableLink, DisabledBy, UpdateUser, UserChange,
 };
 pub use ai::{
     AiAddress, AiAgreement, AiAgreementInput, AiCheck, AiCheckInput, AiChoice, AiConnection,
@@ -167,10 +170,10 @@ pub use comments::{
     ThreadState, ThreadStatus, ThreadWithComments,
 };
 pub use conversation::{
-    AiBlock, AiContent, AiConversation, AiConversationEdit, AiConversationTitle,
-    AiConversationTurns, AiInline, AiLookup, AiMark, AiPage, AiQuestion, AiSource, AiTableCell,
-    AiTableRow, AiTurn, AiTurnFailure, AiTurnStanding, AiTurnState, NewAiConversation,
-    kept_of_answer,
+    AiBlock, AiContent, AiConversation, AiConversationEdit, AiConversationList,
+    AiConversationTitle, AiConversationTurns, AiInline, AiLookup, AiMark, AiPage, AiQuestion,
+    AiSource, AiTableCell, AiTableRow, AiTurn, AiTurnFailure, AiTurnStanding, AiTurnState,
+    NewAiConversation, kept_of_answer,
 };
 pub use database::{ColumnMove, ColumnPlace, Database, NewColumn, PageKind};
 pub use editor::{EditedThrough, Editor};
@@ -178,8 +181,8 @@ pub use error::{ApiErrorBody, ApiErrorCode, WrongField};
 pub use event::WorkspaceEvent;
 pub use export::ExportFormat;
 pub use files::{
-    CopiedFile, CopyFiles, FetchFile, FileDisposition, FileKind, FileList, FileName, ShowFile,
-    StoredFile, UploadedFile,
+    CopiedFile, CopiedFileList, CopyFiles, FetchFile, FileDisposition, FileKind, FileList,
+    FileName, ShowFile, StoredFile, UploadedFile,
 };
 pub use grant::{
     AccessChanged, ChangedLevel, ChangedPeople, GivenLevel, GrantChange, GrantWish, LevelNow,
@@ -194,23 +197,24 @@ pub use ids::{
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
-    ImportOutcome, ImportProblem, ImportReport, ImportRoom, ImportSkip, ImportStatus,
+    ImportList, ImportOutcome, ImportProblem, ImportReport, ImportRoom, ImportSkip, ImportStatus,
     ImportWarning, ImportedNote, ItemOrdinal, ReportedLabels, SkipCount, StartImport, TagCandidate,
     TypeCount, UnlinkedChoice, WarningCount, WarningTotal,
 };
 pub use inbox::{
     Counted, Notification, NotificationAbout, NotificationKind, NotificationList,
     NotificationState, NotifiedPage, ReadThrough, SetNotificationState, Unread, UnreadWorkspace,
+    UnreadWorkspaceList,
 };
 pub use invite::{
-    AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InvitePreview,
-    InvitePreviewGrant, InviteRole, InviteStatus, InviteTokenInput, InviteViewer, InviteeAccount,
-    NewInvite, NewInvitee,
+    AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InviteList,
+    InvitePreview, InvitePreviewGrant, InviteRole, InviteStatus, InviteTokenInput, InviteViewer,
+    InviteeAccount, NewInvite, NewInvitee,
 };
 pub use limits::{WIRE_LIMITS, WireLimits};
 pub use member::{
-    AfterGroup, Group, GroupFilling, GroupInput, Member, MemberAccount, Person, RemovedFromGroup,
-    UpdateMember,
+    AfterGroup, Group, GroupFilling, GroupInput, GroupList, Member, MemberAccount, MemberList,
+    Person, RemovedFromGroup, UpdateMember,
 };
 pub use newtypes::{
     Branded, BytesError, NameError, SecretError, is_forbidden, is_hex_secret, is_invisible,
@@ -226,9 +230,10 @@ pub use page_edit::{
 };
 pub use page_tree::{
     PageSpot, PageTree, SpaceGroup, SpacePlace, SubpageCount, TreeCursor, TreeCursorError,
-    TreeDepth, TreeItem, TreeItemError, TreeItemId, TreeItemKind, TreeLimit, TreePlace, TreeThing,
+    TreeDepth, TreeItem, TreeItemError, TreeItemId, TreeItemKind, TreePlace, TreeThing,
 };
-pub use personal::{Favorite, RecentPage, SetFavorite};
+pub use parts::{InParts, Limit, ListLimit, NoNext, PartOf, WrongLimit};
+pub use personal::{Favorite, FavoriteList, RecentPage, RecentPageList, SetFavorite};
 pub use place::{
     AccessChangeConsent, ListEnd, MovePage, NewPlace, OldPlace, PageMove, PageRestore, PlaceWas,
     SaidPlace, Side,
@@ -239,8 +244,8 @@ pub use previews::{
 };
 pub use property::{
     DeletedColumn, NewOption, NewProperty, NewPropertyKind, OptionColor, OptionEdit, OptionName,
-    OptionPlace, Property, PropertyEdit, PropertyHome, PropertyKind, PropertyName, PropertyOption,
-    RelationOffers,
+    OptionPlace, Property, PropertyEdit, PropertyHome, PropertyKind, PropertyList, PropertyName,
+    PropertyOption, RelationOffers,
 };
 pub use public::{
     CreatedPublicLink, PagePublicLinks, PublicAbove, PublicBlock, PublicConsent, PublicContent,
@@ -267,9 +272,9 @@ pub use scim::{
 };
 pub use search::{
     DateRange, DaySpan, Edge, Emphasis, IndexProgress, IndexState, PathStep, ReadAs,
-    SearchCertainty, SearchCoverage, SearchCursor, SearchHit, SearchIndexInfo, SearchLimit,
-    SearchPlace, SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet,
-    SearchSort, SearchText, TextPart, Typing,
+    SearchCertainty, SearchCoverage, SearchCursor, SearchHit, SearchIndexInfo, SearchPlace,
+    SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet, SearchSort, SearchText,
+    TextPart, Typing,
 };
 pub use secret::{
     ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, ScimSecret, SecretUrl, SetupToken,
@@ -280,12 +285,12 @@ pub use several::{
 };
 pub use sharing::{
     AccessEntry, AccessLevel, AccessSource, AccessStanding, DirectGrant, Grantee, NewGuestInvite,
-    OrphanPlace, OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SharingMode,
-    SpaceSharing, Takeover,
+    OrphanPlace, OrphanedAccess, OrphanedAccessList, PageSharing, RestrictKeep, RestrictPage,
+    SharingMode, SpaceSharing, Takeover,
 };
 pub use space::{
     ChangeSpace, NewSpace, Space, SpaceAssistant, SpaceAssistantInput, SpaceEdit, SpaceKind,
-    SpaceOrder,
+    SpaceList, SpaceOrder,
 };
 pub use sso::{
     AccountSignIn, ConfirmConnection, ConnectionKind, Disconnect, GroupEffect, GroupFill,
@@ -294,10 +299,10 @@ pub use sso::{
     SsoOverview, SsoProvider, SsoRedirect, SsoSettings, StartSso, UnlinkedAccount,
 };
 pub use sso_rules::{
-    ChangeSsoRules, NewSsoRule, ProviderGroup, SsoRule, SsoRuleEdit, SsoRuleEffect, SsoRuleOutcome,
-    SsoRulePlace, SsoRulePreview, SsoRuleStanding, StoredSsoRule,
+    ChangeSsoRules, NewSsoRule, ProviderGroup, SsoRule, SsoRuleEdit, SsoRuleEffect, SsoRuleList,
+    SsoRuleOutcome, SsoRulePlace, SsoRulePreview, SsoRuleStanding, StoredSsoRule,
 };
-pub use tags::{ChangeTag, MOST_TAGS_ON_A_PAGE, NewTag, Tag, TagEdit, TagName};
+pub use tags::{ChangeTag, MOST_TAGS_ON_A_PAGE, NewTag, Tag, TagEdit, TagList, TagName};
 pub use text::{
     DisplayName, EmailAddress, GroupName, Icon, InviteLabel, NewPassword, OtherName, PageTitle,
     PasswordInput, Position, ProviderKey, ProviderName, ReturnPath, SINGLE_LINE,
@@ -306,14 +311,15 @@ pub use text::{
 };
 pub use time::{Day, Timestamp};
 pub use token::{
-    ApiToken, CreatedApiToken, CurrentToken, McpWrites, NewApiToken, TokenLifetime, TokenReach,
-    TokenScope,
+    ApiToken, ApiTokenList, CreatedApiToken, CurrentToken, McpWrites, NewApiToken, TokenLifetime,
+    TokenReach, TokenScope,
 };
 pub use trash::{RestorePlace, TrashCursor, TrashCursorError, TrashPart, TrashedPage};
-pub use tree::{PageNode, PageOrder, ParentRef, Placement, TreePage};
+pub use tree::{PageNode, PageOrder, PagesById, ParentRef, Placement, TreePage};
 pub use value::{
     CellNumber, CellText, Days, NamedEdit, NamedValue, NotFinite, OtherPages, PageProperty,
-    PropertyValue, RelatedPage, RelatedState, SeenValue, Tick, ValueEdit, ValueNow,
+    PagePropertyList, PropertyValue, RelatedPage, RelatedState, SeenValue, Tick, ValueEdit,
+    ValueNow,
 };
 pub use version::{
     BlockChange, CompareWith, KeptVersion, RenameVersion, RestoredVersion, VersionBody,
@@ -410,6 +416,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     page::export(&config)?;
     page_edit::export(&config)?;
     page_tree::export(&config)?;
+    parts::export(&config)?;
     place::export(&config)?;
     several::export(&config)?;
     personal::export(&config)?;

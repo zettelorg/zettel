@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Page, PageNode } from "@/api/types";
 import { mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { holdClock, passes } from "@/test/rest";
@@ -28,10 +29,10 @@ async function openHome() {
   const asked: string[] = [];
   mockApi({
     "GET /api/session": () => signedIn(),
-    [`GET ${W}/tree`]: () => ({ pages: [plan.node, budget.node], next: null }),
-    [`GET ${W}/spaces`]: () => [aSpace()],
-    [`GET ${W}/favorites`]: () => [],
-    [`GET ${W}/recent`]: () => [],
+    [`GET ${W}/tree`]: () => ({ items: [plan.node, budget.node], next: null }),
+    [`GET ${W}/spaces`]: () => listOf([aSpace()]),
+    [`GET ${W}/favorites`]: () => listOf([]),
+    [`GET ${W}/recent`]: () => listOf([]),
     [`GET ${W}/pages/{page_id}`]: ({ path }) => {
       const page = pages.get(path.page_id) ?? plan;
       asked.push(page.node.title);

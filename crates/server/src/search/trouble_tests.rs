@@ -37,7 +37,7 @@ async fn a_page_that_nobody_can_read_is_left_out_and_no_other() -> Result<()> {
     let found = async |search: Value| {
         let answer = stage.ask(&member, search).await;
         let answer = answer.map_err(|error| anyhow!("{error:?}"))?;
-        let hits = answer.hits.into_iter();
+        let hits = answer.items.into_iter();
         anyhow::Ok(
             hits.map(|hit| (hit.page.id, hit.coverage))
                 .collect::<Vec<_>>(),

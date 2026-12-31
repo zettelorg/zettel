@@ -2,7 +2,7 @@
 
 use clap::builder::PossibleValuesParser;
 use clap::{Arg, ArgAction, ColorChoice, Command};
-use zettel_ops::{Answer, Body, Catalog, Effect, Operation, Schemas, Shape};
+use zettel_ops::{Answer, Body, Catalog, Effect, Operation, Parts, Schemas, Shape};
 
 use crate::arguments::{ALL, BODY, WORKSPACE, YES, arguments, usage};
 use crate::by_hand::{self, INSTEAD};
@@ -120,7 +120,11 @@ fn generated(catalog: &Catalog, lists: &Lists, operation: &Operation) -> Command
         let yes = Arg::new(YES).long("yes").help(help);
         command = command.arg(yes.action(ArgAction::SetTrue));
     }
-    if let Answer::Json(Shape::Part { .. }) = operation.answer {
+    if let Answer::Json(Shape::List {
+        parts: Parts::ByQuery,
+        ..
+    }) = operation.answer
+    {
         let help = "Every part of the list, one after the other, and not only one";
         let all = Arg::new(ALL).long("all").help(help);
         command = command.arg(all.action(ArgAction::SetTrue));

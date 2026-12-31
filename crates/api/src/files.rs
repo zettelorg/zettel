@@ -7,6 +7,7 @@ use utoipa::ToSchema;
 use crate::body::left_out;
 use crate::lists::a_few;
 use crate::newtypes::{is_forbidden, is_invisible};
+use crate::parts::wire_list;
 use crate::text::wire_text;
 use crate::{FileId, PageId, WebLink};
 
@@ -102,12 +103,9 @@ pub struct FetchFile {
     pub show: ShowFile,
 }
 
-/// Up to 500 files of a page, oldest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct FileList {
-    pub files: Vec<StoredFile>,
-    /// The last id of this part, to ask for the next one with; `null` on the last part.
-    pub next: Option<FileId>,
+wire_list! {
+    /// The files of a page, oldest first.
+    FileList of StoredFile, after FileId, at most 500
 }
 
 /// Files of another page to put on this one as well.
@@ -135,6 +133,11 @@ pub struct CopiedFile {
     pub file: StoredFile,
 }
 
+wire_list! {
+    /// The copies, in the order of the request.
+    CopiedFileList of CopiedFile, whole
+}
+
 /// What a browser does with a file.
 ///
 /// - `inline`: shows it, if it is an image, a sound or a video.
@@ -154,7 +157,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     FetchFile::export_all(config)?;
     FileList::export_all(config)?;
     CopyFiles::export_all(config)?;
-    CopiedFile::export_all(config)?;
+    CopiedFileList::export_all(config)?;
     FileDisposition::export_all(config)
 }
 

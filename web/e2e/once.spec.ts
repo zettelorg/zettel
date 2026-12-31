@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { at, call, claim, newPerson, read, signIn, workspaceId } from "./support/app.ts";
+import { call, claim, itemsIn, newPerson, read, signIn, workspaceId } from "./support/app.ts";
 import { pageAddress, pageIdOf, titleField, tree } from "./support/pages.ts";
 import { slowProxy, type SlowProxy } from "./support/slow-proxy.ts";
 
@@ -28,11 +28,10 @@ async function listed(page: Page, what: "tree" | "tokens"): Promise<string[]> {
   const path = { workspace_id: await workspaceId(page, "family") };
   if (what === "tokens") {
     const { body } = await call(page, `GET ${W}/tokens`, { path });
-    return (Array.isArray(body) ? body : []).map((token) => read(token, "name"));
+    return itemsIn(body).map((token) => read(token, "name"));
   }
   const { body } = await call(page, `GET ${W}/tree`, { path });
-  const pages = at(body, "pages");
-  return (Array.isArray(pages) ? pages : []).map((node) => read(node, "id"));
+  return itemsIn(body).map((node) => read(node, "id"));
 }
 
 test("one click makes one page, also when the answer gets lost and Chrome asks again", async ({

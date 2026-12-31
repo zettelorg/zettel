@@ -4,7 +4,7 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, GroupId, NewPlace,
-    PageId, PageMove, ParentRef, PasswordSignIn, PublicLinkStanding, PublicLinksSwitch,
+    PageId, PageMove, ParentRef, PartOf, PasswordSignIn, PublicLinkStanding, PublicLinksSwitch,
     RestrictKeep, SetGrant, UserChange, WorkspaceRole,
 };
 use zettel_db::{Db, Scope};
@@ -81,8 +81,11 @@ impl Stage {
 async fn a_link_opens_again_when_its_keeper_is_back() -> Result<()> {
     let stage = Stage::new().await?;
     let standing = async || {
-        let links = stage.db.public_links(&stage.owner, None).await?;
-        let links = links.links.into_iter().map(|it| it.link.standing);
+        let links = stage
+            .db
+            .public_links(&stage.owner, PartOf::default())
+            .await?;
+        let links = links.items.into_iter().map(|it| it.link.standing);
         anyhow::Ok(links.collect::<Vec<_>>())
     };
     assert_eq!(standing().await?, [PublicLinkStanding::Open; 2]);
@@ -109,7 +112,7 @@ async fn a_link_that_rests_opens_again_when_somebody_else_keeps_it() -> Result<(
     stage.is_suspended(true).await?;
     assert!(!stage.opens(&stage.shared).await?, "it opens");
     let page = db.page_access(owner, stage.beds, AccessLevel::Full).await?;
-    let links = db.page_public_links(&page).await?.links;
+    let links = db.page_public_links(&page).await?.items;
     let link = links.first().context("it has ended")?;
     assert_eq!(link.standing, PublicLinkStanding::Rests);
 

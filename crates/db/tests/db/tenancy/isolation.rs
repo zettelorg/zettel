@@ -4,7 +4,7 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessLevel, ApiErrorCode, ApiTokenSecret, CommentBody, GroupName, Inline, InviteRole,
-    InviteViewer, NewApiToken, NotificationState, RestrictKeep, SpaceAssistant, SpaceOrder,
+    InviteViewer, NewApiToken, NotificationState, PartOf, RestrictKeep, SpaceAssistant, SpaceOrder,
     TakeoverReason, TokenLifetime, TokenName, TokenScope, WorkspaceName, WorkspaceRole,
     WorkspaceSlug,
 };
@@ -134,10 +134,12 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
 
     // What is said in one workspace tells nobody in the other, whoever it mentions, and what somebody was told
     // there is not in their inbox here: not to read, and not to mark.
-    let theirs = db.notifications(&elsewhere, None, None).await?;
-    let theirs = theirs.notifications.first().context("nothing there")?.id;
-    let mine = db.notifications(&both, None, None).await?;
-    let [mine] = &mine.notifications[..] else {
+    let theirs = db
+        .notifications(&elsewhere, None, PartOf::default())
+        .await?;
+    let theirs = theirs.items.first().context("nothing there")?.id;
+    let mine = db.notifications(&both, None, PartOf::default()).await?;
+    let [mine] = &mine.items[..] else {
         anyhow::bail!("{mine:?}");
     };
     assert_eq!(mine.page.page_id, pages.root);
@@ -149,8 +151,8 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
     db.set_notification_state(&both, mine.id, read).await?;
     let new = to_everybody(&world)?;
     let more = db.create_thread(&owner, pages.root, &new).await?;
-    let newest = db.notifications(&both, None, None).await?;
-    let newest = newest.notifications.first().context("nothing here")?.id;
+    let newest = db.notifications(&both, None, PartOf::default()).await?;
+    let newest = newest.items.first().context("nothing here")?.id;
     db.set_notifications_read(&both, newest).await?;
     let _ = db.delete_thread(&owner, (pages.root, more.id)).await?;
     b.after("comments and what is told of them").await?;

@@ -4,6 +4,7 @@ import type { UserEvent } from "@testing-library/user-event";
 import type { Space, WorkspaceRole } from "@/api/types";
 import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aWorkspace, signedIn } from "@/test/people";
 import { emptySettings } from "@/test/settings";
 import { ana, aSpace, family, groups, positions } from "@/test/sharing";
@@ -44,9 +45,9 @@ export function serveSpaces(
   const api = mockApi({
     ...emptySettings,
     "GET /api/session": () => signedIn({ workspaces: [aWorkspace({ role })] }),
-    [`GET ${W}/spaces`]: () => now,
-    [`GET ${W}/members`]: () => family,
-    [`GET ${W}/groups`]: () => groups,
+    [`GET ${W}/spaces`]: () => listOf(now),
+    [`GET ${W}/members`]: () => listOf(family),
+    [`GET ${W}/groups`]: () => listOf(groups),
     ...more,
   });
   return {

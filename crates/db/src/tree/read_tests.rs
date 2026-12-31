@@ -5,6 +5,7 @@ use zettel_test_support::looked_at;
 
 use super::*;
 use crate::write::tests::{scope, world};
+use zettel_api::Limit;
 
 /// How many rows Postgres looks at for the first part of the tree.
 async fn work(db: &Db, who: &Scope) -> Result<f64> {
@@ -14,15 +15,15 @@ async fn work(db: &Db, who: &Scope) -> Result<f64> {
     let sql = concat!("EXPLAIN (ANALYZE, FORMAT JSON) ", tree_part!());
     let plan = as_reader::<(Value,)>(sql, who)
         .bind(Uuid::nil())
-        .bind(part::limit(PART));
+        .bind(part::limit(Limit::<TreePage>::MOST));
     let (plan,) = plan.fetch_one(&db.pool).await?;
     Ok(looked_at(plan.pointer("/0/Plan").context("no plan")?))
 }
 
 /// How many pages in a part of the tree a link shows.
 async fn public(db: &Db, who: &Scope) -> Result<usize> {
-    let part = db.tree_page(who, None).await?;
-    Ok(part.pages.iter().filter(|page| page.is_public).count())
+    let part = db.tree_page(who, PartOf::default()).await?;
+    Ok(part.items.iter().filter(|page| page.is_public).count())
 }
 
 /// Links show thousands of pages. Whoever reads all of them looks each up in a table, and does not go through the

@@ -3,7 +3,8 @@
 
 use serde_json::{Map, Value};
 use uuid::Uuid;
-use zettel_api::{PageTree, SubpageCount, TreeItem, TreeItemKind, TreeLimit};
+use zettel_api::{Limit, PageTree, SubpageCount, TreeItem, TreeItemKind};
+use zettel_ops::{AFTER, LIMIT, NEXT};
 
 use crate::JsonObject;
 use crate::api::Api;
@@ -15,12 +16,8 @@ use crate::tools::Tool;
 /// The tool whose answer this is.
 pub(crate) const TREE: &str = "get_page_tree";
 
-/// Its argument that says how much there may be in one answer.
-const LIMIT: &str = "limit";
-
-/// The pages that it is asked about, and where a later part of an answer begins.
+/// The pages that it is asked about.
 const PAGES: &str = "page_ids";
-const AFTER: &str = "after";
 
 /// Said beside what the route says about itself. A model that does only what is said here reads the whole tree: the test
 /// `whoever_does_as_the_tool_says_reads_everything_in_a_few_calls` in `crates/db/tests/db/tree/crawl.rs` counts its calls.
@@ -50,7 +47,7 @@ pub(crate) async fn read(
             let next = next.map_or(Value::Null, |next| String::from(next).into());
             return Ok(Map::from_iter([
                 ("tree".to_owned(), text.lines.join("\n").into()),
-                ("next".to_owned(), next),
+                (NEXT.to_owned(), next),
             ]));
         };
         arguments.insert(LIMIT.to_owned(), fewer.into());
@@ -73,7 +70,7 @@ fn named(arguments: &JsonObject) -> Vec<Uuid> {
 fn limit_of(arguments: &JsonObject) -> usize {
     let limit = arguments.get(LIMIT).and_then(Value::as_u64);
     let limit = limit.and_then(|limit| usize::try_from(limit).ok());
-    limit.unwrap_or_else(|| TreeLimit::default().get().into())
+    limit.unwrap_or_else(|| Limit::<PageTree>::USUAL.get().into())
 }
 
 /// The lines of an answer, and how long they are in characters, each with the end of its line.

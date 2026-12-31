@@ -12,7 +12,7 @@ use axum::http::{Method, header};
 use serde_json::Value;
 use zettel_doc::media::MediaType;
 use zettel_ops::{
-    Answer as Documented, Body, Catalog, Media, Operation, Place, SchemaRef, Shape, Written,
+    Answer as Documented, Body, Catalog, ITEMS, Media, Operation, Place, SchemaRef, Shape, Written,
 };
 
 use crate::support::Answer;
@@ -145,7 +145,7 @@ fn answer(operation: &Operation, answer: &Answer) -> Result<()> {
                 json.to_string().len() == answer.body.len(),
                 "the answer is not written as `serde_json` does it"
             );
-            shown(shape, &json).context("the answer is not what the document says")?;
+            fits(shape.schema(), &json).context("the answer is not what the document says")?;
         }
     }
     Ok(())
@@ -210,22 +210,11 @@ fn a_route_that_is_not_built_says_so_in_words() -> Result<()> {
     Ok(())
 }
 
-fn shown(shape: &Shape, json: &Value) -> Result<()> {
-    match shape {
-        Shape::One(schema) | Shape::Part { whole: schema, .. } => fits(schema, json),
-        Shape::List(schema) => {
-            let items = json.as_array().context("not a list")?;
-            items.iter().try_for_each(|item| fits(schema, item))
-        }
-    }
-}
-
 /// Whether there is something in an answer that is a list. An empty one fits every type.
 pub(crate) fn has_items(operation: &Operation, answer: &Answer) -> Result<bool> {
     let list = match &operation.answer {
-        Documented::Json(Shape::List(_)) => serde_json::from_slice(&answer.body)?,
-        Documented::Json(Shape::Part { items, .. }) => {
-            serde_json::from_slice::<Value>(&answer.body)?[items].take()
+        Documented::Json(Shape::List { .. }) => {
+            serde_json::from_slice::<Value>(&answer.body)?[ITEMS].take()
         }
         Documented::Json(Shape::One(_))
         | Documented::Nothing

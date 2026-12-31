@@ -4,7 +4,7 @@
 use anyhow::Result;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use zettel_api::{AccessLevel, ApiErrorCode, Space, SpaceSharing};
+use zettel_api::{AccessLevel, ApiErrorCode, Space, SpaceList, SpaceSharing};
 use zettel_test_support::fixtures::PageWorld;
 
 use crate::support::App;
@@ -24,9 +24,8 @@ async fn a_space_is_made_shared_and_deleted() -> Result<()> {
     let access = format!("{one}/access");
 
     let list = async |app: &App| -> Result<Vec<Space>> {
-        send(app, member, Method::GET, &spaces, Value::Null)
-            .await?
-            .json()
+        let listed = send(app, member, Method::GET, &spaces, Value::Null).await?;
+        Ok(listed.json::<SpaceList>()?.items)
     };
     assert_eq!(list(&app).await?, []);
     let set = json!({ "user_id": member.id, "level": "view" });

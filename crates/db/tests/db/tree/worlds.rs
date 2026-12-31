@@ -6,8 +6,8 @@ use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, InstanceRole, PageId, PageNode, PageState, Placement, RestorePlace, SpaceId,
-    WorkspaceId,
+    AccessLevel, InstanceRole, PageId, PageNode, PageState, PartOf, Placement, RestorePlace,
+    SpaceId, WorkspaceId,
 };
 use zettel_db::{Db, PageIds, Scope, TreeFrom};
 use zettel_test_support::TestDb;
@@ -135,21 +135,24 @@ async fn compare(db: &Db, scope: &Scope, walked: &[Walked]) -> Result<()> {
         .filter(|page| page.is_live)
         .filter_map(Walked::expected)
         .collect();
-    let tree = db.tree_page(scope, None).await?;
-    assert_eq!(tree.pages.iter().map(seen).collect::<Vec<_>>(), live);
+    let tree = db.tree_page(scope, PartOf::default()).await?;
+    assert_eq!(tree.items.iter().map(seen).collect::<Vec<_>>(), live);
 
     let ids: Vec<_> = walked.iter().map(|page| PageId(page.id)).collect();
     // The list finds the public pages from their links, and this one looks for a link from each page.
     let by_id = db.pages_by_id(scope, &PageIds::try_from(ids)?).await?;
-    assert_eq!(by_id, tree.pages);
-    assert_eq!(db.every_page(scope, None).await?.pages, tree.pages);
+    assert_eq!(by_id, tree.items);
+    assert_eq!(
+        db.every_page(scope, PartOf::default()).await?.items,
+        tree.items
+    );
 
     let mut trash: Vec<_> = walked
         .iter()
         .filter(|page| page.is_listed())
         .map(|page| (PageId(page.id), page.level(), page.restore()))
         .collect();
-    let listed = db.trash(scope, None).await?.pages;
+    let listed = db.trash(scope, PartOf::default()).await?.items;
     assert!(listed.is_sorted_by_key(|page| std::cmp::Reverse(page.at)));
     let mut listed: Vec<_> = listed
         .iter()

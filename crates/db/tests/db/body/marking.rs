@@ -6,7 +6,7 @@ use anyhow::{Context as _, Result};
 use tokio::sync::broadcast::Receiver;
 use uuid::Uuid;
 use zettel_api::{
-    ApiErrorCode, Block, BlockContent, CommentBody, Inline, Mark, NotificationId, PageId,
+    ApiErrorCode, Block, BlockContent, CommentBody, Inline, Mark, NotificationId, PageId, PartOf,
     ThreadAnchor, ThreadId, ThreadState, Unread, WIRE_LIMITS,
 };
 use zettel_collab::{Batch, EditName, LogSeq, Plan, Position, Receipt, SaveResult};
@@ -95,10 +95,12 @@ async fn read_before(server: &Server, page: PageId, back: u32, blocks: Vec<Block
 
 /// What the threads of a page are about, as its reader is shown them.
 async fn anchors(server: &Server, reader: &Scope, page: PageId) -> Result<Vec<ThreadAnchor>> {
-    let listed = server.db().threads(reader, page, ThreadState::Open, None);
+    let listed = server
+        .db()
+        .threads(reader, page, ThreadState::Open, PartOf::default());
     Ok(listed
         .await?
-        .threads
+        .items
         .into_iter()
         .map(|it| it.anchor)
         .collect())
@@ -196,7 +198,9 @@ async fn a_thread_about_words_is_there_once_its_mark_is_stored_and_not_before() 
     assert_eq!(rows(&server).await?, count(1, 1, 1));
     let not_there = async || {
         assert_eq!(anchors(&server, &server.scope, page).await?, []);
-        let one = db.thread(&server.scope, (page, thread), None).await;
+        let one = db
+            .thread(&server.scope, (page, thread), PartOf::default())
+            .await;
         assert_eq!(refused_as(one), Some(ApiErrorCode::NotFound));
         let answer = says(&server)?;
         let answered = db.add_comment(&server.scope, (page, thread), &answer);

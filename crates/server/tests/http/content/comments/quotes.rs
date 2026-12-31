@@ -71,7 +71,7 @@ async fn quoted_words_get_the_thread_and_the_rest_of_the_page_stays() -> Result<
     .await?;
     let list = stage.ask(&member, Method::GET, (page, "/threads"), Value::Null);
     let list: ThreadList = list.await?.json()?;
-    let first = list.threads.iter().find(|it| it.id == plain);
+    let first = list.items.iter().find(|it| it.id == plain);
     let first = first.context("it is not there")?;
     assert_eq!(first.replies, 1);
     let CommentSaid::Text { markdown, .. } = &first.first.said else {

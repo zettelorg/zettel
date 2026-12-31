@@ -9,7 +9,7 @@ use uuid::Uuid;
 use zettel_api::{
     Import, ImportFile, ImportId, ImportItem, ImportItemFilter, ImportItemState, ImportItems,
     ImportLeft, ImportReport, ImportRoom, ImportStatus, ImportWarning, ImportedNote, ItemOrdinal,
-    PageId, ReportedLabels, UserId, WorkspaceRole,
+    PageId, PartOf, ReportedLabels, UserId, WorkspaceRole,
 };
 
 use super::over::WAITS;
@@ -20,7 +20,6 @@ use crate::tree::part;
 use crate::{Db, DbError, Refusal, Scope};
 
 /// How many items one part of the list has. The API says so too, at [`ImportItems`].
-const PART: u16 = 500;
 
 /// How many imports are listed. The others are over for a long time.
 const LISTED: i64 = 100;
@@ -321,7 +320,7 @@ impl Db {
         import_on(&mut conn, scope, import).await
     }
 
-    /// The items of one of the caller's imports: the first 500, or those that follow `after`. An import that
+    /// The items of one of the caller's imports: a part of them. An import that
     /// is not analysed yet has none.
     ///
     /// # Errors
@@ -332,26 +331,25 @@ impl Db {
         scope: &Scope,
         import: ImportId,
         (state, warning): (Option<ImportItemFilter>, Option<ImportWarning>),
-        after: Option<ItemOrdinal>,
+        wanted: PartOf<ImportItems>,
     ) -> Result<ImportItems, DbError> {
         // They count from 0.
-        let after = after.map_or(-1, |after| i32::try_from(after.0).unwrap_or(i32::MAX));
+        let after = wanted
+            .after
+            .map_or(-1, |after| i32::try_from(after.0).unwrap_or(i32::MAX));
         let rows = as_viewer::<ItemRow>(ITEMS, scope)
             .bind(import.0)
             .bind(state.map(ImportItemFilter::as_str))
             .bind(after)
             .bind(warning.map(ImportWarning::as_str))
-            .bind(part::limit(PART));
+            .bind(part::limit(wanted.limit));
         let rows = rows.fetch_all(&self.pool).await?;
         if rows.is_empty() {
             // Either there are none, or it is not theirs to know.
             self.import(scope, import).await?;
         }
-        let (rows, next) = part::cut(rows, PART, |row| row.ordinal);
-        let next = next.map(decode::<_, u32>).transpose()?;
-        Ok(ImportItems {
-            items: read_all(rows)?,
-            next: next.map(ItemOrdinal),
-        })
+        let items: Vec<ImportItem> = read_all(rows)?;
+        let (items, next) = part::cut(items, wanted.limit, |item| item.ordinal);
+        Ok(ImportItems { items, next })
     }
 }

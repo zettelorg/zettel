@@ -6,7 +6,7 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{ChangeSsoRules, SsoRuleEdit, SsoRulePreview, StoredSsoRule};
+use zettel_api::{ChangeSsoRules, SsoRuleEdit, SsoRuleList, SsoRulePreview};
 use zettel_db::sso::GroupRules;
 
 use super::SsoConfig;
@@ -38,16 +38,16 @@ fn of_settings(state: &AppState) -> GroupRules<'_> {
     tag = "admin",
     extensions(("x-audience" = json!("instance_admin")), ("x-token" = json!("none"))),
     responses(
-        (status = 200, description = "The rules, by where they lead", body = Vec<StoredSsoRule>),
+        (status = 200, description = "The rules, by where they lead", body = SsoRuleList),
         Refusals,
     )
 )]
 pub(crate) async fn list_sso_rules(
     State(state): State<AppState>,
     AsInstanceAdmin(admin): AsInstanceAdmin,
-) -> Result<Json<Vec<StoredSsoRule>>, AppError> {
+) -> Result<Json<SsoRuleList>, AppError> {
     let rules = state.db().stored_sso_rules(&admin, of_settings(&state));
-    Ok(Json(rules.await?))
+    Ok(Json(rules.await?.into()))
 }
 
 /// Shows what a change of the rules would do, and changes nothing.

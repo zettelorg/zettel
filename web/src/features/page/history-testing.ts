@@ -37,7 +37,7 @@ export const today = (n: number, changes: Partial<KeptVersion> = {}) =>
 /** Plays the history of "Plan": its versions, and the same changes for every one of them. */
 export function history(versions: KeptVersion[], more: MockHandlers = {}): MockHandlers {
   return {
-    [`GET ${V}`]: () => ({ versions, next: null }),
+    [`GET ${V}`]: () => ({ items: versions, next: null }),
     [`GET ${V}/{version_id}/changes`]: () => ({ blocks: someChanges }),
     [`GET ${P}/body`]: () => ({ version: aPageVersion("0"), blocks: [aBlock("Milk")] }),
     ...more,

@@ -44,6 +44,5 @@ export const limits = {
   public_link_name_chars: 100,
   several_pages: 100,
   assistant_answer_chars: 200_000,
-  assistant_part_turns: 20,
   assistant_part_chars: 200_000,
 } as const satisfies WireLimits;

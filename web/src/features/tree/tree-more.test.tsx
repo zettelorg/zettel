@@ -6,6 +6,7 @@ import { NARROW_QUERY } from "@/lib/useMediaQuery";
 import { apiFailure } from "@/test/api-mock";
 import { setMediaQuery } from "@/test/dom";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aWorkspace } from "@/test/people";
 import { addressOf } from "@/test/workspace";
 
@@ -141,9 +142,9 @@ describe("the menu of a page", () => {
           mine: { level: "full", source: { from: "here" } },
           entries: [],
         }),
-        [`GET ${P}/{page_id}/guest-invites`]: () => [],
-        [`GET ${W}/members`]: () => [],
-        [`GET ${W}/groups`]: () => [],
+        [`GET ${P}/{page_id}/guest-invites`]: () => listOf([]),
+        [`GET ${W}/members`]: () => listOf([]),
+        [`GET ${W}/groups`]: () => listOf([]),
       },
     });
     fireEvent.contextMenu(row("Plan"));

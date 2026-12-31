@@ -31,7 +31,7 @@ async fn search(who: &Member, text: &str) -> Result<SearchResponse> {
 
 async fn finds(who: &Member, text: &str) -> Result<Vec<PageId>> {
     let found = search(who, text).await?;
-    Ok(found.hits.iter().map(|hit| hit.page.id).collect())
+    Ok(found.items.iter().map(|hit| hit.page.id).collect())
 }
 
 /// Until `who` finds just this page with these words.
@@ -70,20 +70,20 @@ async fn what_somebody_types_is_found_by_others_until_it_is_taken_away() -> Resu
     until_found(&admin, "medlar", page).await?;
 
     let answer = search(&admin, "quinces").await?;
-    let hit = answer.hits.first().context("nothing found")?;
+    let hit = answer.items.first().context("nothing found")?;
     let url = format!("{}/w/a/p/{}", stage.server.url(), page.0.simple());
     assert_eq!(hit.url, url);
 
     let shell = sign_in(&stage.server, &a.owner.email, "a").await?;
     let at_shell: SearchResponse = answer_of(&shell, "pages search --text quince").await?;
-    assert_eq!(at_shell.hits.first().map(|hit| hit.page.id), Some(page));
+    assert_eq!(at_shell.items.first().map(|hit| hit.page.id), Some(page));
     let secret = a.api_token(&stage.db, &a.admin, TokenScope::Read).await?;
     let assistant = Assistant::connect(&stage.server.url(), &secret, Speaks::Newest).await?;
     let asked = json!({ "text": "quince" });
     let Told::Done(told) = assistant.call("search_pages", asked).await? else {
         anyhow::bail!("the assistant was refused");
     };
-    let told = &told["hits"][0];
+    let told = &told["items"][0];
     ensure!(
         told["title"] == "Plan" && told["url"] == url.as_str() && told["page"].is_null(),
         "{told}"
@@ -95,7 +95,7 @@ async fn what_somebody_types_is_found_by_others_until_it_is_taken_away() -> Resu
     restrict.body(&only_me).get::<AccessChanged>().await?;
     let after = search(&admin, "quince").await?;
     assert_eq!(
-        (after.hits.len(), after.next, after.read_as.len()),
+        (after.items.len(), after.next, after.read_as.len()),
         (0, None, 0)
     );
     assert_eq!(search(&admin, "quinse").await?.read_as, []);
@@ -137,7 +137,7 @@ async fn a_server_that_is_killed_while_it_reads_misses_nothing() -> Result<()> {
             let title = format!("{word} {number}");
             let found = search(&who, &title).await?;
             assert_eq!(
-                found.hits.first().map(|hit| hit.page.title.as_str()),
+                found.items.first().map(|hit| hit.page.title.as_str()),
                 Some(title.as_str())
             );
             assert_eq!(found.index, IndexState::Ready);

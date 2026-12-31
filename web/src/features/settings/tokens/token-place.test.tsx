@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
+import { listOf } from "@/test/lists";
 import { aSpace } from "@/test/pages";
 import { renderApp } from "@/test/render-app";
 
@@ -88,7 +89,7 @@ describe("where a new token may go", () => {
   it("does not promise writing in a space where the person can only read", async () => {
     const user = userEvent.setup();
     const album = aSpace(3, { name: "Album", level: "view" });
-    serve("member", { ...made, [`GET ${W}/spaces`]: () => [recipes, album] });
+    serve("member", { ...made, [`GET ${W}/spaces`]: () => listOf([recipes, album]) });
     renderApp(path);
     const form = await named(user);
     await scope(user, form, "Read and write");
@@ -162,7 +163,7 @@ describe("where a new token may go", () => {
     let fails = true;
     const { api } = serve("member", {
       ...made,
-      [`GET ${W}/spaces`]: () => (fails ? apiFailure("unavailable") : [recipes]),
+      [`GET ${W}/spaces`]: () => (fails ? apiFailure("unavailable") : listOf([recipes])),
     });
     renderApp(path);
     const form = await named(user);
@@ -196,7 +197,7 @@ describe("where a new token may go", () => {
     serve("member", {
       [`GET ${W}/spaces`]: async () => {
         await spaces.promise;
-        return [recipes];
+        return listOf([recipes]);
       },
     });
     renderApp(path);

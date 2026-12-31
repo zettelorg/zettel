@@ -4,14 +4,14 @@ import type { Notification } from "./Notification";
 import type { NotificationId } from "./NotificationId";
 
 /**
- * Up to 50 notifications of the reader in a workspace, newest first.
+ * The notifications of the reader in a workspace, newest first.
  */
-export type NotificationList = { notifications: Array<Notification>, 
-/**
- * The last of `notifications` if older ones follow; `null` on the last part.
- */
-next: NotificationId | null, 
+export type NotificationList = { 
 /**
  * Whoever the comments here mention, and the pages that they link to, as for a thread.
  */
-named: NamedInComments, };
+named: NamedInComments, items: Array<Notification>, 
+/**
+ * Where the list goes on: send it as `after`. `null` on the last part.
+ */
+next: NotificationId | null, };

@@ -5,6 +5,7 @@ import {
   call,
   claim,
   fillSignIn,
+  itemsIn,
   newPerson,
   read,
   signIn,
@@ -204,7 +205,7 @@ test("in several workspaces a note goes to the one that was used last, or to the
   const spaces = await call(page, `GET ${W}/spaces`, {
     path: { workspace_id: await workspaceId(page, "work") },
   });
-  const all: unknown[] = Array.isArray(spaces.body) ? spaces.body : [];
+  const all = itemsIn(spaces.body);
   const own = all.find((space) => read(at(space, "kind"), "kind") === "private");
   expect(await spaceOf(page, "work", workId)).toBe(read(own, "id"));
 

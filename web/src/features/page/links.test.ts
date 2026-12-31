@@ -55,8 +55,8 @@ describe("what the server knows of the links of a page", () => {
   it("is asked for when a block follows it and not before, and then in every part", async () => {
     const second = { ...preview(OTHER, "waiting"), id: testId("LinkPreviewId", 2) };
     const parts: Record<string, LinkPreviewList> = {
-      first: { previews: [preview(TRIP, "ready")], next: second.id },
-      [second.id]: { previews: [second], next: null },
+      first: { items: [preview(TRIP, "ready")], next: second.id },
+      [second.id]: { items: [second], next: null },
     };
     const api = mockApi({
       "GET /api/info": () => INFO,
@@ -85,7 +85,7 @@ describe("what the server knows of the links of a page", () => {
 
   it("is read again when the server says that the page has changed", async () => {
     let known = [preview(TRIP, "waiting")];
-    const api = mockApi({ [`GET ${PREVIEWS}`]: () => ({ previews: known, next: null }) });
+    const api = mockApi({ [`GET ${PREVIEWS}`]: () => ({ items: known, next: null }) });
     const previews = follow(linkSource(client, workspace, page).previews);
     await waitFor(() => expect(linksOf(previews.get())).toEqual([TRIP]));
     known = [preview(TRIP, "ready")];
@@ -100,7 +100,7 @@ describe("what the server knows of the links of a page", () => {
 
   it("has the link that the server took on at once, without the list being read again", async () => {
     const api = mockApi({
-      [`GET ${PREVIEWS}`]: () => ({ previews: [], next: null }),
+      [`GET ${PREVIEWS}`]: () => ({ items: [], next: null }),
       [`POST ${PREVIEWS}`]: () => preview(TRIP, "waiting"),
     });
     const links = linkSource(client, workspace, page);
@@ -119,7 +119,7 @@ describe("what the server knows of the links of a page", () => {
       { ...preview(TRIP, "waiting"), id: testId("LinkPreviewId", 2) },
     ];
     const api = mockApi({
-      [`GET ${PREVIEWS}`]: () => (isDown ? apiFailure("internal") : { previews: all, next: null }),
+      [`GET ${PREVIEWS}`]: () => (isDown ? apiFailure("internal") : { items: all, next: null }),
       [`POST ${PREVIEWS}`]: () => preview(TRIP, "waiting"),
     });
     const links = linkSource(client, workspace, page);
@@ -145,7 +145,7 @@ describe("what the server knows of the links of a page", () => {
     let isDown = true;
     const api = mockApi({
       "GET /api/info": () => INFO,
-      [`GET ${PREVIEWS}`]: () => (isDown ? apiFailure("internal") : { previews: [], next: null }),
+      [`GET ${PREVIEWS}`]: () => (isDown ? apiFailure("internal") : { items: [], next: null }),
     });
     const links = linkSource(client, workspace, page);
     const [previews, offers] = [follow(links.previews), follow(links.offers)];

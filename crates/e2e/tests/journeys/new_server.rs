@@ -4,8 +4,8 @@ use anyhow::{Result, ensure};
 use serde_json::json;
 use zettel_api::{
     AcceptInvite, ApiErrorCode, ClaimInstance, CreatedInvite, Group, GroupInput, InstanceRole,
-    InviteLifetime, InviteRole, InviteeAccount, LevelSet, LoginRequest, Me, Member, NewInvite,
-    NewInvitee, NewSpace, SessionKind, SessionState, SetupToken, Space, WorkspaceRole,
+    InviteLifetime, InviteRole, InviteeAccount, LevelSet, LoginRequest, Me, MemberList, NewInvite,
+    NewInvitee, NewSpace, SessionKind, SessionState, SetupToken, Space, SpaceList, WorkspaceRole,
     WorkspaceSummary,
 };
 use zettel_e2e::{CallError, Person, Settings, password, refused, secret_in, typed};
@@ -62,7 +62,11 @@ async fn me(person: &Person) -> Result<Me> {
 }
 
 async fn spaces(member: &zettel_e2e::Member) -> Result<Vec<String>, CallError> {
-    let spaces: Vec<Space> = member.call("list_spaces", &[]).get().await?;
+    let spaces = member
+        .call("list_spaces", &[])
+        .get::<SpaceList>()
+        .await?
+        .items;
     Ok(spaces.into_iter().map(|space| space.name.into()).collect())
 }
 
@@ -102,7 +106,11 @@ async fn whoever_opens_the_link_of_a_new_server_fills_it_with_people() -> Result
 
     let (ben, _) = invite(&ana, "Ben", InviteRole::Member).await?;
     let (cleo, cleo_is) = invite(&ana, "Cleo", InviteRole::Guest).await?;
-    let members: Vec<Member> = ana.call("list_members", &[]).get().await?;
+    let members = ana
+        .call("list_members", &[])
+        .get::<MemberList>()
+        .await?
+        .items;
     let roles: Vec<_> = members
         .iter()
         .map(|member| (member.display_name.as_str(), member.role))

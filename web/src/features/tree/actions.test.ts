@@ -6,6 +6,7 @@ import { AnswerLost } from "@/api/outcome";
 import { PATIENCE } from "@/lib/patience";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { whereIs } from "@/test/pages";
 
 import { treeActions, type MoveQuestion, type TreeActions } from "./actions";
@@ -363,7 +364,7 @@ describe("a change whose answer never comes", () => {
       const api = mockApi({
         [`PATCH ${P}/{page_id}`]: () => new Promise<Page>(() => undefined),
         "GET /api/workspaces/{workspace_id}/tree": () => aPart([aNode(2, { title: "Two" })]),
-        "GET /api/workspaces/{workspace_id}/spaces": () => [],
+        "GET /api/workspaces/{workspace_id}/spaces": () => listOf([]),
       });
       const sent = actions.rename.mutateAsync({ page: page(2), title: "Two", known: ["Page 2"] });
       const outcome = expect(sent).rejects.toBeInstanceOf(AnswerLost);

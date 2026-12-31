@@ -4,8 +4,8 @@ use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, CopyableLink, CreatedInvite, Invite, InvitePreview, InviteStatus, InviteViewer,
-    PasswordSignIn, TokenScope, WorkspaceRole, WorkspaceSummary,
+    ApiErrorCode, CopyableLink, CreatedInvite, InviteList, InvitePreview, InviteStatus,
+    InviteViewer, PasswordSignIn, TokenScope, WorkspaceRole, WorkspaceSummary,
 };
 use zettel_server::Config;
 use zettel_test_support::fixtures::Actor;
@@ -78,7 +78,7 @@ async fn a_link_is_shown_when_it_is_made_and_never_again() -> Result<()> {
             assert!(!text.contains(hidden), "{text}");
         }
     }
-    let list: Vec<Invite> = list.json()?;
+    let list = list.json::<InviteList>()?.items;
     assert_eq!(list.first().map(|invite| invite.id), Some(made.invite.id));
 
     let revoked = send(&app, admin, Method::DELETE, &one, Value::Null).await?;
@@ -112,7 +112,7 @@ async fn a_new_account_joins_signed_in_and_the_admins_see_who_came() -> Result<(
 
     let invites = uri(&world.a, "/invites");
     let list = send(&app, &world.a.admin, Method::GET, &invites, Value::Null).await?;
-    let list: Vec<Invite> = list.json()?;
+    let list = list.json::<InviteList>()?.items;
     let InviteStatus::Accepted { by: Some(by), .. } = &list[0].status else {
         anyhow::bail!("not accepted: {list:?}");
     };
@@ -122,7 +122,7 @@ async fn a_new_account_joins_signed_in_and_the_admins_see_who_came() -> Result<(
     let late = send(&app, &world.a.admin, Method::DELETE, &one, Value::Null).await?;
     assert_eq!(late.refused_as()?, (409, ApiErrorCode::Conflict));
     let still = send(&app, &world.a.admin, Method::GET, &invites, Value::Null).await?;
-    assert_eq!(still.json::<Vec<Invite>>()?, list);
+    assert_eq!(still.json::<InviteList>()?.items, list);
     db.close().await
 }
 

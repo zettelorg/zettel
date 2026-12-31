@@ -3,10 +3,10 @@ import type { LinkPreview } from "./LinkPreview";
 import type { LinkPreviewId } from "./LinkPreviewId";
 
 /**
- * Up to 100 previews of a page, oldest first.
+ * The previews of a page, oldest first.
  */
-export type LinkPreviewList = { previews: Array<LinkPreview>, 
+export type LinkPreviewList = { items: Array<LinkPreview>, 
 /**
- * The last id of this part, to ask for the next one with; `null` on the last part.
+ * Where the list goes on: send it as `after`. `null` on the last part.
  */
 next: LinkPreviewId | null, };

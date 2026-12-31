@@ -1,7 +1,7 @@
 //! From the first byte of an upload to a file on a page.
 
 use anyhow::Result;
-use zettel_api::{AccessLevel, ApiErrorCode, FileKind, PageId};
+use zettel_api::{AccessLevel, ApiErrorCode, FileKind, PageId, PartOf};
 use zettel_db::files::{CHUNK_BYTES, Upload};
 use zettel_db::{DbError, Refusal, Scope};
 use zettel_test_support::fixtures::PageWorld;
@@ -15,9 +15,9 @@ async fn files(stage: &Stage, reader: &Scope, page: PageId) -> Result<Vec<String
         .db
         .page_access(reader, page, AccessLevel::View)
         .await?;
-    let files = stage.db.page_files(&page, None).await?;
+    let files = stage.db.page_files(&page, PartOf::default()).await?;
     Ok(files
-        .files
+        .items
         .into_iter()
         .map(|file| file.name.into())
         .collect())

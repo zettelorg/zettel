@@ -3,7 +3,9 @@
 use anyhow::anyhow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{AuditAction, AuditEntry, AuditEntryId, AuditPage, AuditVia, WorkspaceRole};
+use zettel_api::{
+    AuditAction, AuditEntry, AuditEntryId, AuditPage, AuditVia, Limit, PartOf, WorkspaceRole,
+};
 
 use super::{LinkEnd, VIA_MCP, VIA_REST, VIA_SESSION};
 use crate::access::{as_reader, readable_cte};
@@ -207,40 +209,19 @@ impl WorkspaceRow {
     }
 }
 
-/// Where a page starts: the id that all of its entries are older than. Ids grow with time, so they
-/// are the order as well, and two entries of the same moment still have one.
-pub(crate) fn older_than(before: Option<AuditEntryId>) -> Uuid {
-    part::before(before.map(|entry| entry.0))
-}
-
-/// The `LIMIT` of a query for [`page`]: the 100 entries of a page, and one more that tells whether
-/// there is another page.
-pub(crate) const PAGE_ROWS: u8 = 101;
-
-/// Takes away the row that is only there to tell whether there is another page, and says whether there is.
-pub(crate) fn without_the_extra_row<T>(mut rows: Vec<T>) -> (Vec<T>, bool) {
-    let has_more = rows.len() >= usize::from(PAGE_ROWS);
-    if has_more {
-        rows.pop();
-    }
-    (rows, has_more)
-}
-
-/// Makes a page of up to [`PAGE_ROWS`] rows, newest first.
-pub(crate) fn page(rows: Vec<EntryRow>) -> Result<AuditPage, DbError> {
-    let (rows, has_more) = without_the_extra_row(rows);
-    let last = rows.last().map(|row| AuditEntryId(row.id));
+/// Makes a part of the rows that came for [`part::limit`], newest first. Ids grow with time, so they are the order as
+/// well, and two entries of the same moment still have one.
+pub(crate) fn page(rows: Vec<EntryRow>, limit: Limit<AuditPage>) -> Result<AuditPage, DbError> {
+    let (rows, next) = part::cut(rows, limit, |row| AuditEntryId(row.id));
+    let items = rows.into_iter().map(AuditEntry::try_from);
     Ok(AuditPage {
-        entries: rows
-            .into_iter()
-            .map(AuditEntry::try_from)
-            .collect::<Result<_, _>>()?,
-        next: last.filter(|_| has_more),
+        items: items.collect::<Result<_, _>>()?,
+        next,
     })
 }
 
 impl Db {
-    /// One page of the workspace's log, newest first: the entries before `before`, or the latest. A space
+    /// A part of the workspace's log, newest first. A space
     /// or a page that the caller cannot open is not named.
     ///
     /// # Errors
@@ -249,7 +230,7 @@ impl Db {
     pub async fn audit(
         &self,
         scope: &Scope,
-        before: Option<AuditEntryId>,
+        wanted: PartOf<AuditPage>,
     ) -> Result<AuditPage, DbError> {
         scope.require(WorkspaceRole::Admin)?;
         let sql = concat!(
@@ -276,11 +257,11 @@ impl Db {
               WHERE l.workspace_id = $1 AND l.id < $5 ORDER BY l.id DESC LIMIT $6"
         );
         let rows: Vec<WorkspaceRow> = as_reader(sql, scope)
-            .bind(older_than(before))
-            .bind(i64::from(PAGE_ROWS))
+            .bind(part::before(wanted.after.map(|entry| entry.0)))
+            .bind(part::limit(wanted.limit))
             .fetch_all(&self.pool)
             .await?;
         let rows = rows.into_iter().map(WorkspaceRow::for_reader);
-        page(rows.collect::<Result<_, _>>()?)
+        page(rows.collect::<Result<_, _>>()?, wanted.limit)
     }
 }

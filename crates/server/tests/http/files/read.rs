@@ -22,7 +22,7 @@ async fn a_page_lists_its_files_oldest_first() -> Result<()> {
     let picture = stage.upload(page, "fish.png", PNG).await?;
     assert_eq!((picture.kind, picture.size_bytes), (FileKind::Image, 18));
     let listed = stage.get(&stage.world.a.guest, page, "").await?;
-    let listed: Vec<StoredFile> = listed.json::<FileList>()?.files;
+    let listed: Vec<StoredFile> = listed.json::<FileList>()?.items;
     let report = listed.first().context("the file of the fixtures")?;
     assert_eq!(
         (report.id, report.kind),
@@ -32,7 +32,7 @@ async fn a_page_lists_its_files_oldest_first() -> Result<()> {
     let none = stage
         .get(&stage.world.a.member, stage.pages.root, "")
         .await?;
-    assert!(none.json::<FileList>()?.files.is_empty());
+    assert!(none.json::<FileList>()?.items.is_empty());
     stage.db.close().await
 }
 

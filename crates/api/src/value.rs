@@ -10,6 +10,7 @@ use utoipa::ToSchema;
 use crate::line::line_feeds;
 use crate::lists::up_to;
 use crate::newtypes::{composed, is_forbidden, is_invisible};
+use crate::parts::wire_list;
 use crate::text::wire_text;
 use crate::{
     Day, Icon, LinkHref, OptionId, PageId, PageTitle, Person, Property, PropertyHome, PropertyId,
@@ -284,6 +285,11 @@ pub struct PageProperty {
     pub now: ValueNow,
 }
 
+wire_list! {
+    /// The properties of a page, with their values.
+    PagePropertyList of PageProperty, whole
+}
+
 impl PageProperty {
     /// The only way to one: a field that a property gets is missing here until it is passed on.
     #[must_use]
@@ -319,7 +325,7 @@ pub struct NamedEdit {
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    PageProperty::export_all(config)?;
+    PagePropertyList::export_all(config)?;
     NamedValue::export_all(config)?;
     NamedEdit::export_all(config)?;
     ValueEdit::export_all(config)?;

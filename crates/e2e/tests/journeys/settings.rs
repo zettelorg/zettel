@@ -305,7 +305,7 @@ async fn what_is_set_is_what_the_server_does() -> Result<()> {
 
     let server = with_provider.start().await?;
     let browser = Person::stranger(server.url())?;
-    let methods = browser.call("list_sign_in_methods", &[]);
+    let methods = browser.call("get_sign_in_methods", &[]);
     let methods: SignInMethods = methods.get().await?;
     assert_eq!(methods.password, PasswordSignIn::Admins);
     let [provider] = &methods.providers[..] else {

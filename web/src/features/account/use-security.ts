@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
+import { itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import type { ChangePassword, SessionInfo } from "@/api/types";
 import { completeSignIn, useMe } from "@/app/session";
@@ -13,7 +14,7 @@ import { describeDevice } from "./devices";
 export function useDevices() {
   return useQuery({
     queryKey: keys.devices,
-    queryFn: ({ signal }) => request("GET /api/me/sessions", {}, signal),
+    queryFn: ({ signal }) => itemsOf(request("GET /api/me/sessions", {}, signal)),
   });
 }
 

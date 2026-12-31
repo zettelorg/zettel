@@ -73,7 +73,7 @@ impl Stage {
         let (mut pages, mut after) = (BTreeSet::new(), String::new());
         loop {
             let part: TreePage = self.get(by, &format!("/tree{after}")).await?.json()?;
-            pages.extend(part.pages.iter().map(|page| page.id));
+            pages.extend(part.items.iter().map(|page| page.id));
             match part.next {
                 Some(next) => after = format!("?after={}", next.0),
                 None => return Ok(pages),

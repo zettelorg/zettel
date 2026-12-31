@@ -82,7 +82,7 @@ impl Library {
     async fn first(&self, text: &str) -> Result<Option<String>> {
         let (answer, _) = self.ana.search(text).await?;
         Ok(answer
-            .hits
+            .items
             .first()
             .map(|hit| hit.page.title.as_str().to_owned()))
     }

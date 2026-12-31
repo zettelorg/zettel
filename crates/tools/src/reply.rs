@@ -22,22 +22,17 @@ impl Reply {
         Map::from_iter([("done".to_owned(), true.into())]).into()
     }
 
-    /// A list becomes `{ "items": [...] }`. `None` if these are no list and no object, or not written as the
-    /// routes do it.
+    /// `None` if this is no object, or not written as the routes do it.
     pub(crate) fn read(json: &Bytes) -> Option<Self> {
         if !is_compact(json) {
             return None;
         }
         let part = |value: &RawValue| json.slice_ref(value.get().as_bytes());
-        let fields = if json.first() == Some(&b'[') {
-            let list: &RawValue = serde_json::from_slice(json).ok()?;
-            BTreeMap::from([("items".to_owned(), part(list))])
-        } else {
-            let fields: BTreeMap<String, &RawValue> = serde_json::from_slice(json).ok()?;
-            let fields = fields.into_iter();
-            fields.map(|(name, value)| (name, part(value))).collect()
-        };
-        Some(Self { fields })
+        let fields: BTreeMap<String, &RawValue> = serde_json::from_slice(json).ok()?;
+        let fields = fields.into_iter();
+        Some(Self {
+            fields: fields.map(|(name, value)| (name, part(value))).collect(),
+        })
     }
 
     pub(crate) fn get(&self, name: &str) -> Option<&Bytes> {
@@ -79,10 +74,6 @@ impl Reply {
         Self {
             fields: fields.collect(),
         }
-    }
-
-    pub(crate) fn remove(&mut self, name: &str) {
-        self.fields.remove(name);
     }
 
     /// The fields as they are sent: by name, but the longest one last. A client that cuts a long answer short has all the

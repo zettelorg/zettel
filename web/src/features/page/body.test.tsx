@@ -111,7 +111,7 @@ describe("the address of a page", () => {
         await answer.promise;
         return signedIn();
       },
-      [`GET ${W}/trash`]: () => ({ pages: [], next: null }),
+      [`GET ${W}/trash`]: () => ({ items: [], next: null }),
     });
     await queryClient.invalidateQueries({ queryKey: keys.session, refetchType: "none" });
     const going = router.navigate({ to: "/w/$slug/trash", params: { slug: "family" } });

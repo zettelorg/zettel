@@ -151,7 +151,7 @@ async fn comment_on_words(desk: &Desk, below: PageId) -> Result<()> {
         anyhow::bail!("{read:?}");
     };
     assert_eq!(read["thread"]["anchor"]["kind"], "text", "{read}");
-    let said = read["comments"].as_array().into_iter().flatten();
+    let said = read["items"].as_array().into_iter().flatten();
     // Once each, and not as the pieces of its line as well.
     let said: Vec<_> = said
         .filter(|it| it["said"]["text"].is_null())
@@ -196,10 +196,7 @@ async fn write_and_attach(desk: &Desk, below: PageId) -> Result<()> {
 /// What somebody is told afterwards about one of their tokens, newest first.
 async fn tried(member: &Member, token: ApiTokenId) -> Result<Vec<(String, ActivityOutcome, u32)>> {
     let page: TokenActivityPage = member.call("list_token_activity", &[]).get().await?;
-    let lines = page
-        .entries
-        .into_iter()
-        .filter(|line| line.token_id == token);
+    let lines = page.items.into_iter().filter(|line| line.token_id == token);
     Ok(lines
         .map(|line| (line.operation, line.outcome, line.attempts))
         .collect())

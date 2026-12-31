@@ -7,8 +7,8 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use tokio::sync::broadcast::Receiver;
 use zettel_api::{
-    AccessChangeConsent, AccessListId, NewPlace, PageId, PageMove, ParentRef, PublicConsent,
-    PublicLinkSettings, PublicLinksSwitch,
+    AccessChangeConsent, AccessListId, NewPlace, PageId, PageMove, ParentRef, PartOf,
+    PublicConsent, PublicLinkSettings, PublicLinksSwitch,
 };
 use zettel_db::{Committed, Db, PageIds, PageSet, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::Tree;
@@ -67,11 +67,11 @@ pub(super) fn lists<const N: usize>(lists: [(AccessListId, &[PageId]); N]) -> To
 /// The pages that `who` sees marked as public. The tree goes down from the links, like the rule for who is told, so
 /// what counts here is what each page says by itself.
 async fn marked(db: &Db, who: &Scope) -> Result<BTreeSet<PageId>> {
-    let tree = db.tree_page(who, None).await?;
+    let tree = db.tree_page(who, PartOf::default()).await?;
     anyhow::ensure!(tree.next.is_none(), "more pages than one part has");
-    let ids: Vec<PageId> = tree.pages.iter().map(|page| page.id).collect();
+    let ids: Vec<PageId> = tree.items.iter().map(|page| page.id).collect();
     let pages = db.pages_by_id(who, &PageIds::try_from(ids)?).await?;
-    assert_eq!(pages, tree.pages);
+    assert_eq!(pages, tree.items);
     let marked = pages.into_iter().filter(|page| page.is_public);
     Ok(marked.map(|page| page.id).collect())
 }

@@ -125,7 +125,7 @@ impl Stage {
     }
 
     pub(super) async fn titles(&self, who: &Scope, text: &str) -> Result<Vec<String>> {
-        let found = self.ask(who, query(text)).await?.hits.into_iter();
+        let found = self.ask(who, query(text)).await?.items.into_iter();
         Ok(found.map(|hit| hit.page.title.into()).collect())
     }
 

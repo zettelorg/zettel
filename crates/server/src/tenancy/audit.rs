@@ -2,15 +2,15 @@
 
 use axum::Json;
 use axum::extract::State;
-use zettel_api::{AuditEntryId, AuditPage, WorkspaceId};
+use zettel_api::{AuditPage, PartOf, WorkspaceId};
 
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::auth::{Scoped, WorkspaceAdmin};
 use crate::error::Refusals;
-use crate::http::{Before, Query};
+use crate::http::Query;
 
-/// What was changed in the workspace, and by whom, newest first, 100 at a time.
+/// What was changed in the workspace, and by whom, newest first.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/audit",
@@ -18,7 +18,7 @@ use crate::http::{Before, Query};
     extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("admin"))),
     params(
         ("workspace_id" = WorkspaceId, Path),
-        ("before" = Option<AuditEntryId>, Query, description = "The `next` of the page before this one; left out for the first page"),
+        PartOf<AuditPage>,
     ),
     responses(
         (status = 200, description = "One page of the log", body = AuditPage),
@@ -28,7 +28,7 @@ use crate::http::{Before, Query};
 pub(crate) async fn list_audit(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<WorkspaceAdmin>,
-    Query(Before { before }): Query<Before>,
+    Query(part): Query<PartOf<AuditPage>>,
 ) -> Result<Json<AuditPage>, AppError> {
-    Ok(Json(state.db().audit(&scope, before).await?))
+    Ok(Json(state.db().audit(&scope, part).await?))
 }

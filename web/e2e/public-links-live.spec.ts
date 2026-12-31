@@ -47,7 +47,7 @@ async function shows(page: Page, page_id: string, reach: Reach): Promise<void> {
   const on = await path(page, page_id);
   const listed = await call(page, `GET ${P}/public-links`, { path: on });
   const changed = await call(page, `PUT ${P}/public-links/{link_id}`, {
-    path: { ...on, link_id: read(listed.body, "links", "0", "id") },
+    path: { ...on, link_id: read(listed.body, "items", "0", "id") },
     body: { name: "Press", shows: reach, ends_at: null },
   });
   expect(changed.status, JSON.stringify(changed.body)).toBe(200);
@@ -324,7 +324,7 @@ test("7. somebody else with full access takes a link over, and it shows what was
   expect((await sent).postData()).toBeNull();
   await expect(linkRow(part, "Board")).toContainText("Kept by you.");
   const now = await call(page, `GET ${P}/public-links`, { path: on });
-  expect(read(now.body, "links", "0", "settings", "shows")).toBe("page");
-  expect(read(now.body, "links", "0", "kept_by", "display_name")).toBe("Eva");
+  expect(read(now.body, "items", "0", "settings", "shows")).toBe("page");
+  expect(read(now.body, "items", "0", "kept_by", "display_name")).toBe("Eva");
   await evas.context().close();
 });

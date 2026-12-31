@@ -6,6 +6,7 @@ import { pageRef } from "@/features/tree";
 
 import { apiFailure, mockApi, type MockHandlers } from "./api-mock";
 import { testId, testTime } from "./ids";
+import { listOf } from "./lists";
 import { aPart, aSpace, whereIs } from "./pages";
 import { signedIn } from "./people";
 import { renderApp } from "./render-app";
@@ -54,9 +55,9 @@ export async function openApp({ pages, spaces = [engineering, mine], at, me, mor
   const api = mockApi({
     "GET /api/session": () => signedIn(me),
     [`GET ${W}/tree`]: () => aPart(pages),
-    [`GET ${W}/spaces`]: () => [...spaces],
-    [`GET ${W}/favorites`]: () => [],
-    [`GET ${W}/recent`]: () => [],
+    [`GET ${W}/spaces`]: () => listOf([...spaces]),
+    [`GET ${W}/favorites`]: () => listOf([]),
+    [`GET ${W}/recent`]: () => listOf([]),
     // The screen of a page asks for the page and tells of the visit, whatever a test is about.
     [`GET ${P}/{page_id}`]: ({ path }) => {
       const node = pages.find(({ id }) => id === path.page_id);
@@ -64,7 +65,7 @@ export async function openApp({ pages, spaces = [engineering, mine], at, me, mor
     },
     [`PUT ${P}/{page_id}/visit`]: () => null,
     // The quick switcher asks for the text of pages too, whatever a test types into it.
-    [`POST ${W}/search`]: () => ({ hits: [], read_as: [], index: { index: "ready" }, next: null }),
+    [`POST ${W}/search`]: () => ({ items: [], read_as: [], index: { index: "ready" }, next: null }),
     ...more,
   });
   const app = renderApp(at ?? "/w/family");

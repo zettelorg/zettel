@@ -14,7 +14,9 @@ use axum::response::Response;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, TokenActivityId, TokenActivityPage, TokenReads, WorkspaceId};
+use zettel_api::{
+    ApiErrorCode, PartOf, TokenActivityId, TokenActivityPage, TokenReadsList, WorkspaceId,
+};
 use zettel_db::Scope;
 use zettel_ops::{Effect, Operation};
 use zettel_tools::ToolCall;
@@ -23,7 +25,7 @@ use crate::AppState;
 use crate::app_error::AppError;
 use crate::auth::{AnyMemberSession, Scoped};
 use crate::error::Refusals;
-use crate::http::{Before, Query};
+use crate::http::Query;
 use crate::openapi::operation;
 
 pub(crate) use reads::ReadCounts;
@@ -145,7 +147,7 @@ fn outcome(response: &Response) -> Option<Result<(), ApiErrorCode>> {
     (code != ApiErrorCode::OutcomeUnknown).then_some(Err(code))
 }
 
-/// What the caller's own API tokens changed in this workspace, newest first, 100 at a time.
+/// What the caller's own API tokens changed in this workspace, newest first.
 ///
 /// Also what they tried and were refused. Nobody sees the entries of somebody else. They are kept for 90
 /// days.
@@ -156,7 +158,7 @@ fn outcome(response: &Response) -> Option<Result<(), ApiErrorCode>> {
     extensions(("x-audience" = json!("member")), ("x-token" = json!("none"))),
     params(
         ("workspace_id" = WorkspaceId, Path),
-        ("before" = Option<TokenActivityId>, Query, description = "The `next` of the page before this one; left out for the first page"),
+        PartOf<TokenActivityPage>,
     ),
     responses(
         (status = 200, description = "One page of the entries", body = TokenActivityPage),
@@ -166,9 +168,9 @@ fn outcome(response: &Response) -> Option<Result<(), ApiErrorCode>> {
 pub(crate) async fn list_token_activity(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<AnyMemberSession>,
-    Query(Before { before }): Query<Before<TokenActivityId>>,
+    Query(part): Query<PartOf<TokenActivityPage>>,
 ) -> Result<Json<TokenActivityPage>, AppError> {
-    Ok(Json(state.db().token_activity(&scope, before).await?))
+    Ok(Json(state.db().token_activity(&scope, part).await?))
 }
 
 /// How much the caller's own API tokens read in this workspace on each of the last 90 days, the latest first.
@@ -184,15 +186,15 @@ pub(crate) async fn list_token_activity(
         ("workspace_id" = WorkspaceId, Path),
     ),
     responses(
-        (status = 200, description = "One line for each token and day", body = [TokenReads]),
+        (status = 200, description = "One line for each token and day", body = TokenReadsList),
         Refusals,
     )
 )]
 pub(crate) async fn list_token_reads(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<AnyMemberSession>,
-) -> Result<Json<Vec<TokenReads>>, AppError> {
-    Ok(Json(state.db().token_reads(&scope).await?))
+) -> Result<Json<TokenReadsList>, AppError> {
+    Ok(Json(state.db().token_reads(&scope).await?.into()))
 }
 
 #[cfg(test)]

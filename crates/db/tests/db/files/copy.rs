@@ -1,7 +1,7 @@
 //! Files that are put on another page as well.
 
 use anyhow::Result;
-use zettel_api::{AccessLevel, CopiedFile, FileId, PageId, TokenScope};
+use zettel_api::{AccessLevel, CopiedFile, FileId, PageId, PartOf, TokenScope};
 use zettel_db::{DbError, Refusal, Scope};
 
 use super::support::{Stage, content, read};
@@ -54,15 +54,15 @@ async fn a_copy_shares_the_bytes_and_takes_no_room() -> Result<()> {
         .db
         .page_access(&stage.member, to, AccessLevel::View)
         .await?;
-    let listed = stage.db.page_files(&page, None).await?;
+    let listed = stage.db.page_files(&page, PartOf::default()).await?;
     let copied: Vec<_> = copies.into_iter().map(|copy| copy.file).collect();
-    assert_eq!(listed.files, copied);
+    assert_eq!(listed.items, copied);
     // It stays when the original goes, and nothing more counts than before.
     for page in [from, stage.pages.root] {
         stage.db.trash_page(&stage.owner, page).await?;
         stage.db.delete_page(&stage.owner, page).await?;
     }
-    let served = stage.db.file_on_page(&page, listed.files[0].id).await?;
+    let served = stage.db.file_on_page(&page, listed.items[0].id).await?;
     assert!(read(&served.blob, 0..1000).await? == sent);
     assert_eq!(stage.room_taken().await?, before);
     stage.close().await

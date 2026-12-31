@@ -1,11 +1,10 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
+import { itemsOf, joined, nextPart } from "@/api/list";
 import { request } from "@/api/request";
 import type { TokenActivityId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-
-import { joined, nextPart } from "../shared/paged";
 
 const newest: TokenActivityId | null = null;
 
@@ -21,7 +20,7 @@ export function useTokenActivity() {
     queryFn: ({ pageParam, signal }) =>
       request(
         "GET /api/workspaces/{workspace_id}/token-activity",
-        { path: { workspace_id: id }, query: { before: pageParam } },
+        { path: { workspace_id: id }, query: { after: pageParam } },
         signal,
       ),
     initialPageParam: newest,
@@ -36,10 +35,12 @@ export function useTokenReads() {
   return useQuery({
     queryKey: keys.tokenReads(id),
     queryFn: ({ signal }) =>
-      request(
-        "GET /api/workspaces/{workspace_id}/token-reads",
-        { path: { workspace_id: id } },
-        signal,
+      itemsOf(
+        request(
+          "GET /api/workspaces/{workspace_id}/token-reads",
+          { path: { workspace_id: id } },
+          signal,
+        ),
       ),
   });
 }

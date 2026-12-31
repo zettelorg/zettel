@@ -6,6 +6,7 @@ import type { Favorite, Page } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { setClientHeight } from "@/test/dom";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aWorkspace } from "@/test/people";
 import { aPage, general, positions } from "@/test/sharing";
 import { holdClosing, holdTurns, turnOrders } from "@/test/turns";
@@ -105,7 +106,7 @@ describe("favourites", () => {
     let favorites: Favorite[] = [];
     const served = serve();
     served.api.mock({
-      [`GET /api/workspaces/{workspace_id}/favorites`]: () => favorites,
+      [`GET /api/workspaces/{workspace_id}/favorites`]: () => listOf(favorites),
       [`PUT ${P}/favorite`]: ({ path }) => {
         favorites = [{ page_id: path.page_id, position: positions[0] }];
         return null;

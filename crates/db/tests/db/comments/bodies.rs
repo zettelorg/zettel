@@ -6,7 +6,8 @@ use proptest::sample::subsequence;
 use proptest::strategy::ValueTree as _;
 use proptest::test_runner::TestRunner;
 use zettel_api::{
-    CommentBody, CommentId, CommentSaid, Inline, LinkHref, Mark, PageId, ThreadState, UserId,
+    CommentBody, CommentId, CommentSaid, Inline, LinkHref, Mark, PageId, PartOf, ThreadState,
+    UserId,
 };
 
 use super::{author, commented, said};
@@ -103,8 +104,10 @@ async fn whatever_is_taken_as_a_comment_is_stored_and_read_back_the_same() -> Re
             .change_comment(&stage.guest, (page, thread.id, answer.id), other)
             .await?;
         assert_eq!(said(&changed.comment), Some(other));
-        let whole = db.thread(&stage.owner, (page, thread.id), None).await?;
-        let read: Vec<_> = whole.comments.iter().map(said).collect();
+        let whole = db
+            .thread(&stage.owner, (page, thread.id), PartOf::default())
+            .await?;
+        let read: Vec<_> = whole.items.iter().map(said).collect();
         assert_eq!(read, [Some(body), Some(other)]);
         before = Some(body);
     }
@@ -134,14 +137,18 @@ async fn a_body_that_cannot_be_read_spoils_nothing_but_itself() -> Result<()> {
         r#"[{"type":"video"}]"#,
     ] {
         assert_eq!(spoil(comments.answer, body).await?, 1);
-        let list = db.threads(&stage.guest, page, OPEN, None).await?;
-        let open = list.threads.first().context("no thread")?;
+        let list = db
+            .threads(&stage.guest, page, OPEN, PartOf::default())
+            .await?;
+        let open = list.items.first().context("no thread")?;
         assert!(said(&open.first).is_some(), "{body}");
         let last = open.last.as_ref().context("no answer")?;
         assert_eq!((last.id, said(last)), (comments.answer, None), "{body}");
         assert_eq!(author(last), Some(a.guest.id));
-        let whole = db.thread(&stage.guest, (page, comments.open), None).await?;
-        let read: Vec<_> = whole.comments.iter().map(|it| said(it).is_some()).collect();
+        let whole = db
+            .thread(&stage.guest, (page, comments.open), PartOf::default())
+            .await?;
+        let read: Vec<_> = whole.items.iter().map(|it| said(it).is_some()).collect();
         assert_eq!(read, [true, false], "{body}");
         // Nobody is named for what cannot be read, and the others are.
         let named: Vec<_> = whole.named.people.iter().map(|it| it.user_id).collect();

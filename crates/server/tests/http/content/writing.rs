@@ -58,7 +58,7 @@ async fn whoever_writes_a_page_and_searches_at_once_finds_it_or_hears_that_it_is
                 search.clone(),
             );
             let answer: SearchResponse = answer.await?.json()?;
-            let is_there = answer.hits.iter().any(|hit| hit.page.id == page);
+            let is_there = answer.items.iter().any(|hit| hit.page.id == page);
             assert!(
                 is_there || answer.index == IndexState::Building,
                 "{answer:?}"

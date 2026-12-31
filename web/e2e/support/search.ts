@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 
-import { call, read, workspaceId } from "./app.ts";
+import { call, itemsIn, read, workspaceId } from "./app.ts";
 
 /** What the browser tests of search share: the switcher's parts, and answers that a test gives. */
 
@@ -27,9 +27,7 @@ export async function openSwitcher(page: Page): Promise<void> {
 export async function nodes(page: Page): Promise<Map<string, unknown>> {
   const workspace_id = await workspaceId(page, "family");
   const { body } = await call(page, `GET ${W}/tree`, { path: { workspace_id }, query: {} });
-  const list: unknown =
-    typeof body === "object" && body !== null && "pages" in body ? body.pages : [];
-  const all: unknown[] = Array.isArray(list) ? list : [];
+  const all = itemsIn(body);
   return new Map(all.map((node) => [read(node, "title"), node]));
 }
 
@@ -71,7 +69,7 @@ export async function answer(page: Page, hits: (asked: unknown) => unknown[]) {
     const sent: unknown = route.request().postDataJSON();
     asked.push(sent);
     await route.fulfill({
-      json: { hits: hits(sent), read_as: [], index: { index: "ready" }, next: null },
+      json: { items: hits(sent), read_as: [], index: { index: "ready" }, next: null },
     });
   });
   return asked;
@@ -90,7 +88,7 @@ export async function holdAnswer(page: Page, hits: () => unknown[]): Promise<() 
   await page.route(SEARCH, async (route) => {
     await released;
     await route.fulfill({
-      json: { hits: hits(), read_as: [], index: { index: "ready" }, next: null },
+      json: { items: hits(), read_as: [], index: { index: "ready" }, next: null },
     });
   });
   return release;

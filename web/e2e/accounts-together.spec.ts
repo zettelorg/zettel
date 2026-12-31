@@ -8,6 +8,7 @@ import {
   fetchAs,
   fillAccount,
   fillSignIn,
+  itemsIn,
   keep,
   listen,
   newPerson,
@@ -137,9 +138,7 @@ test("3 to 5. Bob joins Family by the invite, and learns nothing of the other wo
   // Both are members now. The list is the server's; the screen that shows it has tests of its own.
   const members = await call(page, `GET ${W}/members`, { path: { workspace_id: known.family } });
   expect(members.status).toBe(200);
-  const names = (Array.isArray(members.body) ? members.body : []).map((one: unknown) =>
-    read(one, "display_name"),
-  );
+  const names = itemsIn(members.body).map((one) => read(one, "display_name"));
   expect(names).toEqual(["Ana", "Bob"]);
   await page.goto("/w/family/settings/members");
   await expect(

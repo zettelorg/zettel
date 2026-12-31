@@ -1,6 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { joined } from "@/api/list";
 import type { Comment, Thread, ThreadId, UserId } from "@/api/types";
 
 import { threadsQuery, type Threads, type Where } from "./queries";
@@ -38,7 +39,7 @@ const NOTHING: Seen = { parts: 0, newest: 0, answers: new Map() };
 
 const latestOf = (thread: Thread): Comment => thread.last ?? thread.first;
 
-const threadsOf = (list: Listed): Thread[] => list.pages.flatMap((part) => part.threads);
+const threadsOf = (list: Listed): Thread[] => joined(list);
 
 function seenIn(list: Listed, was: Seen): Seen {
   const threads = threadsOf(list);

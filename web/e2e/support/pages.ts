@@ -1,6 +1,16 @@
 import { type Browser, expect, type Page } from "@playwright/test";
 
-import { at, call, newPerson, ORIGIN, pathOf, type Person, read, workspaceId } from "./app.ts";
+import {
+  at,
+  call,
+  itemsIn,
+  newPerson,
+  ORIGIN,
+  pathOf,
+  type Person,
+  read,
+  workspaceId,
+} from "./app.ts";
 
 /** The workspace that these helpers are about: the one that `claim(page, person, "Family")` makes. */
 const SLUG = "family";
@@ -84,8 +94,7 @@ async function spaces(page: Page): Promise<unknown[]> {
   const { body } = await call(page, `GET ${W}/spaces`, {
     path: { workspace_id: await workspaceId(page, SLUG) },
   });
-  const all: unknown[] = Array.isArray(body) ? body : [];
-  return all;
+  return itemsIn(body);
 }
 
 /** The id of a team space, to put pages in. */

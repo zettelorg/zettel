@@ -5,14 +5,14 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::blocks::small_number;
 use crate::body::left_out;
 use crate::lists::up_to;
 use crate::newtypes::wire_bytes;
+use crate::parts::wire_list;
 use crate::text::{is_single_line, wire_text};
 use crate::{
-    Day, PageId, PageNode, PageTitle, SpaceId, SpaceName, TagId, TagName, Timestamp, UserId,
-    WrongField,
+    Day, ListLimit, PageId, PageNode, PageTitle, SpaceId, SpaceName, TagId, TagName, Timestamp,
+    UserId, WrongField,
 };
 
 wire_text! {
@@ -188,11 +188,6 @@ impl SearchCursor {
     }
 }
 
-small_number! {
-    /// How many pages a search gives at most.
-    SearchLimit(u8, "u8"), "the limit of a search", 1..=20
-}
-
 /// What to search for, and where. Nothing of it is needed: without any of it, it is a list of the pages that were edited
 /// last. A page has to fit everything that is said. Of the things in one list it has to fit one, and `tags` and `tag_ids`
 /// are one list. One that names something the reader cannot see fits no page.
@@ -255,11 +250,11 @@ pub struct SearchRequest {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub after: Option<SearchCursor>,
-    /// Left out, it is 20.
+    /// How many pages at most, 1 to 20. Left out, it is 20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
-    pub limit: Option<SearchLimit>,
+    pub limit: Option<ListLimit>,
 }
 
 impl SearchRequest {
@@ -416,14 +411,12 @@ pub enum IndexProgress {
     Building { percent: u32 },
 }
 
-/// Up to 20 pages, or as many as were asked for. There is no total: it would count pages that the reader cannot see.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct SearchResponse {
-    pub hits: Vec<SearchHit>,
-    pub read_as: Vec<ReadAs>,
-    pub index: IndexState,
-    /// Where this part ends, to ask for the next one with; `null` on the last part.
-    pub next: Option<SearchCursor>,
+wire_list! {
+    /// The pages that were found. There is no total: it would count pages that the reader cannot see.
+    SearchResponse of SearchHit, after SearchCursor, at most 20, {
+        read_as: Vec<ReadAs>,
+        index: IndexState,
+    }
 }
 
 /// The search index of a workspace. How many pages it has is not said: an admin would learn how many private ones
