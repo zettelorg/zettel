@@ -13,7 +13,7 @@ import {
 import { expectAccessible } from "./support/axe.ts";
 import { join, ownSpace, row } from "./support/pages.ts";
 import { slowProxy } from "./support/slow-proxy.ts";
-import { asFile, trilium } from "./support/trilium-export.ts";
+import { asFile, losing, trilium } from "./support/trilium-export.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 const ben = { name: "Ben", email: "ben@example.org", password: "tr0ub4dor and three more" };
@@ -182,13 +182,19 @@ test("5. an export in Markdown is refused in words that say what to do, and chan
   await expect(step(page, "Start with an export from Trilium")).toBeFocused();
 });
 
-test("6. a report that is discarded imports nothing", async ({ page }) => {
+test("6. a long report scrolls beside the sidebar, and one that is discarded imports nothing", async ({
+  page,
+}) => {
   await signIn(page, ana);
   const pagesBefore = await call(page, `GET ${W}/tree`, {
     path: { workspace_id: await workspaceId(page, "family") },
   });
-  await upload(page, "third.zip", trilium());
+  await upload(page, "third.zip", losing());
   await expect(step(page, "What will be imported")).toBeVisible({ timeout: 30_000 });
+  // Each line of what is lost has a word for a screen reader alone, also below the end of the window.
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await expect(page.getByText(/^\d+× times/).last()).not.toBeInViewport();
+  await expectFits(page);
   await discard(page);
   const pagesAfter = await call(page, `GET ${W}/tree`, {
     path: { workspace_id: await workspaceId(page, "family") },

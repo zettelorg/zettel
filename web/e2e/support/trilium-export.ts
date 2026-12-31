@@ -125,3 +125,16 @@ export const asFile = (name: string, buffer: Buffer) => ({
   mimeType: "application/zip",
   buffer,
 });
+
+/** An export of one note that does not come over whole, so that its report has a line for each thing that is lost. */
+export function losing(): Buffer {
+  const body =
+    `<p><a href="javascript:void 0">A link that is not safe</a></p>` +
+    `<p><img src="not-in-the-export.png"></p><p><!-- A remark --><video src="film.mp4"></video></p>` +
+    `<form><input value="typed"></form>`;
+  const meta = { formatVersion: 2, appVersion: "0.99.0", files: [text("clipped", "Clipped")] };
+  return zip([
+    ["!!!meta.json", Buffer.from(JSON.stringify(meta))],
+    ["Clipped.html", Buffer.from(page("Clipped", body))],
+  ]);
+}
