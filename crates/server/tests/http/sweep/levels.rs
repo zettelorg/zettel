@@ -15,15 +15,15 @@ use zettel_export::Manifest;
 use zettel_test_support::fixtures::Actor;
 
 use super::world::Credential;
-use super::{Case, Promise, Sweep};
+use super::{Case, Origin, Promise, Sweep};
 use crate::support::Answer;
 
 /// Only for a route that is written, and says a level.
-pub(super) async fn check(case: &Case, promise: &Promise) -> Result<()> {
+pub(super) async fn check(origin: &Origin, case: &Case, promise: &Promise) -> Result<()> {
     let Some(needed) = promise.level else {
         return Ok(());
     };
-    let sweep = Sweep::new(case, promise).await?;
+    let sweep = Sweep::new(origin, case, promise).await?;
     let checked = compare(&sweep, needed).await;
     sweep.db.close().await?;
     checked

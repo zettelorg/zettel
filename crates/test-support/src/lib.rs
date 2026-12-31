@@ -48,7 +48,7 @@ pub use page_client::PageClient;
 pub use plans::looked_at;
 pub use proxy::Proxy;
 pub use template::{MIGRATOR, TEMPLATE_DB, build_template, migrations};
-pub use test_db::{TestDb, unreachable_pool};
+pub use test_db::{Original, TestDb, unreachable_pool};
 pub use until::{
     AS_LONG_AS_IT_TAKES, Seen, passes, patience, until, until_equal, until_found, until_seen,
     until_some, until_within, wait_until,
