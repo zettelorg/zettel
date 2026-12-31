@@ -78,6 +78,20 @@ describe("whether there is help", () => {
     expect(api.calls(AGREE)[0]?.body).toEqual({ origin: "https://api.example.org" });
     help.end();
   });
+
+  it("does not wait for how it stands after the person has agreed", async () => {
+    let asked = 0;
+    const { help } = helped({
+      // The first answer comes, and then none.
+      [STANDING]: () => (asked++ === 0 ? on({ state: "missing" }) : new Promise(() => undefined)),
+      [AGREE]: () => null,
+    });
+    help.want();
+    await waitFor(() => expect(help.standing()).toMatchObject({ is: "asks" }));
+    expect(await help.agree()).toBeNull();
+    expect(help.standing()).toEqual({ is: "ready" });
+    help.end();
+  });
 });
 
 describe("a suggestion", () => {
@@ -111,6 +125,14 @@ describe("a suggestion", () => {
           [`GET ${ONE}`]: () => now("", { state: "failed", why: "too_long" }, 2),
         },
         /Mark less of it/,
+      ],
+      [
+        {
+          [`POST ${HELP}`]: () => now("", { state: "running" }, 1),
+          [`GET ${ONE}`]: () =>
+            now("", { state: "over_limit", resets_at: testTime("2026-12-29T00:00:00Z") }, 2),
+        },
+        /used what there is for a day/,
       ],
       [
         {

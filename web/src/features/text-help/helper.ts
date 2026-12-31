@@ -74,7 +74,9 @@ export class Helper implements TextHelp {
     if (known?.state !== "on") return null;
     const { workspace_id } = this.#path;
     const problem = await (await work()).agreeTo(workspace_id, known.destination);
-    await this.#client.invalidateQueries({ queryKey: keys.assistant(workspace_id) });
+    // The server has it. Whoever waits for how it stands now could wait for as long as they are offline.
+    if (problem === null) this.#tell(READY);
+    void this.#client.invalidateQueries({ queryKey: keys.assistant(workspace_id) });
     return problem;
   };
 

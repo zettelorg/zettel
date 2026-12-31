@@ -152,6 +152,15 @@ impl AppState {
         self.but(|parts| parts.fetcher = Some(fetcher))
     }
 
+    /// The same that answers so many questions and writes so many texts at a time. The others wait.
+    #[must_use]
+    pub fn with_answers_at_once(self, places: usize) -> Self {
+        self.but(|parts| {
+            let assistant = Assistant::new(parts.config.secret_key.as_ref());
+            parts.assistant = Arc::new(assistant.with_places(places));
+        })
+    }
+
     /// The same with event sockets that a test can hold back and announce things to.
     #[cfg(test)]
     pub(crate) fn with_event_sockets(self, event_sockets: EventSockets) -> Self {

@@ -75,7 +75,7 @@ impl Destination {
 }
 
 /// The go-ahead for one call to a provider: what may go in it, and where it goes. Nothing else may, and
-/// nowhere else. Only [`Db::go_on_with_ai_turn`] and [`Db::begin_text_help`] give one, for a person who has asked, who has agreed to that
+/// nowhere else. Only [`Db::go_on_with_ai_turn`] and [`Db::go_on_with_text_help`] give one, for a person who has asked, who has agreed to that
 /// address, on a server whose admin has AI turned on. So whoever has one has all of that.
 #[derive(Debug)]
 pub struct MaySend {

@@ -129,7 +129,7 @@ impl Stage {
         .await
     }
 
-    fn turns(&self) -> String {
+    pub(super) fn turns(&self) -> String {
         format!("/assistant/conversations/{}/turns", self.conversation.0)
     }
 

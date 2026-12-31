@@ -95,34 +95,103 @@ fn an_answer_has_room_for_what_it_is_and_no_more_than_the_model_reads() {
 
 #[test]
 fn an_answer_is_the_text_alone() {
+    let cleaned = |wrote, source| cleaned(wrote, source, BareFence::Wrapping).to_owned();
     for (wrote, text) in [
         ("The plan.", "The plan."),
         ("Here is the corrected text:\n\nThe plan.", "The plan."),
-        ("Sure! Here's a better one:\nThe plan.", "The plan."),
+        (
+            "Sure! Here\u{2019}s a better version:\nThe plan.",
+            "The plan.",
+        ),
+        ("**Here is the translation:**\n\nThe plan.", "The plan."),
         ("```markdown\nThe plan.\n```", "The plan.\n"),
         ("```\nThe plan.\n```\n", "The plan.\n"),
-        ("Here is it:\n```\nThe plan.\n```", "The plan.\n"),
+        (
+            "Here is the edited text:\n```\nThe plan.\n```",
+            "The plan.\n",
+        ),
         ("<text>\nThe plan.\n</text>", "The plan.\n"),
         // While it comes.
         ("```markdown\nThe pl", "The pl"),
         ("<text>\nThe pl", "The pl"),
-        // What is meant stays.
-        (
-            "Here is the plan. It is good:\n\n- Go",
-            "Here is the plan. It is good:\n\n- Go",
-        ),
         ("```rust\nfn main() {}\n```", "```rust\nfn main() {}\n```"),
         (
             "```\na\n```\n\nand\n\n```\nb\n```",
             "```\na\n```\n\nand\n\n```\nb\n```",
         ),
     ] {
-        let source = if wrote.contains("It is good") {
-            "Here is the plan. It is good:\n"
-        } else {
-            "Teh plan."
-        };
-        assert_eq!(cleaned(wrote, source), text, "{wrote}");
+        assert_eq!(cleaned(wrote, "Teh plan."), text, "{wrote}");
     }
     assert_eq!(cleaned("```\nls\n```", "```\nsl\n```\n"), "```\nls\n```");
+}
+
+/// Whatever is taken off here is taken off the page by whoever replaces their text with it.
+#[test]
+fn a_first_line_of_the_text_stays() {
+    for wrote in [
+        "Hier sind drei Punkte:\n\n- Eins",
+        "Here are the reasons:\n\n- One",
+        "Here is the plan:\n\n- Go",
+        "Here's what we need:\n\n- Milk",
+        "Sure things:\n\n- Tax",
+        "Of course we go:\n\n- By train",
+        "Of course!\nWe are coming.",
+        "Voici la version corrigée :\n\n- Un",
+        "Shopping:\n\n- Milk",
+        "Here is a long list of everything that was said about the new version of the plan:\n\n- One",
+    ] {
+        for source in ["Teh plan.", "- one\n- two"] {
+            assert_eq!(cleaned(wrote, source, BareFence::Wrapping), wrote);
+        }
+    }
+    // Its own text begins so.
+    let own = "Here is the corrected version:\n\n- Go";
+    for source in [
+        "Here is teh corrected version:\n\n- Go",
+        "Voici le texte corrig\u{e9} :\n",
+    ] {
+        assert_eq!(cleaned(own, source, BareFence::Wrapping), own);
+    }
+}
+
+#[test]
+fn a_fence_is_code_for_whoever_has_asked_for_code() {
+    let code = "```\nls -l\n```";
+    let fence = |task, wish| BareFence::of(&asked(task, wish, None));
+    let own = fence(TextTask::Own, Some("Write the command"));
+    assert_eq!(cleaned(code, "How do I list files?", own), code);
+    assert_eq!(
+        cleaned("```markdown\nThe plan.\n```", "Teh plan.", own),
+        "The plan.\n"
+    );
+    let fixed = fence(TextTask::Correct, None);
+    assert_eq!(cleaned(code, "sl -l", fixed), "ls -l\n");
+}
+
+/// What a model is told is no proof that it does so, but what it is not told it cannot do.
+#[test]
+fn a_model_is_told_what_belongs_to_its_task() {
+    let system = |task, wish| wording(&asked(task, wish, None), "teh plan").system;
+    for (task, wish) in [
+        (TextTask::Correct, None),
+        (TextTask::Shorten, None),
+        (TextTask::Own, Some("Make a table")),
+    ] {
+        let system = system(task, wish);
+        for told in ["middle of a sentence", "`&#32;`", "`<br>`"] {
+            assert!(system.contains(told), "{task:?}: {told}");
+        }
+    }
+    assert!(system(TextTask::Shorten, None).contains("leave out items and rows"));
+    assert!(!system(TextTask::Shorten, None).contains("Change nothing"));
+    assert!(
+        system(TextTask::Own, Some("Make a table"))
+            .contains("Change the structure if you are asked")
+    );
+    let on = wording(&asked(TextTask::Continue, None, None), "We left.").text;
+    assert!(on.contains("begin a new one"), "{on}");
+    let french = wording(&asked(TextTask::Translate, None, Some("French")), "Yes.").text;
+    for told in ["names", "code", "in that language already"] {
+        assert!(french.contains(told), "{told}");
+    }
 }

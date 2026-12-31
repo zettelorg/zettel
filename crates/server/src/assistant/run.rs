@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use time::OffsetDateTime;
-use tokio::time::{interval, sleep};
+use tokio::time::sleep;
 use zettel_ai::chat::{Calls, Chat, End, Heard};
 use zettel_ai::took::Meter;
 use zettel_ai::{Address, Side};
@@ -21,6 +21,7 @@ use zettel_db::assistant::{
 };
 
 use super::call::{Call, Unheard, took};
+use super::course::Course;
 use super::inside::ForPerson;
 use super::live::{Live, Seat};
 use super::look::Looking;
@@ -32,9 +33,6 @@ use crate::{AppState, Lane};
 /// older than `LONGEST_TURN` for lost.
 const LONGEST: Duration = Duration::from_secs(12 * 60);
 const _: () = assert!(LONGEST.as_secs() < zettel_db::assistant::LONGEST_TURN.as_secs());
-
-/// How often it is asked while a model writes whether the question may still be answered.
-const LOOK_AGAIN: Duration = Duration::from_secs(5);
 
 /// How often the end of a question is stored if the database does not take it, and how long after each other.
 const TRIES: u32 = 5;
@@ -90,20 +88,9 @@ impl Asked {
     /// Asks until it is over.
     async fn work(&mut self, live: &Live<StoredTurn>, used: &mut Tokens) -> WhyOver {
         let state = self.state.clone();
-        let halted = async {
-            tokio::select! {
-                () = live.is_not_wanted() => TurnEnd::Stopped,
-                () = state.shutdown().cancelled() => TurnEnd::Interrupted,
-                () = sleep(LONGEST) => failed(AiTurnFailure::NotReached),
-            }
-        };
-        let mut halted = std::pin::pin!(halted);
-        let place = tokio::select! {
-            place = state.assistant().places.acquire() => place,
-            end = &mut halted => return Some(end),
-        };
-        let Ok(_place) = place else {
-            return Some(TurnEnd::Interrupted);
+        let mut course = match Course::begin(&state, live, LONGEST).await {
+            Ok(course) => course,
+            Err(end) => return Some(end),
         };
         let side = Address::parse(self.turn.used().origin.as_str());
         let side = side.map_or(Side::Outside, |address| address.side());
@@ -120,26 +107,16 @@ impl Asked {
             self.tell(live, &may);
             let sent = talk.weight(may.earlier());
             let meter = Meter::default();
-            let heard = tokio::select! {
-                heard = self.ask(&talk, &may, (live, &meter)) => heard,
-                end = &mut halted => Err(Unheard::Over(Some(end))),
-            };
+            let heard = self.ask(&mut course, &talk, &may, (live, &meter)).await;
             let took = took(&heard, &meter, sent);
             *used = used.and(took);
             let from_before = may.from_before().to_vec();
             self.settle(*may, took).await;
-            let heard = match heard {
+            let heard = match calls_in(heard) {
                 Ok(heard) => heard,
-                Err(Unheard::Broke(why)) => return Some(failed(why)),
-                Err(Unheard::Over(over)) => return over,
+                Err(over) => return over,
             };
             talk.writes_at_most(heard.most_tokens);
-            match heard.end {
-                End::Done => return Some(TurnEnd::Done),
-                End::CutOff => return Some(TurnEnd::CutOff),
-                End::Declined => return Some(TurnEnd::Declined),
-                End::Calls => {}
-            }
             // What a model says before it looks something up is not the answer, which begins anew.
             live.begin_anew();
             if talk.calls() == Calls::NotNow && talk.take_the_tools() {
@@ -150,9 +127,9 @@ impl Asked {
                 // It calls what it does not have, or it wants something and does not say what.
                 return Some(failed(AiTurnFailure::BadAnswer));
             }
-            tokio::select! {
-                () = self.look_up(heard, &mut talk, (live, &from_before)) => {}
-                end = &mut halted => return Some(end),
+            let look_up = self.look_up(heard, &mut talk, (live, &from_before));
+            if let Err(end) = course.unless_halted(look_up).await {
+                return Some(end);
             }
         }
     }
@@ -193,6 +170,7 @@ impl Asked {
     /// Asks the model once.
     async fn ask(
         &self,
+        course: &mut Course<'_>,
         talk: &Talk,
         may: &MaySend,
         (live, meter): (&Live<StoredTurn>, &Meter),
@@ -213,25 +191,14 @@ impl Asked {
             may,
             meter,
         };
-        call.ask(&chat, |text| live.write(text), self.is_over())
+        let look = async || match self.state.db().is_ai_turn_over(&self.turn).await? {
+            None => Ok(None),
+            Some(Over::End(end)) => Ok(Some(Some(end))),
+            Some(Over::NotThere) => Ok(Some(None)),
+        };
+        course
+            .ask(&call, &chat, |text| live.write(text), look)
             .await
-    }
-
-    /// Returns as soon as the question may not be answered any more.
-    async fn is_over(&self) -> WhyOver {
-        let mut again = interval(LOOK_AGAIN);
-        // The first one is at once, and that was asked just now.
-        again.tick().await;
-        loop {
-            again.tick().await;
-            match self.state.db().is_ai_turn_over(&self.turn).await {
-                Ok(None) => {}
-                Ok(Some(Over::End(end))) => return Some(end),
-                Ok(Some(Over::NotThere)) => return None,
-                // The next call asks again, and so does the end.
-                Err(error) => tracing::warn!(%error, "nobody can say whether a question may go on"),
-            }
-        }
     }
 
     async fn look_up(
@@ -307,6 +274,20 @@ impl Asked {
             sleep(BETWEEN_TRIES).await;
         }
         tracing::error!("the end of a question to the assistant is not stored");
+    }
+}
+
+/// What the model wants to look up, or how the question is over with what it has written.
+fn calls_in(heard: Result<Heard, Unheard<WhyOver>>) -> Result<Heard, WhyOver> {
+    let heard = heard.map_err(|unheard| match unheard {
+        Unheard::Broke(why) => Some(failed(why)),
+        Unheard::Over(over) => over,
+    })?;
+    match heard.end {
+        End::Calls => Ok(heard),
+        End::Done => Err(Some(TurnEnd::Done)),
+        End::CutOff => Err(Some(TurnEnd::CutOff)),
+        End::Declined => Err(Some(TurnEnd::Declined)),
     }
 }
 

@@ -5,11 +5,13 @@ use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_ai_mock::{Misbehaviour, Step};
-use zettel_api::{AiTurnFailure, ApiErrorCode, Block, PageId, TextHelpNow, TextHelpState};
+use zettel_api::{
+    AiTurnFailure, AiTurnNow, ApiErrorCode, Block, PageId, TextHelpNow, TextHelpState,
+};
 use zettel_test_support::until;
 
 use super::questions::Stage;
-use crate::support::Answer;
+use crate::support::{Answer, App};
 use crate::tenancy::send;
 
 const SITE: &str = "https://example.org/secret-plan";
@@ -109,7 +111,7 @@ async fn marked_text_comes_back_changed_with_all_that_it_led_to() -> Result<()> 
     for protocol in ["compatible", "claude"] {
         stage.speaks(protocol).await?;
         stage.provider.script([say(
-            "Here is the text:\n\nThe [plan](https://link.invalid/1) of [@Someone](zettel:user/1)\n\n- Milk\n",
+            "Here is the corrected text:\n\nThe [plan](https://link.invalid/1) of [@Someone](zettel:user/1)\n\n- Milk\n",
         )]);
         let now = stage
             .helped(json!({ "task": "correct", "blocks": blocks }))
@@ -319,5 +321,52 @@ async fn a_model_that_does_what_a_text_says_leads_nowhere() -> Result<()> {
     for alive in ["\"href\"", "mention", "\"image\"", "page_link"] {
         ensure!(!answer.contains(alive), "{alive}: {answer}");
     }
+    stage.close().await
+}
+
+/// Only so many are answered at a time, and the others wait for minutes. What held when somebody asked says nothing about
+/// the moment in which their text goes out.
+#[tokio::test]
+async fn whoever_has_waited_for_a_place_is_asked_about_after_that() -> Result<()> {
+    let stage = Stage::new().await?;
+    let app = App::with_state(stage.app.state()?.clone().with_answers_at_once(1));
+    let member = &stage.world.a.member;
+    stage.provider.misbehave(Misbehaviour::Pause);
+    let question = json!({ "question": "When is it due?" });
+    let uri = stage.uri(&stage.turns());
+    let first = send(&app, member, Method::POST, &uri, question).await?;
+    assert_eq!(first.status, StatusCode::ACCEPTED);
+    let first: AiTurnNow = first.json()?;
+    let asked = async || Ok(!stage.provider.got().is_empty());
+    until("the only place is taken", asked).await?;
+    let counted = async || {
+        let sql = "SELECT coalesce(sum(counted), 0)::text FROM ai_usage";
+        stage.db.texts(sql, &[]).await
+    };
+    let before = counted().await?;
+
+    let help = stage.uri(&stage.help(stage.pages.root));
+    let body = json!({ "task": "improve", "blocks": marked(&stage) });
+    let begun = send(&app, member, Method::POST, &help, body).await?;
+    assert_eq!(begun.status, StatusCode::ACCEPTED);
+    let mut now: TextHelpNow = begun.json()?;
+    // It waits, and what it will take of the day is not taken yet.
+    assert_eq!(counted().await?, before);
+    let sql = "UPDATE spaces SET assistant = 'closed'";
+    stage.db.run(sql, &[]).await?;
+    stage.provider.misbehave(None);
+    let stop = format!("{uri}/{}/stop", first.turn.id.0);
+    let stopped = send(&app, member, Method::POST, &stop, Value::Null).await?;
+    assert_eq!(stopped.status, StatusCode::NO_CONTENT);
+    while now.state == TextHelpState::Running {
+        let read = format!("{help}/{}?seen={}", now.id.0, now.revision.get());
+        now = send(&app, member, Method::GET, &read, Value::Null)
+            .await?
+            .json()?;
+    }
+    assert_eq!(now.state, failed(AiTurnFailure::SwitchedOff));
+    let sent = stage.sent();
+    ensure!(!sent.iter().any(|it| it.contains("Teh")), "{sent:?}");
+    app.stop().await;
     stage.close().await
 }
