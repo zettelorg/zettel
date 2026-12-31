@@ -32,6 +32,8 @@ use crate::title_words::TitleWords;
 pub(crate) struct Segment {
     /// Its place among the segments of a view.
     pub(crate) number: usize,
+    /// Its place among all that the index has, those without a page for this person included.
+    pub(crate) reader_number: usize,
     pub(crate) columns: Columns,
     /// The pages that this person can read.
     pub(crate) readable: Arc<Docs>,
@@ -42,6 +44,9 @@ pub(crate) struct Segment {
     title: Words,
     title_words: Arc<TitleWords>,
     text: Words,
+    headings: Words,
+    tagged: Words,
+    comments: Words,
     /// Beginnings of words, as if they were words.
     starts: Words,
     /// Words by list. No other field is searched for a beginning or for something similar.
@@ -66,6 +71,12 @@ pub(crate) enum Part {
     Title,
     /// Anywhere, titles included.
     Text,
+    /// In a heading.
+    Headings,
+    /// In the name of a tag.
+    Tags,
+    /// In what people say about the page.
+    Comments,
 }
 
 struct Words {
@@ -75,7 +86,7 @@ struct Words {
 
 impl Segment {
     pub(crate) fn open(
-        number: usize,
+        (number, reader_number): (usize, usize),
         reader: &SegmentReader,
         fields: &Fields,
         readable: Arc<Docs>,
@@ -88,11 +99,15 @@ impl Segment {
         };
         Ok(Self {
             number,
+            reader_number,
             columns: Columns::open(reader)?,
             readable,
             title: words(fields.title)?,
             title_words,
             text: words(fields.text)?,
+            headings: words(fields.headings)?,
+            tagged: words(fields.tagged)?,
+            comments: words(fields.comments)?,
             starts: words(fields.starts)?,
             vocabulary: words(fields.vocabulary)?,
             endings: words(fields.endings)?,
@@ -111,6 +126,9 @@ impl Segment {
         match part {
             Part::Title => &self.title,
             Part::Text => &self.text,
+            Part::Headings => &self.headings,
+            Part::Tags => &self.tagged,
+            Part::Comments => &self.comments,
         }
     }
 
@@ -156,6 +174,8 @@ impl Segment {
                     self.visit(info, pages, &mut visit)
                 })
             }
+            // These have few words, but no list of them. So whoever asks names the words, see `ReadableView::times`.
+            (Part::Headings | Part::Tags | Part::Comments, WordEnd::Open) => Ok(()),
             (Part::Title, WordEnd::Open) => {
                 let words = self.title_words.beginning_with(&self.lists, token);
                 let mut words = words.into_iter();
@@ -326,6 +346,7 @@ impl Segment {
                 let words = self.title_words.beginning_with(&self.lists, token);
                 tokens.extend(words.into_iter().map(str::to_owned));
             }
+            (Part::Headings | Part::Tags | Part::Comments, WordEnd::Open) => {}
             (Part::Text, WordEnd::Open) => {
                 self.each_word(Look::FromStart, Beginning(token), |word, info, pages| {
                     if self.is_on_any(info, pages, |doc| docs.has(doc))? {

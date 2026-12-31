@@ -5,21 +5,31 @@ use std::sync::Arc;
 
 use tantivy::DocId;
 use zettel_find::constants::PLACES;
-use zettel_find::{Seen, Share, Term, Terms, WordEnd, nearness};
+use zettel_find::{Seen, Share, Term, TermSet, Terms, WordEnd, nearness, passage, presence};
 
-use crate::answers::inside;
+use crate::answers::{Answers, inside};
 use crate::docs::Docs;
 use crate::forms::{Stored, stored};
 use crate::matches::Expected;
 use crate::segment::{Part, Segment};
 use crate::view::ReadableView;
 
+/// How the words of a page stand to each other.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Near {
+    pub(crate) nearness: Share,
+    /// See [`passage`].
+    pub(crate) passage: TermSet,
+    /// How much of the query the page has, now that this is known.
+    pub(crate) present: Share,
+}
+
 /// How near the terms are on each of `pages`, by segment and page.
 pub(crate) fn all_nearness(
     view: &ReadableView,
     terms: &Terms,
-    pages: &[Expected],
-) -> tantivy::Result<HashMap<(usize, DocId), Share>> {
+    (pages, answers): (&[Expected], &[Answers]),
+) -> tantivy::Result<HashMap<(usize, DocId), Near>> {
     let mut near = HashMap::new();
     for segment in &view.segments {
         let mut docs = segment.no_docs();
@@ -31,10 +41,34 @@ pub(crate) fn all_nearness(
         for (number, term) in terms.terms.iter().enumerate() {
             sight.look_for(view, segment, number, term)?;
         }
-        let pages = sight.on.into_iter();
-        near.extend(pages.map(|(doc, seen)| ((segment.number, doc), nearness(seen, terms))));
+        let answers = answers.get(segment.number);
+        for (doc, seen) in sight.on {
+            let mut loose = TermSet::NONE;
+            seen.iter().for_each(|seen| loose.insert(seen.term));
+            let passage = passage(seen.clone(), segment.columns.words(doc), terms);
+            let elsewhere = answers.map_or(TermSet::NONE, |answers| answers.outside_text(doc));
+            let found = Near {
+                nearness: nearness(seen, terms),
+                passage: passage.with(by_person(answers, doc)),
+                // What stands for a term is looked at once the page is read.
+                present: presence(passage.with(elsewhere), loose, terms, |_| 1.0),
+            };
+            near.insert((segment.number, doc), found);
+        }
     }
     Ok(near)
+}
+
+/// The terms that are the name of whoever made a page. They stand nowhere in it.
+fn by_person(answers: Option<&Answers>, doc: DocId) -> TermSet {
+    let mut found = TermSet::NONE;
+    let terms = answers.into_iter().flat_map(|answers| &answers.terms);
+    for (number, term) in terms.enumerate() {
+        if term.by_person.has(doc) {
+            found.insert(number);
+        }
+    }
+    found
 }
 
 /// Where the terms are seen on some pages of a segment.

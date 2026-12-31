@@ -22,6 +22,7 @@ pub(super) fn page(number: u32, title: &str) -> Page<'_> {
         version: Version(id(number + 100)),
         list: AccessListId(id(1)),
         space: SpaceId(id(1)),
+        parent: None,
         author: None,
         tags: &[],
         edited: now,
@@ -29,6 +30,7 @@ pub(super) fn page(number: u32, title: &str) -> Page<'_> {
         title,
         names: &[],
         body: &[],
+        comments: &[],
     }
 }
 

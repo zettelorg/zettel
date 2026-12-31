@@ -15,11 +15,12 @@ use zettel_text::is_word_token;
 
 use crate::broken::{Broken, reading};
 use crate::effort::Effort;
-use crate::forms::{Inside, Shares, Stored, Times, both, count, stored};
+use crate::forms::{Inside, Proofs, Stored, Times, both, count, stored};
 use crate::listed::{Beginning, BeginningLike};
 use crate::people::People;
 use crate::schema::{Fields, reversed};
 use crate::segment::{Look, Part, Segment};
+use crate::tree::Tree;
 
 /// The index as one person may see it at one moment.
 ///
@@ -30,6 +31,7 @@ use crate::segment::{Look, Part, Segment};
 /// Make one for each search. What it reads it remembers.
 pub struct ReadableView {
     pub(crate) segments: Vec<Segment>,
+    pub(crate) tree: Arc<Tree>,
     pub(crate) fields: Fields,
     pub(crate) people: People,
     pages: u32,
@@ -41,7 +43,7 @@ pub struct ReadableView {
 
 struct Memory {
     times: HashMap<Asked, Arc<Times>>,
-    in_titles: HashMap<Asked, Arc<Shares>>,
+    in_titles: HashMap<Asked, Arc<Proofs>>,
     /// The first words with a beginning. A query has few unfinished words, so there is always room.
     beginnings: HashMap<String, Arc<[String]>>,
     /// The words that are like a typed one: few, and at most two answers for each word of a query.
@@ -85,7 +87,7 @@ enum What {
 
 impl ReadableView {
     pub(crate) fn new(
-        segments: Vec<Segment>,
+        (segments, tree): (Vec<Segment>, Arc<Tree>),
         (fields, people): (Fields, People),
         most_answers: usize,
         effort: Arc<Effort>,
@@ -96,6 +98,7 @@ impl ReadableView {
             .sum();
         Self {
             segments,
+            tree,
             fields,
             people,
             pages,
@@ -169,7 +172,17 @@ impl ReadableView {
         end: WordEnd,
     ) -> tantivy::Result<Arc<Times>> {
         let what = What::Token(token.to_owned(), end);
-        self.remembered(segment, part, what, || segment.times(part, token, end))
+        match (part, end) {
+            // Beginnings are found by themselves in titles and in all of a page. Of the rest the first words with that
+            // beginning are taken.
+            (Part::Headings | Part::Tags | Part::Comments, WordEnd::Open) => {
+                let words = self.beginning_with(token)?;
+                self.remembered(segment, part, what, || segment.times_of_any(part, &words))
+            }
+            (_, WordEnd::Whole) | (Part::Title | Part::Text, WordEnd::Open) => {
+                self.remembered(segment, part, what, || segment.times(part, token, end))
+            }
+        }
     }
 
     fn remembered(
@@ -209,7 +222,7 @@ impl ReadableView {
         segment: &Segment,
         typed: &Pattern,
         likeness: Likeness,
-    ) -> tantivy::Result<Arc<Shares>> {
+    ) -> tantivy::Result<Arc<Proofs>> {
         let what = What::Answer(typed.clone(), likeness);
         let asked = Asked(segment.number, Part::Title, what);
         if let Some(shares) = self.memory().in_titles.get(&asked) {
@@ -387,6 +400,10 @@ impl Vocabulary for ReadableView {
 
     fn count_forms(&self, stem: &str) -> u32 {
         self.count_all(&Form::Stem(stem.to_owned()))
+    }
+
+    fn count_akin(&self, word: &str) -> u32 {
+        self.count_all(&Form::Akin(word.to_owned()))
     }
 
     fn similar(&self, word: &str, most: Errors, end: WordEnd, first: FirstLetter) -> Vec<Similar> {

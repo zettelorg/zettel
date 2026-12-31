@@ -57,7 +57,7 @@ fn lines(text: &SearchText) -> Vec<String> {
     let stored = SearchText::from_stored(text.to_stored().to_owned());
     let line = |block: zettel_text::Block<'_>| match block.kind {
         BlockKind::Heading => format!("# {}", block.text),
-        BlockKind::Text => block.text.to_owned(),
+        BlockKind::Text | BlockKind::Tag | BlockKind::Comment => block.text.to_owned(),
     };
     stored.lines().map(line).collect()
 }

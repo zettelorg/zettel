@@ -162,13 +162,14 @@ async fn only_what_is_shown_or_changed_is_read() -> Result<()> {
             let name = new(&format!("Common {knows} {round}"))?.name;
             db.edit_tag(&owner, common, &TagEdit::Rename { name })
                 .await?;
-            costs("renaming", 4 * all).await?;
+            // Search has to read all of them again.
+            costs("renaming", 8 * all).await?;
         }
     }
     let mut left = counter.read().await?;
     db.delete_tag(&owner, common).await?;
     left = counter.read().await? - left;
-    assert!(left <= 10 * all, "deleting reads {left} rows");
+    assert!(left <= 13 * all, "deleting reads {left} rows");
     db.close().await;
     stage.close().await.context("closing")
 }

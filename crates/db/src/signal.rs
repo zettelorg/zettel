@@ -113,6 +113,9 @@ pub enum WorkspaceSignal {
     /// know all tags is told only if they can read one of them. The pages are in `Pages` only if somebody puts
     /// a tag on them or takes it off, not if the tag is deleted: there may be a hundred thousand.
     TagsChanged(Vec<AccessListId>),
+    /// Search has to read these pages again, and nobody else hears of it: something that is found by them has another
+    /// name, such as a tag, and is told of by itself. There may be a hundred thousand.
+    SearchedAnew(Vec<PageId>),
     /// What these pages have of their properties changed, and nothing else about them. They are on this list,
     /// which a value never changes. Browsers hear of it apart from `Pages`, so that a ticked box makes nobody
     /// fetch the node of its page.
@@ -137,6 +140,7 @@ impl WorkspaceSignal {
     pub fn in_search(&self) -> &[PageId] {
         match self {
             Self::BodyProjected(page) => std::slice::from_ref(page),
+            Self::SearchedAnew(page_ids) => page_ids,
             Self::Pages(
                 PageSet::Appeared { page_ids, .. }
                 | PageSet::Disappeared { page_ids, .. }

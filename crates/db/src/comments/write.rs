@@ -26,6 +26,7 @@ use super::rows::{named, read_body, told};
 use super::told::{Written, tell_people};
 use crate::body::BodyRef;
 use crate::codec::decode;
+use crate::search::touch_search;
 use crate::tree::{LivePage, announce_changed};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Clock, Db, DbError, PageAccess, Refusal, Scope, WorkspaceAudit};
@@ -268,9 +269,11 @@ async fn said_before(
     Ok(told(body, &names_of(tx, &scope, &named).await?))
 }
 
-/// The last step of every change to the comments of a page: whoever reads the page hears that it has changed.
+/// The last step of every change to the comments of a page: whoever reads the page hears that it has changed, and search
+/// reads it again, because a page is found by what people say about it.
 async fn commit_on(mut tx: WorkspaceTx, page: &LivePage) -> Result<(), DbError> {
     page.belongs_to(&tx)?;
+    touch_search(&mut tx, &[page.page_id()]).await?;
     announce_changed(&mut tx, [(page.page_id(), page.list().effective())]);
     tx.commit().await
 }

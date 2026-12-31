@@ -8,7 +8,7 @@ use zettel_find::{Step, Terms, Typing};
 use zettel_index::{Candidate, Filters, Index, ReadableView};
 use zettel_search_eval::corpus::{Block, Corpus, Page, ana_can_read};
 use zettel_search_eval::data::{independent_queries, queries};
-use zettel_search_eval::texts::{Known, Row, lists_of_ana, page_id};
+use zettel_search_eval::texts::{Known, More, Row, lists_of_ana, page_id};
 use zettel_search_eval::titles::all;
 
 /// Pages of all workspaces.
@@ -78,6 +78,15 @@ fn everything(view: &ReadableView, known: &Known, text: &str) -> Everything {
     everything
 }
 
+/// What a page is tagged with. Of a page that Ana cannot read it is nowhere else.
+fn tag_of(page: &Page) -> &'static str {
+    if ana_can_read(page.list) {
+        ["garden", "Taxes", "backup"][usize::try_from(page.number % 3).unwrap()]
+    } else {
+        "Marigold quellbrook"
+    }
+}
+
 struct Workspace {
     index: Index,
     known: Known,
@@ -103,7 +112,7 @@ impl Workspace {
                             title,
                             ..page.clone()
                         },
-                        Vec::new(),
+                        More::default(),
                     )
                     .unwrap();
             }
@@ -113,7 +122,14 @@ impl Workspace {
                 } else {
                     Vec::new()
                 };
-                known.put(&mut writer, page.clone(), names).unwrap();
+                let more = More {
+                    names,
+                    // Above many a page is one that Ana cannot read, and above that one another that she can.
+                    parent: page.number.checked_sub(1 + page.number % 13),
+                    tags: vec![tag_of(page).to_owned()],
+                    comments: vec![format!("Is that the {}?", page.author)],
+                };
+                known.put(&mut writer, page.clone(), more).unwrap();
             }
             writer.commit().unwrap();
         }

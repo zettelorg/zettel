@@ -28,6 +28,7 @@ fn page<'a>(
         version: Version(id(number)),
         list: AccessListId(id(list)),
         space: SpaceId(id(1)),
+        parent: None,
         author: None,
         tags: &[],
         edited: time,
@@ -35,6 +36,7 @@ fn page<'a>(
         title,
         names: &[],
         body,
+        comments: &[],
     }
 }
 

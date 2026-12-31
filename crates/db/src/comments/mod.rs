@@ -21,9 +21,9 @@ pub use place::PlacedThread;
 pub(crate) use place::{confirm_marks, confirmed};
 pub use read::TO_READ_COMMENTS;
 pub(crate) use read::{
-    comment_of, not_there, readable_comments, readable_threads, said_columns, there,
+    comment_of, not_there, readable_comments, readable_threads, said_columns, said_in, there,
     thread_by_page, threads_on_readable, writers_before,
 };
-pub(crate) use rows::{SaidRow, Stored, shown};
+pub(crate) use rows::{SaidRow, Stored, plain_text, shown};
 pub(crate) use standing::{Standing, store_standing};
 pub(crate) use under_way::{Confirmed, Placings};

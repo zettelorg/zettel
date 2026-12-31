@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use tantivy::DocId;
 use zettel_find::constants::BY_PERSON;
-use zettel_find::{InText, Mean, Outlook, Share, Tally, Term, Terms, strength};
+use zettel_find::{Evidence, InText, Mean, Outlook, Proof, Share, Tally, Term, Terms};
 
 use crate::answers::{Answers, TermAnswers};
 use crate::segment::Segment;
@@ -20,6 +20,8 @@ struct Best {
     /// Of how many words of the title that answer is made.
     words: usize,
     text: Share,
+    /// The title of a page above has it.
+    is_above: bool,
 }
 
 /// The answers of one page to all terms.
@@ -27,6 +29,8 @@ struct Best {
 struct Sum {
     title: Tally,
     text: Mean,
+    /// What the pages above it have.
+    above: Mean,
     present: Mean,
     /// The best run of typed words. This one is no sum.
     verbatim: Share,
@@ -97,7 +101,7 @@ impl Answers {
     }
 
     /// How strong each term is in the text of a page.
-    pub(crate) fn strengths(&self, doc: DocId) -> Vec<Share> {
+    pub(crate) fn strengths(&self, doc: DocId) -> Vec<Option<Proof>> {
         self.terms.iter().map(|term| term.strength(doc)).collect()
     }
 }
@@ -105,21 +109,22 @@ impl Answers {
 impl TermAnswers {
     /// Finds the best answers of the pages in `range`.
     fn best(&self, range: &Range<DocId>, best: &mut [Best]) {
-        for (doc, share) in within(&self.words, range) {
-            on(best, range, *doc, |best| best.in_title(*share, 1));
+        for (doc, proof) in within(&self.words, range) {
+            on(best, range, *doc, |best| best.in_title(proof.share(), 1));
         }
-        for (times, credit, words) in &self.in_titles {
+        for (times, proof, words) in &self.in_titles {
             for (doc, _) in within(times, range) {
-                on(best, range, *doc, |best| best.in_title(*credit, *words));
-            }
-        }
-        for (times, credit) in &self.in_texts {
-            for (doc, times) in within(times, range) {
-                let strength = of(*times, *credit);
                 on(best, range, *doc, |best| {
-                    best.text = best.text.max(strength)
+                    best.in_title(proof.share(), *words)
                 });
             }
+        }
+        for in_texts in &self.in_texts {
+            in_texts.each(within(&in_texts.all, range), |doc, proof| {
+                on(best, range, doc, |best| {
+                    best.text = best.text.max(proof.share())
+                });
+            });
         }
         let by_person = self.by_person.iter_from(range.start);
         for doc in by_person.take_while(|doc| *doc < range.end) {
@@ -127,27 +132,19 @@ impl TermAnswers {
                 best.text = best.text.max(BY_PERSON)
             });
         }
+        let above = self.above.iter_from(range.start);
+        for doc in above.take_while(|doc| *doc < range.end) {
+            on(best, range, doc, |best| best.is_above = true);
+        }
     }
 
     /// How strong the term is in the text of a page.
-    fn strength(&self, doc: DocId) -> Share {
-        let mut best = Share::NONE;
-        for (times, credit) in &self.in_texts {
-            if let Ok(at) = times.binary_search_by_key(&doc, |(doc, _)| *doc)
-                && let Some((_, times)) = times.get(at)
-            {
-                best = best.max(of(*times, *credit));
-            }
-        }
-        if self.by_person.has(doc) {
-            best = best.max(BY_PERSON);
-        }
-        best
+    fn strength(&self, doc: DocId) -> Option<Proof> {
+        let by_person = self.by_person.has(doc);
+        let by_person = by_person.then(|| Proof::new(Evidence::Whole, BY_PERSON));
+        let in_texts = self.in_texts.iter().filter_map(|in_texts| in_texts.on(doc));
+        in_texts.chain(by_person).reduce(Proof::or)
     }
-}
-
-fn of(times: u32, credit: Share) -> Share {
-    strength(usize::try_from(times).unwrap_or(usize::MAX), credit)
 }
 
 impl Best {
@@ -163,8 +160,12 @@ impl Sum {
     fn add(&mut self, number: usize, term: &Term, best: Best) {
         self.title.add(number, term, (best.title, best.words));
         self.text.add(best.text.get(), term);
-        if !(best.title.is_none() && best.text.is_none()) {
+        let is_own = !(best.title.is_none() && best.text.is_none());
+        if is_own || best.is_above {
             self.present.add(Share::ALL.get(), term);
+        }
+        if best.is_above {
+            self.above.add(Share::ALL.get(), term);
         }
     }
 
@@ -181,11 +182,12 @@ impl Sum {
             words: segment.columns.words(doc),
         };
         let body = match look_in {
-            LookIn::Everything => Some(body),
+            LookIn::Everything | LookIn::AllButComments => Some(body),
             LookIn::Titles => None,
         };
         let present = self.present.of_required(terms);
         let named = segment.columns.named(doc);
-        self.title.outlook(terms, named, body, present)
+        self.title
+            .outlook(terms, named, (self.above, body), present)
     }
 }

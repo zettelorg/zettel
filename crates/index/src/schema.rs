@@ -10,9 +10,13 @@ use tantivy::schema::{
 };
 use uuid::Uuid;
 use zettel_find::constants::COMPOUND_WORD;
-use zettel_text::{Place, TitleWord, is_word_token, page_tokens, title_words};
+use zettel_text::{
+    Block, BlockKind, Place, TitleWord, initials, initials_token, is_word_token, page_tokens,
+    title_words,
+};
 
 use crate::bounds::{Counted, Coverage, within};
+use crate::columns::{NOWHERE, key_of};
 use crate::listed::ListCode;
 use crate::page::Page;
 use crate::starts::starts;
@@ -20,7 +24,7 @@ use crate::tokens::{BY_LIST, Encoder, NAME, by_list};
 
 /// The version of what this module writes. Bump it with every change to that; all indexes are then built
 /// again. A new version of Tantivy or of the analyzer does the same by itself.
-pub const INDEX_FORMAT: u32 = 2;
+pub const INDEX_FORMAT: u32 = 3;
 
 /// The longest name that is stored in one piece, in bytes. It is far longer than a title can be.
 const LONGEST_NAME: usize = 4_096;
@@ -37,8 +41,13 @@ pub(crate) struct Fields {
     pub(crate) called: Field,
     /// The words of the title and of the other names.
     pub(crate) title: Field,
-    /// All words: title, names, headings and text. So a query can have some here and some there.
+    /// All words: title, names, tags, headings, text and comments. So a query can have some here and some there.
     pub(crate) text: Field,
+    /// The words of the headings once more, and those of the names of tags and of the comments: where a word is says how
+    /// much the page is about it.
+    pub(crate) headings: Field,
+    pub(crate) tagged: Field,
+    pub(crate) comments: Field,
     /// The first letters of these words, see [`crate::starts`].
     pub(crate) starts: Field,
     /// The words of the text, and those inside names, by list, see [`crate::listed`].
@@ -56,6 +65,8 @@ pub(crate) struct Fields {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Numbers<T> {
     pub(crate) page: [T; 2],
+    /// The page that it is in, or [`NOWHERE`].
+    pub(crate) parent: [T; 2],
     pub(crate) version: [T; 2],
     pub(crate) edited: T,
     pub(crate) created: T,
@@ -70,6 +81,7 @@ pub(crate) struct Numbers<T> {
 /// What the numbers are called.
 pub(crate) const NUMBERS: Numbers<&str> = Numbers {
     page: ["page_high", "page_low"],
+    parent: ["parent_high", "parent_low"],
     version: ["version_high", "version_low"],
     edited: "edited",
     created: "created",
@@ -99,6 +111,9 @@ pub(crate) fn schema() -> (Schema, Fields) {
         called: schema.add_bytes_field("called", id()),
         title: schema.add_text_field("title", words(placed)),
         text: schema.add_text_field("text", words(placed)),
+        headings: schema.add_text_field("headings", words(placed)),
+        tagged: schema.add_text_field("tagged", words(placed)),
+        comments: schema.add_text_field("comments", words(placed)),
         starts: schema.add_text_field("starts", words(IndexRecordOption::WithFreqs)),
         vocabulary: schema.add_text_field(
             "vocabulary",
@@ -112,6 +127,7 @@ pub(crate) fn schema() -> (Schema, Fields) {
         ),
         numbers: Numbers {
             page: NUMBERS.page.map(|name| schema.add_u64_field(name, FAST)),
+            parent: NUMBERS.parent.map(|name| schema.add_u64_field(name, FAST)),
             version: NUMBERS.version.map(|name| schema.add_u64_field(name, FAST)),
             edited: schema.add_i64_field(NUMBERS.edited, FAST),
             created: schema.add_i64_field(NUMBERS.created, FAST),
@@ -137,7 +153,7 @@ impl Fields {
             (self.space, page.space.0),
         ];
         ids.extend(page.author.map(|author| (self.author, author.0)));
-        ids.extend(page.tags.iter().map(|tag| (self.tag, tag.0)));
+        ids.extend(page.tags.iter().map(|(tag, _)| (self.tag, tag.0)));
         for (field, id) in ids {
             document.add_bytes(field, id.as_bytes());
         }
@@ -159,8 +175,14 @@ impl Fields {
 
         let numbers = &self.numbers;
         let halves = |id: Uuid| <[u64; 2]>::from(id.as_u64_pair());
-        for (fields, id) in [(numbers.page, page.id.0), (numbers.version, page.version.0)] {
-            for (field, half) in fields.into_iter().zip(halves(id)) {
+        let parent = page.parent.map_or(NOWHERE, key_of);
+        let ids = [
+            (numbers.page, halves(page.id.0)),
+            (numbers.parent, parent),
+            (numbers.version, halves(page.version.0)),
+        ];
+        for (fields, id) in ids {
+            for (field, half) in fields.into_iter().zip(id) {
                 document.add_u64(field, half);
             }
         }
@@ -176,11 +198,27 @@ impl Fields {
     fn add_words(&self, page: &Page<'_>, document: &mut TantivyDocument) -> (u64, Coverage) {
         let (body, coverage) = within(page.body);
         let mut counted = Counted::new(coverage);
-        let [mut title, mut text, mut beginnings] = [(); 3].map(|()| Encoder::default());
+        let mut title = Encoder::default();
+        let mut text = Encoder::default();
+        let mut beginnings = Encoder::default();
+        let mut headings = Encoder::default();
+        let mut tagged = Encoder::default();
+        let mut comments = Encoder::default();
         let mut in_title = BTreeSet::new();
         let (mut last, mut words) = (0, 0);
         let other_names = page.names.iter().map(String::as_str);
-        for token in page_tokens(page.title, other_names, body) {
+        let tags = page.tags.iter().map(|(_, name)| *name);
+        let tags = tags.map(|text| Block {
+            kind: BlockKind::Tag,
+            text,
+        });
+        let said = page.comments.iter();
+        let said = said.map(|text| Block {
+            kind: BlockKind::Comment,
+            text,
+        });
+        let blocks = tags.chain(body).chain(said);
+        for token in page_tokens(page.title, other_names, blocks) {
             if !counted.takes(&token) {
                 continue;
             }
@@ -193,14 +231,32 @@ impl Fields {
                         in_title.insert(token.lexeme);
                     }
                 }
+                Place::Tag => tagged.add(&token),
+                Place::Comment => comments.add(&token),
                 Place::Heading | Place::Text => {
+                    if token.place == Place::Heading {
+                        headings.add(&token);
+                    }
                     words += u64::from(token.position != last);
                     last = token.position;
                 }
             }
         }
+        for name in names(page) {
+            let words = title_words(name).words;
+            let words: Vec<&str> = words.iter().map(TitleWord::text).collect();
+            let shortened = initials(&words).into_iter();
+            shortened.for_each(|(text, _)| title.add_anywhere(&initials_token(&text)));
+        }
         document.add_text(self.title, title.text());
         document.add_text(self.text, text.text());
+        for (field, words) in [
+            (self.headings, headings),
+            (self.tagged, tagged),
+            (self.comments, comments),
+        ] {
+            document.add_text(field, words.text());
+        }
         document.add_text(self.starts, beginnings.text());
         let list = ListCode::new(page.list);
         // Nobody looks for a beginning of a stem.

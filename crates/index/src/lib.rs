@@ -75,6 +75,7 @@ mod starts;
 mod title_words;
 mod tokens;
 mod top;
+mod tree;
 mod view;
 mod wanted;
 
@@ -86,7 +87,7 @@ pub use broken::{Broken, Cause};
 pub use dated::{Dated, Order};
 pub use index::{Index, Size, WRITER_MEMORY, Writer};
 pub use lists::ReadableLists;
-pub use matches::{Candidate, Matches, Respelling};
+pub use matches::{Candidate, Elsewhere, Matches, Respelling};
 pub use open::{Opened, RebuildReason};
 pub use page::{Moment, Page, Stored, Tag, Version};
 pub use people::People;

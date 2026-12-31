@@ -18,6 +18,7 @@ type Column<T> = Arc<dyn ColumnValues<T>>;
 #[derive(Clone)]
 pub(crate) struct Columns {
     page: [Column<u64>; 2],
+    parent: [Column<u64>; 2],
     version: [Column<u64>; 2],
     edited: Column<i64>,
     created: Column<i64>,
@@ -29,6 +30,9 @@ pub(crate) struct Columns {
 /// A page's place in the order of ids.
 pub(crate) type Key = [u64; 2];
 
+/// The parent of a page at the top of a space. It is the id of no page.
+pub(crate) const NOWHERE: Key = [0, 0];
+
 impl Columns {
     pub(crate) fn open(segment: &SegmentReader) -> tantivy::Result<Self> {
         let fields = segment.fast_fields();
@@ -37,6 +41,7 @@ impl Columns {
         let id = |[high, low]: [&str; 2]| tantivy::Result::Ok([number(high)?, number(low)?]);
         Ok(Self {
             page: id(NUMBERS.page)?,
+            parent: id(NUMBERS.parent)?,
             version: id(NUMBERS.version)?,
             edited: time(NUMBERS.edited)?,
             created: time(NUMBERS.created)?,
@@ -48,6 +53,12 @@ impl Columns {
 
     pub(crate) fn key(&self, doc: DocId) -> Key {
         self.page.each_ref().map(|half| half.get_val(doc))
+    }
+
+    /// The page that it is in. `None` at the top of a space.
+    pub(crate) fn parent(&self, doc: DocId) -> Option<Key> {
+        let parent = self.parent.each_ref().map(|half| half.get_val(doc));
+        (parent != NOWHERE).then_some(parent)
     }
 
     pub(crate) fn page(&self, doc: DocId) -> PageId {

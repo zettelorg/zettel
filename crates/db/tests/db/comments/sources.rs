@@ -22,7 +22,8 @@ const TABLES: [&str; 6] = [
 /// workspace after `live_page` (`write.rs`, and `gone.rs` for what goes), make a thread about words be there
 /// with its mark or take it away without one (`place.rs`), say which threads stand on words of their page
 /// (`standing.rs`), look through everything for `zettel verify`, leave what is told of a thread that is not
-/// there out of an inbox that is thinned (`inbox/`), or remove a workspace.
+/// there out of an inbox that is thinned (`inbox/`), give the index of search what is there (`search/feed.rs`), or
+/// remove a workspace.
 #[test]
 fn the_tables_of_comments_are_named_in_these_files_alone() -> Result<()> {
     let mut found = BTreeSet::new();
@@ -41,6 +42,7 @@ fn the_tables_of_comments_are_named_in_these_files_alone() -> Result<()> {
         "inbox/notify.rs",
         "inbox/thin.rs",
         "removal.rs",
+        "search/feed.rs",
     ];
     assert_eq!(found, listed.map(str::to_owned).into());
     Ok(())

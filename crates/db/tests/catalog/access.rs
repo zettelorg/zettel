@@ -125,7 +125,7 @@ const DEFINITIONS: &[(&str, &str)] = &[
     ),
     (
         "pages.pages_new_search_version",
-        "CREATE TRIGGER pages_new_search_version BEFORE UPDATE OF title, other_names, icon, space_id, access_list_id, trashed_at, created_by, updated_at ON public.pages FOR EACH ROW WHEN (((((((((old.title IS DISTINCT FROM new.title) OR (old.other_names IS DISTINCT FROM new.other_names)) OR (old.icon IS DISTINCT FROM new.icon)) OR (old.space_id IS DISTINCT FROM new.space_id)) OR (old.access_list_id IS DISTINCT FROM new.access_list_id)) OR (old.trashed_at IS DISTINCT FROM new.trashed_at)) OR (old.created_by IS DISTINCT FROM new.created_by)) OR (old.updated_at IS DISTINCT FROM new.updated_at))) EXECUTE FUNCTION pages_new_search_version()",
+        "CREATE TRIGGER pages_new_search_version BEFORE UPDATE OF title, other_names, icon, space_id, parent_id, access_list_id, trashed_at, created_by, updated_at ON public.pages FOR EACH ROW WHEN ((((((((((old.title IS DISTINCT FROM new.title) OR (old.other_names IS DISTINCT FROM new.other_names)) OR (old.icon IS DISTINCT FROM new.icon)) OR (old.space_id IS DISTINCT FROM new.space_id)) OR (old.parent_id IS DISTINCT FROM new.parent_id)) OR (old.access_list_id IS DISTINCT FROM new.access_list_id)) OR (old.trashed_at IS DISTINCT FROM new.trashed_at)) OR (old.created_by IS DISTINCT FROM new.created_by)) OR (old.updated_at IS DISTINCT FROM new.updated_at))) EXECUTE FUNCTION pages_new_search_version()",
     ),
     (
         "pages.pages_parent_fkey",

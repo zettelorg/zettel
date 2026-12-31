@@ -50,6 +50,8 @@ fn rename(text: &str) -> Result<TagEdit> {
 /// The lists that go with the last change of a tag, about which nothing else was said.
 fn told_of_a_tag(signals: &mut Receiver<Arc<Committed>>) -> Result<Vec<AccessListId>> {
     let mut told = announced(signals)?;
+    // Search reads those pages again, and nobody else hears of that.
+    told.retain(|signal| !matches!(signal, WorkspaceSignal::SearchedAnew(_)));
     let Some(WorkspaceSignal::TagsChanged(mut lists)) = told.pop() else {
         bail!("nothing about tags");
     };

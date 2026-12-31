@@ -61,6 +61,13 @@ async fn it_changes_with_what_search_shows_or_asks_about_and_with_nothing_else()
         assert_eq!(version(pool, page).await? != before, changes, "{sql}");
     }
 
+    // To the top of the space that it is in. What is above a page answers a search as well.
+    let child = pages.child.0;
+    let before = version(pool, child).await?;
+    let up = "UPDATE pages SET parent_id = NULL, position = 'zz' WHERE id = $1";
+    sqlx::query(up).bind(child).execute(pool).await?;
+    assert_ne!(version(pool, child).await?, before);
+
     let restricted = pages.restricted.0;
     let list = "SELECT access_list_id FROM pages WHERE id = $1";
     let list = async || {
