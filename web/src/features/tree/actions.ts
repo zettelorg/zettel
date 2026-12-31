@@ -4,7 +4,8 @@ import { behaviourOf, errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { limits } from "@/api/limits";
 import { wasRefused, withCode } from "@/api/outcome";
-import { sayPlace } from "@/api/place";
+import { sayNewDatabase } from "@/api/new-database";
+import { type PagePlace, sayPlace } from "@/api/place";
 import { request } from "@/api/request";
 import type {
   ChangePage,
@@ -131,6 +132,23 @@ const typedIn = (op: PendingOp | null): PageTitle | null => (op?.op === "rename"
 function isBehind(error: unknown): boolean {
   const code = errorCode(error);
   return code === "title_changed" || code === "value_changed";
+}
+
+/** Makes a page, or a database, which is one as well. */
+function makePage(
+  path: { workspace_id: WorkspaceId },
+  place: PagePlace,
+  { title, kind }: Pick<PageNode, "title" | "kind">,
+): Promise<Page> {
+  return kind === "database"
+    ? request("POST /api/workspaces/{workspace_id}/databases", {
+        path,
+        body: sayNewDatabase(place, title),
+      })
+    : request("POST /api/workspaces/{workspace_id}/pages", {
+        path,
+        body: { ...sayPlace(place), title },
+      });
 }
 
 const onePage = (page: Page): Landed => ({ changed: [page], removed: [] });
@@ -275,8 +293,8 @@ export function treeActions(context: ActionContext): TreeActions {
     }
   };
 
-  const create = async ({ parent, order, title = "" }: CreateInput) => {
-    const node = placeholder(store.view().tree, parent, title);
+  const create = async ({ parent, order, title = "", kind = "page" }: CreateInput) => {
+    const node = { ...placeholder(store.view().tree, parent, title), kind };
     const typed = title === "" ? null : title;
     const page = await run(
       {
@@ -284,11 +302,7 @@ export function treeActions(context: ActionContext): TreeActions {
         queue: null,
         op: { op: "create", node, parent, order },
         typed,
-        send: () =>
-          request("POST /api/workspaces/{workspace_id}/pages", {
-            path,
-            body: { ...sayPlace({ parent, order }), title: node.title },
-          }),
+        send: () => makePage(path, { parent, order }, node),
         landed: onePage,
       },
       (error) => say(error, typed),

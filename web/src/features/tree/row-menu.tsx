@@ -7,6 +7,7 @@ import {
   Link2,
   PencilLine,
   Plus,
+  Table2,
   Trash2,
   UsersRound,
   X,
@@ -25,6 +26,7 @@ export interface MenuEvents {
   copyLink: (row: PageRow) => void;
   share: (row: PageRow) => void;
   add: (row: ItemRow) => void;
+  addDatabase: (row: ItemRow) => void;
   rename: (row: PageRow) => void;
   duplicate: (row: PageRow) => void;
   moveTo: (rows: readonly PageRow[]) => void;
@@ -45,8 +47,14 @@ function PageItems({ row, on }: { row: PageRow; on: MenuEvents }) {
   return (
     <>
       <MenuItem icon={Plus} onClick={() => on.add(row)}>
-        New page inside
+        {row.node.kind === "database" ? "New row" : "New page inside"}
       </MenuItem>
+      {/* What is in a database is one of its rows. */}
+      {row.node.kind === "page" && (
+        <MenuItem icon={Table2} onClick={() => on.addDatabase(row)}>
+          New database inside
+        </MenuItem>
+      )}
       <MenuItem
         icon={PencilLine}
         shortcut="F2"
@@ -129,9 +137,14 @@ export function RowMenu({ row, on, sharing }: RowMenuProps) {
   if (row === null) return <MenuItem disabled>This page is no longer there</MenuItem>;
   if (row.kind === "group") {
     return (
-      <MenuItem icon={Plus} onClick={() => on.add(row)}>
-        New page
-      </MenuItem>
+      <>
+        <MenuItem icon={Plus} onClick={() => on.add(row)}>
+          New page
+        </MenuItem>
+        <MenuItem icon={Table2} onClick={() => on.addDatabase(row)}>
+          New database
+        </MenuItem>
+      </>
     );
   }
   return (

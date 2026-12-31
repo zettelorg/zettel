@@ -22,10 +22,9 @@ export type BlockMakers = Partial<Record<Outside, (editor: Editor) => void>>;
  */
 export type BlockPreparers = Partial<Record<Outside, () => void>>;
 
-const OUTSIDE: readonly Outside[] = ["image", "file", "pageLink", "subpage"];
-
-/** The kind of block as one that needs something from outside, or `null` for one that does not. */
-const outsideOf = (is: Make["is"]): Outside | null => OUTSIDE.find((name) => name === is) ?? null;
+/** The kind of block as one that needs something from outside, or `null` for one that the text makes by itself. */
+const outsideOf = (is: Make["is"]): Outside | null =>
+  is === "text" || is === "divider" || is === "table" ? null : is;
 
 /** In a table cell there is room for text only. */
 const fitsCell = ({ make }: BlockChoice): boolean => make.is === "pageLink";

@@ -6,7 +6,7 @@ import { AppShell } from "@/ui";
 
 import { homeWorkspace } from "../landing";
 import { ShellFrame } from "../landmark";
-import { type PanelPlace, PanelSlotPlace } from "../panel-slot";
+import { type PanelPlace, PanelSlotPlace, type PanelWidth } from "../panel-slot";
 import { useMe } from "../session";
 import { SidebarSlotTargets } from "../sidebar-slot";
 import { TopbarSlotTarget } from "../topbar-slot";
@@ -61,18 +61,21 @@ function useEditorAhead(): void {
  * drawn in it is the screen's. `room` is what the shell gets as its panel, or nothing.
  */
 function usePanel() {
-  const [label, setLabel] = useState<string | null>(null);
+  const [shown, setShown] = useState<{ label: string; width: PanelWidth } | null>(null);
   const [target, setTarget] = useState<HTMLElement | null>(null);
-  const show = useCallback((name: string) => {
-    setLabel(name);
-    return () => setLabel(null);
+  const show = useCallback<PanelPlace["show"]>((label, width) => {
+    const mine = { label, width };
+    setShown(mine);
+    // Another panel can have taken the room meanwhile, and keeps it.
+    return () => setShown((now) => (now === mine ? null : now));
   }, []);
   const place = useMemo<PanelPlace>(() => ({ target, show }), [target, show]);
   const room =
-    label === null
+    shown === null
       ? {}
       : {
-          panelLabel: label,
+          panelLabel: shown.label,
+          panelWidth: shown.width,
           panel: <div ref={setTarget} className="flex min-h-0 flex-1 flex-col" />,
         };
   return { place, room };

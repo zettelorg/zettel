@@ -1,5 +1,5 @@
 import { act, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { parseId } from "@/api/boundary";
 import type { PageId } from "@/api/types";
@@ -71,6 +71,15 @@ function withLink(pages: PageDirectory, page: PageId): OpenPage {
     opened.editor.commands.insertContent({ type: "pageLink", attrs: { pageId: page } });
   });
   return opened;
+}
+
+/** What puts the block of a new page into the text is a file of its own, and is here before a test begins. */
+beforeAll(() => import("./subpageParts"));
+
+/** As many turns as it takes from a key to the page that it makes. */
+async function turns(): Promise<void> {
+  await vi.dynamicImportSettled();
+  for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
 }
 
 describe("a link to a page", () => {
@@ -154,7 +163,7 @@ describe("a sub-page", () => {
     await act(async () => {
       press(a, "Enter");
       sync();
-      await Promise.resolve();
+      await turns();
     });
     sync();
     // The tree learns of the new page a moment later, and the block follows it.
@@ -177,8 +186,9 @@ describe("a sub-page", () => {
     );
     const makePage = () =>
       act(async () => {
+        await turns();
         made.shift()?.();
-        await Promise.resolve();
+        await turns();
       });
     return { pages, makePage };
   }
@@ -212,14 +222,14 @@ describe("a sub-page", () => {
     const { pages, makePage } = slowWorkspace();
     const { a, b, sync } = openPair(["parent", ">child", "last"], [{ pages }]);
     caretAt(a, [0, 6]);
-    act(() => void addSubpage(a.editor, pages));
+    act(() => void addSubpage(a.editor, pages.createSubpage));
     caretAt(a, [2, 0]);
     await makePage();
     expect(shown(a)).toEqual(["parent", ">child", "pageBlock:", "", "last"]);
     expect(caret(a)).toEqual([4, 0]);
     // Somebody deletes the block it is asked in before the page is there.
     caretAt(a, [4, 4]);
-    act(() => void addSubpage(a.editor, pages));
+    act(() => void addSubpage(a.editor, pages.createSubpage));
     sync();
     act(() => {
       const { state, view } = b.editor;
@@ -242,7 +252,7 @@ describe("a sub-page", () => {
     act(() => {
       page.editor.setEditable(false);
     });
-    await act(() => addSubpage(page.editor, pages));
+    await act(() => addSubpage(page.editor, pages.createSubpage));
     expect(pages.createSubpage).not.toHaveBeenCalled();
     act(() => askForPage(page.editor));
     expect(shown(page)).toEqual(["a"]);
@@ -257,7 +267,7 @@ describe("a sub-page", () => {
     typeText(page, "/sub");
     await act(async () => {
       press(page, "Enter");
-      await Promise.resolve();
+      await turns();
     });
     expect(shown(page)).toEqual([""]);
   });

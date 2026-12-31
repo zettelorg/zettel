@@ -160,7 +160,7 @@ export interface PageRowProps extends Placed {
 function PageLink({ node, slug, made }: { node: PageNode; slug: string; made: boolean }) {
   const content = (
     <>
-      <PageGlyph icon={node.icon} />
+      <PageGlyph icon={node.icon} kind={node.kind} />
       <RowTitle title={node.title} />
     </>
   );
@@ -184,7 +184,7 @@ function PageButtons({ row, on }: { row: PageRow; on: RowEvents }): ReactNode {
       {place !== null && (
         <RowButton
           icon={Plus}
-          label={`New page in ${name}`}
+          label={`${row.node.kind === "database" ? "New row" : "New page"} in ${name}`}
           onClick={() => on.add(row.key, place)}
         />
       )}
@@ -213,7 +213,7 @@ export const PageRowView = memo(function PageRowView(props: PageRowProps) {
       <Twisty twist={row.twist} onToggle={() => on.toggle(row.key)} />
       {renaming ? (
         <>
-          <PageGlyph icon={node.icon} />
+          <PageGlyph icon={node.icon} kind={node.kind} />
           <RenameField
             page={node.id}
             title={node.title}

@@ -9,6 +9,7 @@ import { PageBody, useSaveState, type Maker } from "@/editor";
 import { Backlinks } from "@/features/backlinks";
 import { CommentsButton, PageComments, usePageComments } from "@/features/comments";
 import { PageHistory } from "@/features/history";
+import { PageProperties } from "@/features/properties";
 import { Recovery } from "@/features/recovery";
 import { Failures } from "@/features/settings";
 import {
@@ -23,6 +24,7 @@ import { pageIdOf, pageRef, useInTree, useTree } from "@/features/tree";
 import { Skeleton, VisuallyHidden } from "@/ui";
 
 import { usePageDirectory } from "./directory";
+import { DatabasePage } from "./database-page";
 import { Edited } from "./edited";
 import { PageHeader } from "./header";
 import { usePageLinks } from "./links";
@@ -42,6 +44,9 @@ const ADDRESS_FOLLOWS_AFTER_MS = 1000;
 /** The column of a page: as wide as a line of text reads well, with the page's margin around it. */
 const column =
   "mx-auto w-full max-w-[calc(var(--measure)+2*var(--page-gutter))] px-gutter pt-8 pb-24 shell:pt-14";
+
+/** The same for a database, whose columns take all the room that there is. */
+const wide = "w-full px-gutter pt-8 pb-24 shell:pt-10";
 
 /**
  * Keeps the address in step with the title, which it holds for people to read: once the title has
@@ -160,6 +165,7 @@ function LivePage({ node, maker }: LivePageProps) {
   if (history && !editable) setHistory(false);
   const save = useSaveState(node.id);
   const comments = usePageComments(node, false);
+  const talk = <PageComments node={node} pages={pages} trashed={false} comments={comments} />;
   return (
     <>
       <TopbarSlot>
@@ -174,11 +180,26 @@ function LivePage({ node, maker }: LivePageProps) {
         <PageMenu node={node} menu={menu} onHistory={openHistory} />
       </TopbarSlot>
       {history && editable && <PageHistory node={node} onClose={() => setHistory(false)} />}
-      <article className={column}>
+      <article className={node.kind === "database" ? wide : column}>
         <Failures of={menu.favorite.failures} />
         <PageHeader node={node} editable={editable} />
         <PageTags page={node.id} editable={editable} />
-        <PageComments node={node} pages={pages} trashed={false} comments={comments} />
+        <PageProperties node={node} editable={editable} isQuiet={node.kind === "database"} />
+        {node.kind === "page" && talk}
+        {node.kind === "database" && (
+          <>
+            <div className="mt-6 mb-8">
+              <DatabasePage
+                node={node}
+                editable={editable}
+                isTaken={comments.panel.is !== "closed"}
+                onBeside={() => comments.show({ is: "closed" })}
+              />
+            </div>
+            {/* The rows come first: they are what a database is opened for. */}
+            {talk}
+          </>
+        )}
         {/* The code of the editor is fetched when a page is first asked for. Until it is there,
             nothing stands in its place: its own skeleton follows at once. */}
         <Suspense>
@@ -198,7 +219,8 @@ function LivePage({ node, maker }: LivePageProps) {
             <Recovery page={node.id} level={node.level} unsent={save.unsent} />
           </Suspense>
         )}
-        <Subpages node={node} editable={editable} />
+        {/* What is in a database is one of its rows, and is up there. */}
+        {node.kind === "page" && <Subpages node={node} editable={editable} />}
         <Backlinks page={node.id} />
       </article>
     </>
@@ -224,6 +246,7 @@ function TrashedPage({ node, state, asked }: TrashedPageProps) {
         <TrashedBanner node={node} state={state} asked={asked} />
         <PageHeader node={node} editable={false} />
         <PageTags page={node.id} editable={false} />
+        <PageProperties node={node} editable={false} />
         <PageComments node={node} pages={null} trashed comments={comments} />
       </article>
     </>

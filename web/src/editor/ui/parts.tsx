@@ -100,6 +100,18 @@ const commented = (comments: TextComments | null, lazy: LazyFormat): AnyExtensio
         }),
       ];
 
+/** What makes a page from the text, or a link to one, where the pages are known. */
+function pageMakers(pages: PageDirectory | null): BlockMakers {
+  if (pages === null) return {};
+  const { createSubpage, createDatabase, open } = pages;
+  return {
+    pageLink: askForPage,
+    subpage: (editor) => void addSubpage(editor, createSubpage),
+    // The rows of a database are written on its own page, so it is opened there.
+    ...(createDatabase && { database: (editor) => void addSubpage(editor, createDatabase, open) }),
+  };
+}
+
 /** Every extension of this folder, and what each of them draws over the page. */
 export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
   const { pages = null, files = null, links = null, comments = null } = options;
@@ -111,10 +123,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
       image: (editor: Editor) => pickFiles(editor, uploads, "image", lazy),
       file: (editor: Editor) => pickFiles(editor, uploads, "file", lazy),
     }),
-    ...(pages && {
-      pageLink: askForPage,
-      subpage: (editor: Editor) => void addSubpage(editor, pages),
-    }),
+    ...pageMakers(pages),
   };
   // The menu of blocks begins to fetch what its entries for pictures and files open.
   const blocks = slashSource(makers, { image: lazy.want, file: lazy.want }, offersKind(links));

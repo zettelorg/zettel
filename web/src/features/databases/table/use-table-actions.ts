@@ -1,0 +1,163 @@
+import type { ClipboardEvent, KeyboardEvent } from "react";
+
+import type { PropertyValue } from "@/api/types";
+import { isTicked } from "@/api/values";
+import { TITLE } from "@/features/properties";
+
+import { useShown } from "../context";
+import type { TableContext } from "./context";
+import { type Cell, HEADER, only } from "./cursor";
+import { gridAction, type GridAction } from "./keys";
+import { type Line, newKey, rowKey } from "./lines";
+import type { GridState } from "./use-grid";
+import type { TableLines } from "./use-lines";
+import type { usePaste } from "./use-paste";
+
+interface Around {
+  table: TableLines;
+  grid: GridState;
+  paste: ReturnType<typeof usePaste>;
+  /** The line with the keyboard. */
+  active: Line | undefined;
+}
+
+/** Keys that are pressed in a menu or an editor of the table come by here as well, and are not meant. */
+const isOnCell = (target: EventTarget) =>
+  target instanceof HTMLElement && target.closest("[data-active]") === target;
+
+type Bare = "clear" | "open" | "undo" | "redo";
+
+/** What the keys, the pointer and the clipboard do in a table. */
+export function useTableActions({ table, grid, paste, active }: Around) {
+  const shown = useShown();
+  const { view, own, desk, sheet, rows, editable, isTouched, placeOf } = shown;
+  const { lines, columns, fold } = table;
+  const { cursor, editing } = grid;
+
+  const tick = (line: Extract<Line, { is: "row" }>, column: Cell["column"]) => {
+    const base = rows.valueOf(line.id, column);
+    const next: PropertyValue = { kind: "checkbox", ticked: !isTicked(base) };
+    void desk.writes.write({ page: line.id, column, kind: "checkbox", base, next });
+  };
+  /** Opens the editor of a cell, or does what a press on it does where there is none. */
+  const open = (cell: Cell, start: string | null) => {
+    const line = lines.find(({ key }) => key === cell.line);
+    if (line?.is === "group") fold(line.set);
+    if (!editable || (line?.is !== "row" && line?.is !== "new")) return;
+    const column = columns.find(({ id }) => id === cell.column);
+    if (line.is === "row" && column?.property?.kind === "checkbox") tick(line, column.id);
+    else grid.edit(cell, start);
+  };
+  /** Moves the row by one place, where the order is the one that people give by hand. */
+  const shiftRow = (by: 1 | -1) => {
+    if (!editable || active?.is !== "row" || (own.sorts ?? view.sorts).length > 0) return;
+    const ids = rows.sets.find(({ key }) => key === active.set)?.ids ?? [];
+    const at = ids.indexOf(active.id);
+    const after = ids[by === 1 ? at + 1 : at - 2];
+    if (by === 1 ? after === undefined : at <= 0) return;
+    const spot = after === undefined ? "start" : { after };
+    void desk
+      .move(sheet, active.id, { to: null, from: null, spot, isOrdered: true })
+      .catch(() => undefined);
+  };
+
+  /** Opens what the keyboard is on. The button in the header opens its menu by itself. */
+  const press = (start: string | null): boolean => {
+    if (cursor === null || cursor.at.line === HEADER) return false;
+    open(cursor.at, start);
+    return true;
+  };
+  const letGo = (): boolean => {
+    if (cursor === null || cursor.at === cursor.to) return false;
+    grid.go(only(cursor.at));
+    return true;
+  };
+  /** The actions that say nothing more than their name. */
+  const plain: Record<Bare, () => unknown> = {
+    clear: () => editable && paste.clear(),
+    open: () => active?.is === "row" && shown.onOpen(active.id),
+    undo: shown.undo,
+    redo: shown.redo,
+  };
+  /** `false`: nothing was done, and the browser does what it does with that key. */
+  const act = (action: GridAction): boolean => {
+    switch (action.do) {
+      case "move":
+      case "jump":
+      case "page":
+      case "next":
+        // Behind the last cell of a row, Tab goes on to whatever comes after the table.
+        return grid.move(action);
+      case "edit":
+        return press(action.start);
+      case "press":
+        return press(null);
+      case "let_go":
+        return letGo();
+      case "shift_row":
+        shiftRow(action.by);
+        return true;
+      case "clear":
+      case "open":
+      case "undo":
+      case "redo":
+        plain[action.do]();
+        return true;
+    }
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (editing !== null || !isOnCell(event.target) || event.nativeEvent.isComposing) return;
+    const action = gridAction(event);
+    if (action === null || !act(action)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const onClip = (event: ClipboardEvent, isCut: boolean) => {
+    if (editing !== null || !isOnCell(event.target)) return;
+    event.clipboardData.setData("text/plain", paste.copy());
+    event.preventDefault();
+    if (isCut && editable) paste.clear();
+  };
+
+  const onCell: TableContext["onCell"] = (cell, how) => {
+    if (editing !== null) return;
+    if (how.extends && cursor !== null) {
+      grid.go({ at: cursor.at, to: cell });
+      return;
+    }
+    grid.go(only(cell));
+    const line = lines.find(({ key }) => key === cell.line);
+    // A finger has no other way to a row, and whoever only reads has nothing to write in its name.
+    const opens = cell.column === TITLE && (isTouched || !editable);
+    if (line?.is === "row" && opens) shown.onOpen(line.id);
+    else open(cell, null);
+  };
+  const onReach: TableContext["onReach"] = (cell) => {
+    if (editing === null) grid.go(only(cell));
+  };
+  const onNew: TableContext["onNew"] = (set, title, onward) => {
+    const { id } = desk.add(sheet, placeOf(set), title);
+    grid.done({ line: newKey(set), column: TITLE }, "stay");
+    // The row goes on in its next cell. Otherwise the next one is typed.
+    if (onward === "next") {
+      grid.go(only({ line: rowKey(set, id), column: columns[1]?.id ?? TITLE }));
+    }
+  };
+  const events = {
+    // In the header the arrows go through the names, and do not open a menu.
+    onKeyDownCapture: (event: KeyboardEvent) => {
+      if (cursor?.at.line === HEADER) onKeyDown(event);
+    },
+    onKeyDown: (event: KeyboardEvent) => {
+      if (cursor?.at.line !== HEADER) onKeyDown(event);
+    },
+    onCopy: (event: ClipboardEvent) => onClip(event, false),
+    onCut: (event: ClipboardEvent) => onClip(event, true),
+    onPaste: (event: ClipboardEvent) => {
+      if (editing !== null || !editable || !isOnCell(event.target)) return;
+      event.preventDefault();
+      void paste.paste(event.clipboardData.getData("text/plain"));
+    },
+  };
+  return { events, onCell, onReach, onNew };
+}

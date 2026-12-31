@@ -37,7 +37,8 @@ export type Make =
   | { is: "image" }
   | { is: "file" }
   | { is: "pageLink" }
-  | { is: "subpage" };
+  | { is: "subpage" }
+  | { is: "database" };
 
 export interface BlockChoice {
   id: string;
@@ -217,6 +218,7 @@ const MEDIA: Row[] = [
     "child new page",
     { is: "subpage" },
   ],
+  ["database", "Database", "Table, board or calendar", Table, null, "rows", { is: "database" }],
 ];
 
 const COLOURS: Row[] = PALETTE.map((color) => [

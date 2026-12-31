@@ -1,0 +1,177 @@
+import { lazy, Suspense, useState } from "react";
+
+import { errorCode, errorMessage } from "@/api/errors";
+import type { OwnSetup } from "@/api/rows";
+import type { Database, PageId, PageNode, SearchRows, View, ViewId } from "@/api/types";
+import { UnsavedValues } from "@/features/properties";
+import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
+import { Callout, showToast, TabPanel, VisuallyHidden } from "@/ui";
+
+import { daysIn, firstWeekday, type Span, spanNow } from "./calendar/span";
+import { ShownDatabase, type Shown } from "./context";
+import type { Desk } from "./desk";
+import type { Undone } from "./history";
+
+import { fromStart } from "./setup/from-filters";
+import { firstTest } from "./setup/tests";
+import { TableView } from "./table/table-view";
+import { OwnBar, Toolbar } from "./toolbar";
+import { questionOf, rowsDependOn, useDeskView, useSheet } from "./use-database";
+import { useSetup } from "./use-setup";
+import { ViewTabs } from "./view-tabs";
+import { RowsState, Waiting } from "./waiting";
+
+const BoardView = lazy(async () => ({ default: (await import("./board/board-view")).BoardView }));
+const CalendarView = lazy(async () => ({
+  default: (await import("./calendar/calendar-view")).CalendarView,
+}));
+
+const nothing: OwnSetup = {};
+
+/** What is said about an undo. That it worked is to be seen, and is only read out. */
+function sayUndone(undone: Undone, verb: "undo" | "redo"): string {
+  if (undone.is === "done") return `${verb === "undo" ? "Undone" : "Done again"}: ${undone.what}`;
+  if (undone.is === "nothing") return `There is nothing to ${verb}.`;
+  const code = errorCode(undone.error);
+  const isTaken = code === "value_changed" || code === "title_changed";
+  showToast({
+    title: `Not changed back: ${undone.what}`,
+    description: isTaken ? "Somebody has changed it since." : errorMessage(undone.error),
+    tone: "danger",
+  });
+  return "";
+}
+
+/** The days that a calendar asks for, whole weeks. Any other view asks for none. */
+function withSpan(question: SearchRows, view: View, span: Span): SearchRows {
+  if (view.layout !== "calendar") return question;
+  const days = daysIn(span, firstWeekday());
+  const [from, to] = [days[0], days.at(-1)];
+  return {
+    ...question,
+    ...(from !== undefined && { from }),
+    ...(to !== undefined && { to }),
+  };
+}
+
+const missing: Record<NonNullable<View["missing"]>, string> = {
+  group_by: "The column that this board was grouped by is gone",
+  date_property: "The date that this calendar went by is gone",
+};
+
+/** The values that somebody has typed and that are not stored. They stay in sight whatever view is shown. */
+function Unsaved({ desk }: { desk: Desk }) {
+  const { unsaved } = useDeskView(desk);
+  return (
+    <UnsavedValues
+      unsaved={unsaved}
+      nameOf={({ page, column }) => `${desk.columnName(column)} of ${desk.titleOf(page)}`}
+      onAgain={({ change }) => void desk.writes.write(change, "anyway")}
+      onDrop={({ change }) => desk.drop(change)}
+    />
+  );
+}
+
+function Body({ layout }: { layout: View["layout"] }) {
+  switch (layout) {
+    case "table":
+      return <TableView />;
+    case "board":
+      return <BoardView />;
+    case "calendar":
+      return <CalendarView />;
+  }
+}
+
+export interface InViewProps {
+  database: Database;
+  node: PageNode;
+  view: View;
+  desk: Desk;
+  editable: boolean;
+  onOpen: (row: PageId) => void;
+  onView: (view: ViewId) => void;
+}
+
+/** One view, with its tools. Another view starts anew: what somebody has set for one is not carried over. */
+export function InView({ database, node, view, desk, editable, onOpen, onView }: InViewProps) {
+  const [own, setOwn] = useState<OwnSetup>(nothing);
+  const [filtering, setFiltering] = useState(false);
+  const [span, setSpan] = useState<Span>(() => spanNow("month"));
+  const [said, setSaid] = useState("");
+  const setup = useSetup(database);
+  const isNarrow = useMediaQuery(NARROW_QUERY);
+  const isCoarse = useMediaQuery("(pointer: coarse)");
+  const question = withSpan(questionOf(database, view, own), view, span);
+  // A calendar is read whole: a day that says nothing would look like one with nothing on it.
+  const first = view.layout === "calendar" ? 1000 : null;
+  const depends = rowsDependOn(database, view, question);
+  const [sheet, rows] = useSheet(desk, question, depends, first);
+
+  const groupedBy = database.columns.find(({ id }) => id === view.group_by);
+  const placeOf: Shown["placeOf"] = (set) => {
+    const group = rows.sets.find(({ key }) => key === set)?.group ?? null;
+    const inGroup =
+      group === null || groupedBy === undefined
+        ? null
+        : { property: groupedBy, value: group.value };
+    return { set, spot: "end", ...fromStart(database, { ...view, ...own }, inGroup) };
+  };
+  const shown: Shown = {
+    database,
+    node,
+    view,
+    own,
+    setOwn,
+    span,
+    setSpan,
+    desk,
+    sheet,
+    rows,
+    setup,
+    editable,
+    isTouched: isNarrow || isCoarse,
+    onOpen: (id) => {
+      const page = desk.pageOf(id);
+      if (page !== null) onOpen(page);
+    },
+    onFilter: (column) => {
+      const property = database.columns.find(({ id }) => id === column) ?? null;
+      setOwn({ ...own, filters: [...(own.filters ?? view.filters), firstTest(property)] });
+      setFiltering(true);
+    },
+    placeOf,
+    say: setSaid,
+    undo: () => void desk.history.undo().then((undone) => setSaid(sayUndone(undone, "undo"))),
+    redo: () => void desk.history.redo().then((undone) => setSaid(sayUndone(undone, "redo"))),
+  };
+  return (
+    <ShownDatabase value={shown}>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pb-1.5">
+        <ViewTabs database={database} setup={setup} editable={editable} onMade={onView} />
+        <Toolbar filtering={filtering} setFiltering={setFiltering} />
+      </div>
+      <OwnBar onMade={onView} />
+      {view.missing !== undefined && (
+        <Callout className="my-2">
+          {missing[view.missing]}, so the rows are shown as a table. Choose another column under
+          “View”, or bring that one back where columns are added.
+        </Callout>
+      )}
+      <Unsaved desk={desk} />
+      <TabPanel value={view.id} tabIndex={-1} className="outline-none">
+        {rows.state.is === "ready" || rows.sets.length > 0 ? (
+          <Suspense fallback={<Waiting />}>
+            <Body layout={view.layout} />
+          </Suspense>
+        ) : (
+          <Waiting />
+        )}
+        <RowsState />
+      </TabPanel>
+      <VisuallyHidden>
+        <span role="status">{said}</span>
+      </VisuallyHidden>
+    </ShownDatabase>
+  );
+}

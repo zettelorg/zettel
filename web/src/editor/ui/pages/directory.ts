@@ -29,6 +29,8 @@ export interface PageDirectory {
   open: (id: PageId) => void;
   /** Makes a page below the one that is open. */
   createSubpage: () => Promise<PageId>;
+  /** Makes a database there. Without it none is offered. */
+  createDatabase?: () => Promise<PageId>;
   /** The people who can be mentioned beside the pages. Without them nobody is offered. */
   people?: PeopleDirectory;
 }

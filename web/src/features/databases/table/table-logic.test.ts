@@ -1,0 +1,176 @@
+import { describe, expect, it } from "vitest";
+
+import { testId } from "@/test/ids";
+
+import { fromTable, layOut, toTable } from "./clip";
+import { type Cursor, type Grid, HEADER, kept, moved, only, rangeOf } from "./cursor";
+import { gridAction, type Pressed } from "./keys";
+import { linesOf } from "./lines";
+
+const press = (key: string, held: Partial<Pressed> = {}) =>
+  gridAction({ key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, ...held });
+
+const [a, b, c] = [1, 2, 3].map((n) => testId("PropertyId", n));
+const column = (n: number) => testId("PropertyId", n);
+const grid: Grid = {
+  lines: ["1", "2", "3", "4"].map((key) => ({ key })),
+  columns: [{ id: "title" }, { id: column(1) }, { id: column(2) }],
+  page: 3,
+};
+const at = (line: string, id: Cursor["at"]["column"]) => only({ line, column: id });
+
+describe("a key in a table", () => {
+  it.each([
+    ["ArrowDown", {}, { do: "move", lines: 1, columns: 0, extends: false }],
+    ["ArrowLeft", { shiftKey: true }, { do: "move", lines: 0, columns: -1, extends: true }],
+    ["ArrowDown", { ctrlKey: true }, { do: "jump", to: "bottom", extends: false }],
+    ["ArrowUp", { altKey: true }, { do: "shift_row", by: -1 }],
+    ["Tab", {}, { do: "next", by: 1 }],
+    ["Tab", { shiftKey: true }, { do: "next", by: -1 }],
+    ["Enter", {}, { do: "press" }],
+    ["Enter", { metaKey: true }, { do: "open" }],
+    ["x", {}, { do: "edit", start: "x" }],
+    ["X", { shiftKey: true }, { do: "edit", start: "X" }],
+    ["é", {}, { do: "edit", start: "é" }],
+    // A browser says of AltGr that both are held.
+    ["@", { ctrlKey: true, altKey: true }, { do: "edit", start: "@" }],
+    ["z", { ctrlKey: true }, { do: "undo" }],
+    ["Z", { metaKey: true, shiftKey: true }, { do: "redo" }],
+    ["y", { ctrlKey: true }, { do: "redo" }],
+    ["Delete", {}, { do: "clear" }],
+  ] as const)("%s with %j", (key, held, action) => expect(press(key, held)).toEqual(action));
+
+  it.each([
+    ["c", { ctrlKey: true }],
+    ["v", { metaKey: true }],
+    ["ArrowLeft", { altKey: true }],
+    ["d", { altKey: true }],
+    ["Shift", { shiftKey: true }],
+    ["F5", {}],
+  ])("%s with %j is the browser's", (key, held) => expect(press(key, held)).toBeNull());
+});
+
+describe("the cell that somebody is in", () => {
+  it("stops at the edges, and goes up to the names of the columns", () => {
+    const up = { do: "move", lines: -1, columns: 0, extends: false } as const;
+    expect(moved(grid, at("1", "title"), up)).toEqual(at(HEADER, "title"));
+    expect(moved(grid, at(HEADER, "title"), up)).toEqual(at(HEADER, "title"));
+    const right = { do: "move", lines: 0, columns: 1, extends: false } as const;
+    expect(moved(grid, at("1", column(2)), right)).toEqual(at("1", column(2)));
+  });
+
+  it("leaves the table with Tab behind the last cell of a row", () => {
+    const next = { do: "next", by: 1 } as const;
+    expect(moved(grid, at("2", column(1)), next)).toEqual(at("2", column(2)));
+    expect(moved(grid, at("2", column(2)), next)).toBeNull();
+    expect(moved(grid, at("2", "title"), { do: "next", by: -1 })).toBeNull();
+  });
+
+  it("marks a range from where it stands, without the header", () => {
+    const up = { do: "jump", to: "top", extends: true } as const;
+    const marked = moved(grid, at("3", column(1)), up);
+    expect(marked).toEqual({
+      at: { line: "3", column: column(1) },
+      to: { line: "1", column: column(1) },
+    });
+    if (marked === null) return;
+    const wider = moved(grid, marked, { do: "move", lines: -1, columns: 1, extends: true });
+    expect(wider && rangeOf(grid, wider)).toEqual({ lines: [0, 2], columns: [1, 2] });
+  });
+
+  it("is the same one when rows come above it, and its neighbour when its row goes", () => {
+    const more = { ...grid, lines: [{ key: "0" }, ...grid.lines] };
+    expect(kept(more, grid, at("3", "title"))).toEqual(at("3", "title"));
+    const fewer = { ...grid, lines: grid.lines.filter(({ key }) => key !== "3") };
+    expect(kept(fewer, grid, at("3", "title"))).toEqual(at("4", "title"));
+    const last = { ...grid, lines: grid.lines.slice(0, 1) };
+    expect(kept(last, grid, at("4", column(1)))).toEqual(at("1", column(1)));
+  });
+});
+
+describe("the lines of a table", () => {
+  const row = (n: number) => testId("PageId", n);
+  const group = { group: "x", value: "x", name: "X", count: 5, next: null };
+
+  it("have a place for every row that is not read yet, and one to type a new row in", () => {
+    const set = { key: "", group: null, count: 4, ids: [row(1)], missing: 2, tail: [row(9)] };
+    const lines = linesOf({ sets: [set], folded: [], mayAdd: true });
+    expect(lines.map(({ is }) => is)).toEqual(["row", "missing", "missing", "row", "new"]);
+    expect(new Set(lines.map(({ key }) => key)).size).toBe(5);
+  });
+
+  it("show of a folded group its name alone", () => {
+    const set = { key: "x", group, count: 5, ids: [row(1)], missing: 4, tail: [] };
+    const lines = linesOf({ sets: [set], folded: ["x"], mayAdd: true });
+    expect(lines).toEqual([{ is: "group", key: "x/group", set: "x", group, isFolded: true }]);
+  });
+});
+
+describe("a table on the clipboard", () => {
+  it("is read as a spreadsheet writes it", () => {
+    expect(fromTable('Name\tDue\r\n"two\nlines"\t2026-05-01\r\n')).toEqual([
+      ["Name", "Due"],
+      ["two\nlines", "2026-05-01"],
+    ]);
+    expect(fromTable("one")).toEqual([["one"]]);
+    expect(fromTable("a\t\t")).toEqual([["a", "", ""]]);
+    expect(fromTable('5" pipe\t"open')).toEqual([['5" pipe', '"open']]);
+  });
+
+  it("comes back as it was, whatever is in it", () => {
+    const signs = ["a", "\t", "\n", '"', " ", "ß", ""];
+    let seed = 7;
+    const next = (count: number) =>
+      (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) % count;
+    for (let turn = 0; turn < 500; turn += 1) {
+      const width = 1 + next(4);
+      const rows = Array.from({ length: 1 + next(4) }, () =>
+        Array.from({ length: width }, () =>
+          Array.from({ length: next(5) }, () => signs[next(signs.length)]).join(""),
+        ),
+      );
+      // An empty last line is what a spreadsheet ends with, and is taken for that.
+      if (rows.length > 1 && rows.at(-1)?.join("") === "" && width === 1) continue;
+      expect(fromTable(toTable(rows))).toEqual(rows);
+    }
+  });
+
+  it("goes over the cells from the marked one on, and into new rows below", () => {
+    const laid = layOut(
+      [
+        ["1", "2", "3"],
+        ["4", "5", "6"],
+      ],
+      {
+        lines: ["x"],
+        columns: [a, b],
+        marked: { lines: 1, columns: 1 },
+      },
+    );
+    expect(laid.cells).toEqual([
+      { line: "x", column: a, text: "1" },
+      { line: "x", column: b, text: "2" },
+    ]);
+    expect(laid.more).toEqual([
+      [
+        { column: a, text: "4" },
+        { column: b, text: "5" },
+      ],
+    ]);
+  });
+
+  it("puts one thing into every cell that is marked", () => {
+    const laid = layOut([["7"]], {
+      lines: ["x", "y", "z"],
+      columns: [a, b, c],
+      marked: { lines: 2, columns: 2 },
+    });
+    expect(laid.cells.map(({ line, column }) => [line, column])).toEqual([
+      ["x", a],
+      ["x", b],
+      ["y", a],
+      ["y", b],
+    ]);
+    expect(laid.more).toEqual([]);
+  });
+});

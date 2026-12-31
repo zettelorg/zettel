@@ -1,6 +1,7 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef } from "react";
 
+import { sayNewDatabase } from "@/api/new-database";
 import { request } from "@/api/request";
 import type { PageId, PageNode } from "@/api/types";
 import { useWorkspace } from "@/app/session";
@@ -88,6 +89,14 @@ export function usePageDirectory(page: PageId): PageDirectory {
         const made = await request("POST /api/workspaces/{workspace_id}/pages", {
           path: { workspace_id: workspace },
           body: { parent_page_id: page, title: "" },
+        });
+        return made.id;
+      },
+      createDatabase: async () => {
+        const place = { parent: { in: "page", page_id: page }, order: { to: "last" } } as const;
+        const made = await request("POST /api/workspaces/{workspace_id}/databases", {
+          path: { workspace_id: workspace },
+          body: sayNewDatabase(place, ""),
         });
         return made.id;
       },
