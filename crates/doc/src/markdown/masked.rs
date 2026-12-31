@@ -8,6 +8,7 @@
 //! What Markdown cannot say is not lost either, where a block is still the same one: see [`rewrite()`].
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 use uuid::Uuid;
 use zettel_api::{
@@ -15,6 +16,7 @@ use zettel_api::{
     kept_of_answer,
 };
 
+use super::addresses::{Address, in_words, is_words};
 use super::{Names, RenderError, Rewrite, RewriteError, parse, render, rewrite};
 use crate::blocks::lines_mut;
 
@@ -47,7 +49,7 @@ fn numbered<T: PartialEq>(all: &mut Vec<T>, item: T) -> usize {
 /// What the numbers stand for, by their places.
 #[derive(Debug, Clone, Default)]
 struct Held {
-    links: Vec<LinkHref>,
+    links: Vec<Address>,
     pages: Vec<PageId>,
     files: Vec<FileId>,
     /// Each mention by itself: the same person can be mentioned twice.
@@ -55,18 +57,102 @@ struct Held {
 }
 
 impl Held {
+    /// Puts a number in the place of every address in these pieces, which stand one behind the other, and of what each
+    /// link leads to. An address can go over several of them, when some of it is bold: each piece has its part of it, and
+    /// each part is a number of its own, so that all of them come back as they were.
+    fn hide_words(&mut self, pieces: &mut [Inline]) {
+        let spans = in_words(pieces);
+        let mut start = 0;
+        for piece in pieces {
+            let Inline::Text { text, marks } = piece else {
+                continue;
+            };
+            let place = start..start + text.len();
+            start = place.end;
+            let covered = |span: &Range<usize>| span.start <= place.start && span.end >= place.end;
+            let is_covered = spans.iter().any(covered);
+            let is_link = self.hide_link(text, marks, is_covered);
+            if !(is_link && is_covered) {
+                *text = self.without(text, &place, &spans);
+            }
+        }
+    }
+
+    /// Puts a number in the place of where a link leads, and of its words if these are an address. Whether it is a link.
+    fn hide_link(&mut self, text: &mut String, marks: &mut [Mark], is_address: bool) -> bool {
+        let href = marks.iter_mut().find_map(|mark| {
+            if let Mark::Link { href } = mark {
+                return Some(href);
+            }
+            None
+        });
+        let Some(href) = href else {
+            return false;
+        };
+        let address = Address {
+            href: Some(href.clone()),
+            said: is_address.then(|| text.clone()),
+        };
+        let Some(stand_in) = link(numbered(&mut self.links, address)) else {
+            return true;
+        };
+        if is_address {
+            *text = stand_in.as_str().to_owned();
+        }
+        *href = stand_in;
+        true
+    }
+
+    /// `text`, which stands at `place`, with a number for each part of a span in it.
+    fn without(&mut self, text: &str, place: &Range<usize>, spans: &[Range<usize>]) -> String {
+        let mut hidden = String::with_capacity(text.len());
+        let mut done = 0;
+        for span in spans {
+            let from = span.start.max(place.start) - place.start;
+            let to = span.end.min(place.end).saturating_sub(place.start);
+            if from >= to || from < done {
+                continue;
+            }
+            let said = Some(text[from..to].to_owned());
+            let number = numbered(&mut self.links, Address { href: None, said });
+            hidden.push_str(&text[done..from]);
+            hidden.push_str(&format!("{LINK}{}", number + 1));
+            done = to;
+        }
+        hidden + &text[done..]
+    }
+
+    /// The words with the addresses that were written in them.
+    fn show_text(&self, text: &str) -> String {
+        let mut shown = String::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(at) = rest.find(LINK) {
+            let behind = &rest[at + LINK.len()..];
+            let digits = behind.bytes().take_while(u8::is_ascii_digit).count();
+            let place = behind[..digits]
+                .parse()
+                .ok()
+                .and_then(|it: usize| it.checked_sub(1));
+            let said = place.and_then(|place| self.links.get(place)?.said.as_deref());
+            shown.push_str(&rest[..at]);
+            shown.push_str(said.unwrap_or(&rest[at..at + LINK.len() + digits]));
+            rest = &behind[digits..];
+        }
+        shown + rest
+    }
+
     fn hide_line(&mut self, line: &mut Vec<Inline>) {
+        for piece in line.iter_mut() {
+            if let Inline::Text { marks, .. } = piece {
+                marks.retain(|mark| !matches!(mark, Mark::Comment { .. }));
+            }
+        }
+        for pieces in line.chunk_by_mut(|one, next| is_words(one) && is_words(next)) {
+            self.hide_words(pieces);
+        }
         for piece in line {
             match piece {
-                Inline::Text { marks, .. } => {
-                    marks.retain(|mark| !matches!(mark, Mark::Comment { .. }));
-                    for mark in marks {
-                        if let Mark::Link { href } = mark {
-                            let place = numbered(&mut self.links, href.clone());
-                            *href = link(place).unwrap_or_else(|| href.clone());
-                        }
-                    }
-                }
+                Inline::Text { .. } => {}
                 Inline::Mention { id, user_id } => {
                     self.mentions.push((id.take(), *user_id));
                     *user_id = UserId(stand_in(self.mentions.len() - 1));
@@ -125,14 +211,14 @@ impl Held {
             return None;
         };
         let number: usize = address.strip_prefix(LINK)?.parse().ok()?;
-        self.links.get(number.checked_sub(1)?).cloned()
+        self.links.get(number.checked_sub(1)?)?.href.clone()
     }
 
     fn show_line(&self, line: &mut Vec<Inline>, told: &mut BTreeSet<usize>) {
         let shown = std::mem::take(line).into_iter().filter_map(|piece| {
             Some(match piece {
                 Inline::Text { text, marks } => Inline::Text {
-                    text: shortened(&text),
+                    text: self.show_text(&shortened(&text)),
                     marks: marks
                         .into_iter()
                         .filter_map(|mark| match mark {

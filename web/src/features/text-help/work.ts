@@ -11,7 +11,7 @@ import type {
 } from "@/api/types";
 import type { HelpStanding, HelpText, Suggestion, Wish } from "@/editor";
 import { hostOf, whose } from "@/features/ai-settings";
-import { failureWords, refusalWords } from "@/features/assistant";
+import { endWords, failureWords, refusalWords } from "@/features/assistant";
 
 /** What of help with the text is loaded when somebody first needs it. */
 
@@ -74,6 +74,8 @@ function endOf({ state, blocks }: TextHelpNow): Suggestion {
       return ended("This got too long, and ends here.");
     case "declined":
       return ended("The language model would not do this.");
+    case "over_limit":
+      return ended(endWords(state) ?? "");
     case "failed":
       return ended(
         state.why === "too_long"

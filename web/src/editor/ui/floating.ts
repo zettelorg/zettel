@@ -34,7 +34,8 @@ export function floatAt(
   const fitsBelow = below + height + EDGE <= window.innerHeight;
   const fitsAbove = above >= EDGE;
   const isBelow = side === "below" ? fitsBelow || !fitsAbove : !fitsAbove && fitsBelow;
-  const top = isBelow ? below : Math.max(EDGE, above);
+  // Where there is room on neither side, or the place is not in the window, it covers some of the text.
+  const top = Math.max(EDGE, Math.min(isBelow ? below : above, window.innerHeight - height - EDGE));
   const wanted = align === "center" ? (anchor.left + anchor.right) / 2 - width / 2 : anchor.left;
   const left = Math.max(EDGE, Math.min(wanted, window.innerWidth - width - EDGE));
   Object.assign(element.style, { top: `${top}px`, left: `${left}px` });
@@ -103,18 +104,30 @@ function oncePerFrame(act: () => void) {
   };
 }
 
+interface Floating {
+  side: Side;
+  /** For what somebody types in, or waits for: it is not hidden when its text scrolls away. */
+  stays: boolean;
+}
+
 /**
  * Keeps a floating element at its text for as long as it is drawn. It is put there at once, and
  * again whenever the text may be elsewhere on the screen: after a change of the page, when anything
- * around the text scrolls, and when the window changes its size. While the text cannot be seen, the
- * element is hidden. Gives back what ends this.
+ * around the text scrolls, and when the window or the element changes its size. While the text cannot
+ * be seen, the element is hidden, unless it `stays`: then it is at the edge that the text is behind.
+ * Gives back what ends this.
  */
-function follow(editor: Editor, element: HTMLElement, where: Where, side: Side): () => void {
+function follow(
+  editor: Editor,
+  element: HTMLElement,
+  where: Where,
+  { side, stays }: Floating,
+): () => void {
   const frames = framesOf(editor);
   const put = () => {
     const range = editor.isDestroyed ? null : where(editor.state);
     const place = range && boxOf(editor, range.from, range.to);
-    const isSeen = place !== null && isInView(place, frames);
+    const isSeen = place !== null && (stays || isInView(place, frames));
     element.style.visibility = isSeen ? "" : "hidden";
     if (isSeen) floatAt(element, place, side);
   };
@@ -128,6 +141,7 @@ function follow(editor: Editor, element: HTMLElement, where: Where, side: Side):
   // text below it is then elsewhere, and has not changed.
   const grown = new ResizeObserver(moved.ask);
   grown.observe(editor.view.dom);
+  grown.observe(element);
   return () => {
     moved.stop();
     grown.disconnect();
@@ -141,11 +155,17 @@ function follow(editor: Editor, element: HTMLElement, where: Where, side: Side):
  * The `ref` of an element that floats at a stretch of text: a bar, a field, a menu. `where` has to
  * be the same function from one drawing to the next, or the element is taken up anew each time.
  */
-export function useFloating(editor: Editor, where: Where, side: Side = "below") {
+export function useFloating(
+  editor: Editor,
+  where: Where,
+  side: Side = "below",
+  { stays = false }: Partial<Pick<Floating, "stays">> = {},
+) {
   return useCallback(
     // React calls it with the element that was drawn, and what it gives back when that goes.
-    (element: HTMLElement | null) => (element ? follow(editor, element, where, side) : undefined),
-    [editor, where, side],
+    (element: HTMLElement | null) =>
+      element ? follow(editor, element, where, { side, stays }) : undefined,
+    [editor, where, side, stays],
   );
 }
 

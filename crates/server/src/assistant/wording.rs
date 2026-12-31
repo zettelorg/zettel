@@ -19,10 +19,25 @@ A link looks like [words](https://link.invalid/1), a person like [@Someone](zett
 not told. Leave each of them exactly as it is, with the words that it belongs to, and never write one that is not there.";
 
 /// For a text that is changed.
+const PART: &str = "\
+The text is what a person has marked, so it can begin or end in the middle of a sentence. Then yours begins and ends \
+in the same way: complete nothing, and add no capital letter or full stop that is not there. `&#32;` is a space and \
+`<br>` a line break: leave them where they are.";
+
 const STRUCTURE: &str = "\
 Keep the structure: a list stays a list, a table a table with its rows and columns, a heading a heading, and code stays \
 as it is, to the letter. Keep bold, italic and the other marks on the words that have them. Change nothing that you \
 were not asked to change.";
+
+/// For a text that becomes shorter: a list of the same length would not.
+const FEWER: &str = "\
+A list stays a list and a table a table with its columns, but leave out items and rows that matter less. A heading stays \
+a heading, and code stays as it is, to the letter. Keep bold, italic and the other marks on the words that have them.";
+
+/// For what somebody says in their own words, which can be to make a list of it, or a table.
+const OWN: &str = "\
+Change the structure if you are asked to, such as into a list or a table. Otherwise keep it, with the marks on the \
+words, and with code as it is, to the letter. Change nothing that you were not asked to change.";
 
 /// The most that one answer has, thinking included.
 const MOST_WRITTEN: u32 = 16_000;
@@ -62,7 +77,12 @@ fn change(how: &TextChange) -> String {
             "Say this in simple words and short sentences, for somebody who knows nothing about it.".to_owned()
         }
         TextChange::Translate(language) => {
-            format!("Translate this into the language \"{}\". Translate the words of links as well.", language.as_str())
+            format!(
+                "Translate this into the language \"{}\". Translate the words of links as well. Leave names of people, \
+                 places and products as they are, unless that language has a name of its own for them. Leave code, \
+                 addresses and whatever is in that language already as they are.",
+                language.as_str()
+            )
         }
         TextChange::Summarise => {
             "Say in a few sentences, or in a short list if it has many points, what is in this.".to_owned()
@@ -79,8 +99,9 @@ fn new_text(wish: Option<&HelpWish>) -> String {
              nothing of what is there.",
             wish.as_str()
         ),
-        None => "Go on writing where the text below ends, in its tone, with one or two paragraphs at most. Begin right \
-                 behind its last word, and repeat nothing of what is there."
+        None => "Go on writing where the text below ends, in its tone, with one or two paragraphs at most. If its last \
+                 sentence is finished, begin a new one. If not, begin right behind its last word and finish it. Repeat \
+                 nothing of what is there."
             .to_owned(),
     }
 }
@@ -112,13 +133,13 @@ impl Wording {
                 };
                 let system = match how {
                     TextChange::Summarise => ABOUT.to_owned(),
+                    TextChange::Shorten => format!("{ABOUT}\n\n{PART}\n\n{FEWER}"),
+                    TextChange::Own(_) => format!("{ABOUT}\n\n{PART}\n\n{OWN}"),
                     TextChange::Improve
-                    | TextChange::Shorten
                     | TextChange::Lengthen
                     | TextChange::Correct
                     | TextChange::Simplify
-                    | TextChange::Translate(_)
-                    | TextChange::Own(_) => format!("{ABOUT}\n\n{STRUCTURE}"),
+                    | TextChange::Translate(_) => format!("{ABOUT}\n\n{PART}\n\n{STRUCTURE}"),
                 };
                 (system, change(how), writes.saturating_add(1_000))
             }
@@ -158,31 +179,108 @@ impl Wording {
     }
 }
 
-/// What models write before a text although nobody has asked them to. Only in English: the other languages are asked not to
-/// do it as well, and what is not known here stays.
-const POLITE: [&str; 6] = [
-    "here is",
-    "here's",
-    "here are",
-    "sure",
-    "certainly",
-    "of course",
+/// What a fence without a label around a whole answer is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BareFence {
+    /// Something that the model has put around a text.
+    Wrapping,
+    /// Code: somebody has asked in their own words, and that can be what they have asked for.
+    Code,
+}
+
+impl BareFence {
+    pub(super) fn of(asked: &HelpAsked) -> Self {
+        match asked {
+            HelpAsked::Change {
+                how: TextChange::Own(_),
+                ..
+            }
+            | HelpAsked::Write { .. } => Self::Code,
+            HelpAsked::Change {
+                how:
+                    TextChange::Improve
+                    | TextChange::Shorten
+                    | TextChange::Lengthen
+                    | TextChange::Correct
+                    | TextChange::Simplify
+                    | TextChange::Translate(_)
+                    | TextChange::Summarise,
+                ..
+            } => Self::Wrapping,
+        }
+    }
+}
+
+/// How models begin what they say about their answer, and not in it.
+const OPENINGS: [&str; 6] = [
+    "here is ",
+    "here's ",
+    "here are ",
+    "this is ",
+    "below is ",
+    "below are ",
 ];
+/// What may stand before that. All by itself it can be the text: "Of course!"
+const POLITE: [&str; 5] = ["sure", "certainly", "of course", "absolutely", "okay"];
+/// What a model calls its own answer. "Here are the reasons:" has none of these, and is the text.
+const THE_JOB: [&str; 18] = [
+    "corrected",
+    "improved",
+    "polished",
+    "revised",
+    "edited",
+    "rewritten",
+    "reworded",
+    "shortened",
+    "shorter",
+    "condensed",
+    "lengthened",
+    "expanded",
+    "longer",
+    "simplified",
+    "simpler",
+    "translated",
+    "translation",
+    "version",
+];
+
+/// Whether this line says something about the job alone. Only in English: the other languages are asked not to do it as well,
+/// and **what is not known here stays**, because whatever goes is missing on the page.
+fn is_about_the_job(line: &str) -> bool {
+    let line = line
+        .trim()
+        .trim_matches(['*', '_'])
+        .to_lowercase()
+        .replace('\u{2019}', "'");
+    let Some(line) = line.strip_suffix([':', '!', '.']) else {
+        return false;
+    };
+    let after_polite = POLITE.iter().find_map(|word| line.strip_prefix(word));
+    let rest = after_polite
+        .map(|rest| rest.trim_start_matches([',', '!', '.', ':', ' ', '-', '\u{2014}']));
+    let rest = rest.unwrap_or(line);
+    let Some(called) = OPENINGS.iter().find_map(|words| rest.strip_prefix(words)) else {
+        return false;
+    };
+    let words: Vec<&str> = called.split_whitespace().collect();
+    words.len() <= 8 && words.iter().any(|word| THE_JOB.contains(word))
+}
 
 /// The text in the answer of a model, without what it was asked to leave out. `source` is what it was sent: what stands
 /// there as well is meant.
-pub(super) fn cleaned<'a>(wrote: &'a str, source: &str) -> &'a str {
+pub(super) fn cleaned<'a>(wrote: &'a str, source: &str, fence: BareFence) -> &'a str {
     let source = source.trim_start();
     let mut text = wrote.trim_start_matches(['\n', '\r']);
-    if let Some((first, rest)) = text.split_once('\n') {
-        let line = first.trim().to_lowercase();
-        let is_polite = POLITE.iter().any(|words| line.starts_with(words)) && line.ends_with(':');
-        let is_meant = source.to_lowercase().starts_with(&line);
-        if is_polite && !is_meant {
-            text = rest.trim_start_matches(['\n', '\r']);
-        }
+    let first_of = |text: &str| text.lines().next().unwrap_or_default().trim().to_owned();
+    // A text that begins with such a line itself, in whatever language, has one in the answer too.
+    let begins_so = first_of(source).ends_with(':') || is_about_the_job(&first_of(source));
+    if let Some((first, rest)) = text.split_once('\n')
+        && !begins_so
+        && is_about_the_job(first)
+    {
+        text = rest.trim_start_matches(['\n', '\r']);
     }
-    without_fence(without_tags(text, source), source)
+    without_fence(without_tags(text, source), source, fence)
 }
 
 /// Without the words around the text that it was sent between.
@@ -198,13 +296,17 @@ fn without_tags<'a>(text: &'a str, source: &str) -> &'a str {
 }
 
 /// Without a fence around all of it. While the answer comes there is only the beginning of one.
-fn without_fence<'a>(text: &'a str, source: &str) -> &'a str {
+fn without_fence<'a>(text: &'a str, source: &str, bare: BareFence) -> &'a str {
     let is_fenced = text.starts_with("```") && !source.starts_with("```");
     let Some((label, inside)) = text.split_once('\n').filter(|_| is_fenced) else {
         return text;
     };
     let label = label.trim_start_matches('`').trim();
-    if !matches!(label, "" | "markdown" | "md" | "text") {
+    let is_wrapping = match label {
+        "" => bare == BareFence::Wrapping,
+        label => matches!(label, "markdown" | "md" | "text"),
+    };
+    if !is_wrapping {
         return text;
     }
     let trimmed = inside.trim_end();

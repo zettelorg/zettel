@@ -12,6 +12,7 @@ use super::conversations::own;
 use super::end::TurnEnd;
 use super::rests::{HandedOut, is_there_now};
 use super::turns::{NotBegun, context_of};
+use super::usage::room_for;
 use super::workspace::{AssistantFor, AssistantInUse, assistant_for};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, PageAccess, Refusal, Scope};
@@ -67,10 +68,11 @@ async fn may_go(tx: &mut WorkspaceTx, scope: &Scope, page: PageId) -> Result<(),
 }
 
 impl Db {
-    /// Lets somebody have help with the text of a page that they can change, and takes what that can take of the day.
+    /// Lets somebody have help with the text of a page that they can change. Nothing of the day is taken by it: before the
+    /// text goes anywhere, [`Db::go_on_with_text_help`] has to be asked.
     ///
     /// `about_to_send` is given how much the model reads at once, if that is known, and says about how many tokens the call
-    /// sends. There is one call for it, so this is its go-ahead: give it to [`Db::settle_ai_usage`] afterwards.
+    /// sends. What does not fit into the day is refused here already, so that nobody waits for that.
     ///
     /// # Errors
     ///
@@ -80,7 +82,7 @@ impl Db {
         &self,
         page: &PageAccess,
         about_to_send: impl Fn(Option<u32>) -> u32 + Send + Sync,
-    ) -> Result<Result<(Helping, Box<MaySend>), NotBegun>, DbError> {
+    ) -> Result<Result<Helping, NotBegun>, DbError> {
         retry(|| self.begin_text_help_once(page, &about_to_send)).await
     }
 
@@ -88,7 +90,7 @@ impl Db {
         &self,
         page: &PageAccess,
         about_to_send: &(impl Fn(Option<u32>) -> u32 + Send + Sync),
-    ) -> Result<Result<(Helping, Box<MaySend>), NotBegun>, DbError> {
+    ) -> Result<Result<Helping, NotBegun>, DbError> {
         let (scope, page) = (page.scope(), page.page_id());
         own(scope)?;
         if self.ai == Offered::Off {
@@ -96,34 +98,62 @@ impl Db {
         }
         let mut tx = self.write_in(scope).await?;
         own(tx.scope())?;
-        let (workspace, person) = (scope.workspace_id(), scope.user_id());
-        let (used, agreed_at) = match assistant_for(tx.conn(), workspace, person).await? {
+        let by = (scope.workspace_id(), scope.user_id());
+        let (used, agreed_at) = match assistant_for(tx.conn(), by.0, by.1).await? {
             AssistantFor::Off | AssistantFor::NotForGuests => return Ok(Err(NotBegun::Off)),
             AssistantFor::NotAgreed { .. } => return Ok(Err(NotBegun::NotAgreed)),
             AssistantFor::Agreed { used, at } => (used, at),
         };
         may_go(&mut tx, scope, page).await?;
-        let context = context_of(tx.conn(), &used).await?;
-        let helping = Helping {
+        let context_tokens = context_of(tx.conn(), &used).await?;
+        let taking = about_to_send(context_tokens);
+        match room_for(tx.conn(), by, used.choice.connection_id, taking).await? {
+            Some(Ok(())) => {}
+            Some(Err(no_room)) => return Ok(Err(Over::End(no_room.into()).into())),
+            None => return Ok(Err(NotBegun::Off)),
+        }
+        tx.commit().await?;
+        Ok(Ok(Helping {
             scope: scope.beforehand(),
             page,
             used,
             agreed_at,
-            context_tokens: context,
-        };
-        let under = helping.under();
-        let to = match under.way(&mut tx).await? {
-            Ok(to) => to,
-            Err(over) => return Ok(Err(over.into())),
-        };
-        let nothing_else = HandedOut::default();
-        let taking = about_to_send(context);
-        let may = match under.take(&mut tx, (to, nothing_else), taking).await? {
-            Ok(may) => may,
-            Err(over) => return Ok(Err(over.into())),
-        };
-        tx.commit().await?;
-        Ok(Ok((helping, Box::new(may))))
+            context_tokens,
+        }))
+    }
+
+    /// The go-ahead for the one call of this help, which takes so many tokens of the day. Ask when the call can be made
+    /// at once, and not before something else that takes a while: what it says is true for that moment. Give it to
+    /// [`Db::settle_ai_usage`] afterwards.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a query fails. That something does not hold any more is no error: then this help ends.
+    pub async fn go_on_with_text_help(
+        &self,
+        helping: &Helping,
+        about_to_send: u32,
+    ) -> Result<Result<Box<MaySend>, TurnEnd>, DbError> {
+        retry(|| async {
+            let mut tx = match self.helping(helping).await? {
+                Ok(tx) => tx,
+                Err(end) => return Ok(Err(end)),
+            };
+            let under = helping.under();
+            let to = match under.way(&mut tx).await? {
+                Ok(to) => to,
+                Err(over) => return Ok(Err(end_of(over))),
+            };
+            let nothing_else = HandedOut::default();
+            let taken = under.take(&mut tx, (to, nothing_else), about_to_send);
+            let may = match taken.await? {
+                Ok(may) => may,
+                Err(over) => return Ok(Err(end_of(over))),
+            };
+            tx.commit().await?;
+            Ok(Ok(Box::new(may)))
+        })
+        .await
     }
 
     /// Why this help must not go on, or `None` while it may: for the time in which the provider writes.
@@ -131,44 +161,39 @@ impl Db {
     /// # Errors
     ///
     /// Fails if a query fails.
-    pub async fn is_text_help_over(
-        &self,
-        helping: &Helping,
-    ) -> Result<Option<AiTurnFailure>, DbError> {
+    pub async fn is_text_help_over(&self, helping: &Helping) -> Result<Option<TurnEnd>, DbError> {
+        retry(|| async { Ok(self.helping(helping).await?.err()) }).await
+    }
+
+    /// The transaction in which this help is looked at, if all that it rests on is as it was when it began.
+    async fn helping(&self, helping: &Helping) -> Result<Result<WorkspaceTx, TurnEnd>, DbError> {
         if self.ai == Offered::Off {
-            return Ok(Some(AiTurnFailure::SwitchedOff));
+            return Ok(Err(SWITCHED_OFF));
         }
-        retry(|| async {
-            let mut tx = match self.signed_in(&helping.scope).await? {
-                Ok(tx) => tx,
-                Err(over) => return Ok(Some(why(over))),
-            };
-            if let Err(over) = helping.under().still_holds(&mut tx).await? {
-                return Ok(Some(why(over)));
-            }
-            match may_go(&mut tx, &helping.scope, helping.page).await {
-                Ok(()) => Ok(None),
-                Err(DbError::Refused(_)) => Ok(Some(AiTurnFailure::SwitchedOff)),
-                Err(error) => Err(error),
-            }
-        })
-        .await
+        let mut tx = match self.signed_in(&helping.scope).await? {
+            Ok(tx) => tx,
+            Err(over) => return Ok(Err(end_of(over))),
+        };
+        if let Err(over) = helping.under().still_holds(&mut tx).await? {
+            return Ok(Err(end_of(over)));
+        }
+        match may_go(&mut tx, &helping.scope, helping.page).await {
+            Ok(()) => Ok(Ok(tx)),
+            Err(DbError::Refused(_)) => Ok(Err(SWITCHED_OFF)),
+            Err(error) => Err(error),
+        }
     }
 }
 
-fn why(over: Over) -> AiTurnFailure {
+const SWITCHED_OFF: TurnEnd = TurnEnd::Failed {
+    why: AiTurnFailure::SwitchedOff,
+};
+
+fn end_of(over: Over) -> TurnEnd {
     match over {
-        Over::End(TurnEnd::Failed { why }) => why,
-        // They have left the workspace. No other end is one of somebody who only looks.
-        Over::NotThere
-        | Over::End(
-            TurnEnd::Done
-            | TurnEnd::Stopped
-            | TurnEnd::CutOff
-            | TurnEnd::Declined
-            | TurnEnd::OverLimit { .. }
-            | TurnEnd::Interrupted,
-        ) => AiTurnFailure::SwitchedOff,
+        Over::End(end) => end,
+        // They have left the workspace.
+        Over::NotThere => SWITCHED_OFF,
     }
 }
 

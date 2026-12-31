@@ -16873,6 +16873,25 @@
             "type": "object"
           },
           {
+            "description": "Others asked at the same time, and what there is for a day was used before its turn came.",
+            "properties": {
+              "resets_at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "state": {
+                "enum": [
+                  "over_limit"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "resets_at",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
             "properties": {
               "state": {
                 "enum": [
