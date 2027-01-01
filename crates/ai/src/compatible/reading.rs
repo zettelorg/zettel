@@ -251,7 +251,9 @@ impl Reading {
         let mut new = String::new();
         // One answer was asked for.
         if let Some(choice) = chunk.choices.into_iter().next() {
-            self.finish = choice.finish_reason.or(self.finish.take());
+            // Some send an empty one with every event before the last: that is no end.
+            let finish = choice.finish_reason.filter(|finish| !finish.is_empty());
+            self.finish = finish.or(self.finish.take());
             new = self.add(choice.delta)?;
             if self.finish.is_some() {
                 new += &self.rest();
