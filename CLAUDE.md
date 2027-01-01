@@ -559,6 +559,8 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   (`web/src/editor/schema/copy.ts`): a copy has no comment on it, and each of its mentions is a new one. A paste or a drop goes through
   `asArrived` there: a mention keeps its id if the page does not have it any more, as after a cut, and is a new one otherwise.
   Dragged text is the same text only while it is still what is selected, and the clipboard gets no mark of a comment.
+- **The view moves only for a change that asks for it** (`tr.scrollIntoView()`): `editor/ui/viewStays.ts` holds ProseMirror to that, which scrolls by itself when a text gets
+  the focus from a press on a picture. `web/e2e/view-stays.ts` presses each kind of thing on a long page in all three engines: a new kind of thing is one line there.
 - **Text goes where its neighbours go.** Yjs cannot move text: an Enter, a join, a page link in a line and a program delete it and write
   it again. What somebody types into it meanwhile follows the letters that it was typed beside: `leftBehind.ts` and
   `beside.ts` in `web/src/editor/collab`, and the caret by the same (`caretKeeper.ts`). Whatever is about some letters of the page and
