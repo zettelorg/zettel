@@ -1,5 +1,5 @@
 import type { GroupKey, PageId, Row, RowList, SearchRows } from "@/api/types";
-import { behaviourOf } from "@/api/errors";
+import { ApiError, behaviourOf, errorCode } from "@/api/errors";
 import { limits } from "@/api/limits";
 import { backoff } from "@/lib/backoff";
 
@@ -53,6 +53,8 @@ export class RowsStore {
   #todo: Todo = { ...nothing(), all: true };
   #isAsking = false;
   #isClosed = false;
+  /** The server has said no to the last question, and nothing has asked another one since. */
+  #isRefused = false;
   #rounds = 0;
   #failures = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -123,6 +125,7 @@ export class RowsStore {
 
   #isBusy(): boolean {
     const { all, sets, changed } = this.#todo;
+    if (this.#isRefused) return false;
     return this.#isAsking || all || sets.size > 0 || changed.size > 0;
   }
 
@@ -146,6 +149,7 @@ export class RowsStore {
     }
     clearTimeout(this.#timer);
     this.#isAsking = true;
+    this.#isRefused = false;
     void step().then(
       () => this.#answered(),
       (error: unknown) => this.#failed(error),
@@ -166,7 +170,9 @@ export class RowsStore {
   #failed(error: unknown): void {
     this.#isAsking = false;
     if (this.#isClosed) return;
-    const isLost = behaviourOf(error) === "toast";
+    // The server has no turn for it now, and did not look at it.
+    const isEarly = errorCode(error) === "rate_limited";
+    const isLost = isEarly || behaviourOf(error) === "toast";
     // What is on the screen stays there, and is asked for again. A refusal is no matter of time.
     if (this.#state.status === "ready" && isLost) this.#set({ ...this.#state, behind: true });
     else this.#set({ status: "failed", error });
@@ -175,9 +181,15 @@ export class RowsStore {
     this.#todo.all = true;
     if (!isLost) {
       if (isAsked) this.#go();
+      else {
+        // Nothing more comes by itself, so nobody waits for it.
+        this.#isRefused = true;
+        this.#letGo();
+      }
       return;
     }
-    this.#timer = setTimeout(() => this.#go(), backoff(this.#failures));
+    const asked = error instanceof ApiError ? (error.retryAfter ?? 0) * 1000 : 0;
+    this.#timer = setTimeout(() => this.#go(), Math.max(asked, backoff(this.#failures)));
     this.#failures += 1;
   }
 

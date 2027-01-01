@@ -194,6 +194,22 @@ describe("a calendar", () => {
     ).toBeInTheDocument();
   });
 
+  it("lets nobody carry a row that they may only view, although they edit the others", async () => {
+    const [mine, closed] = rows();
+    if (mine === undefined || closed === undefined) throw new Error("two rows");
+    const { user, api } = await openTasks([mine, { ...closed, level: "view" }], {
+      columns: [due],
+      views: [view],
+    });
+    const other = await bar("Row 2");
+    expect(drag(other)).toBeNull();
+    act(() => other.focus());
+    await user.keyboard(" {ArrowRight}");
+    expect(other).not.toHaveAttribute("aria-pressed");
+    expect(drag(await bar("Row 1"))).not.toBeNull();
+    expect(api.calls(VALUES)).toHaveLength(0);
+  });
+
   it("lets somebody who only reads look and open, and nothing else", async () => {
     await open({ level: "view" });
     expect(drag(await bar("Row 1"))).toBeNull();

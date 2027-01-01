@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ApiError } from "@/api/errors";
 import type { PageId, RowList, SearchRows } from "@/api/types";
@@ -28,6 +28,7 @@ interface Flight {
 }
 
 const ROWS = 26;
+const anAnswer = () => searchRows(aDatabase({ views: [aView(1)] }), [], {});
 
 /**
  * A server on which others write, with a network in between: an answer is made at one moment and arrives at another,
@@ -177,6 +178,38 @@ describe.each(Object.entries(orders))("rows %s, while others write", (_name, vie
 });
 
 describe("a store of rows", () => {
+  const body = { code: "bad_request", message: "no", field: null, made: null } as const;
+
+  it("asks again when the server had no turn for it, as soon as that says", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const early = new ApiError(429, "too many", { ...body, code: "rate_limited" }, 7);
+    const answers = [() => Promise.reject(early), () => Promise.resolve(anAnswer())];
+    const ask = vi.fn(() => answers.shift()?.() ?? Promise.resolve(anAnswer()));
+    const store = new RowsStore(ask);
+    const close = store.open();
+    const done = vi.fn();
+    void store.settled().then(done);
+    await vi.advanceTimersByTimeAsync(6900);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(done).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(store.view().status).toBe("ready");
+    expect(done).toHaveBeenCalledTimes(1);
+    close();
+  });
+
+  it("keeps nobody waiting for rows that the server refuses", async () => {
+    const store = new RowsStore(() => Promise.reject(new ApiError(400, "no", body)));
+    const close = store.open();
+    await store.settled();
+    expect(store.view().status).toBe("failed");
+    // Nor whoever comes after that.
+    await store.settled();
+    close();
+  });
+
   it("asks anew after a refusal if that was wanted meanwhile, and not otherwise", async () => {
     const body = { code: "bad_request", message: "no such group", field: "group", made: null };
     const refused = new ApiError(400, "no such group", { ...body, code: "bad_request" });
