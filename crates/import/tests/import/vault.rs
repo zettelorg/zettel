@@ -24,7 +24,7 @@ fn asked() -> Asked<'static> {
     }
 }
 
-type Files<'a> = &'a [(&'a str, &'a str)];
+pub(crate) type Files<'a> = &'a [(&'a str, &'a str)];
 
 fn open_with(files: Files<'_>, limits: &Limits) -> Result<Vault<Reader>> {
     let files: Vec<_> = files
@@ -36,7 +36,7 @@ fn open_with(files: Files<'_>, limits: &Limits) -> Result<Vault<Reader>> {
     Ok(Vault::of(archive, limits, asked())?)
 }
 
-fn open(files: Files<'_>) -> Result<Vault<Reader>> {
+pub(crate) fn open(files: Files<'_>) -> Result<Vault<Reader>> {
     open_with(files, &Limits::default())
 }
 

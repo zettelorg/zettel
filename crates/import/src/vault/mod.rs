@@ -450,11 +450,13 @@ impl<R> Vault<R> {
             // Whoever looks for a note looks for the name of its file, and it is all that tells `2026-01-05` from
             // `2026-01-06` if both begin with "Notes".
             let has_name = |known: &str| folded(known) == folded(name.as_str());
-            if !has_name(title.as_str()) && !other_names.iter().any(|it| has_name(it.as_str())) {
-                other_names.extend(OtherName::try_from(name.as_str().to_owned()).ok());
-            }
             other_names.dedup();
             other_names.truncate(PageEdit::MAX_OTHER_NAMES);
+            if !has_name(title.as_str()) && !other_names.iter().any(|it| has_name(it.as_str())) {
+                // An alias that has to go for it is still among the properties on the page.
+                other_names.truncate(PageEdit::MAX_OTHER_NAMES - 1);
+                other_names.extend(OtherName::try_from(name.as_str().to_owned()).ok());
+            }
             let mut tags = said.tags;
             if is_vault {
                 tags.extend(said.tags_in_text);
