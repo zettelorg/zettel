@@ -51,10 +51,11 @@ async fn marks(server: &Server, page: PageId) -> Result<(OffsetDateTime, Uuid)> 
 }
 
 /// When the entries of a page were written, on the hour of the day given for each.
+/// In a year that is far away: the date of a page never goes back, and it was made now.
 async fn typed_at(server: &Server, page: PageId, hours: &[i32]) -> Result<()> {
     for (seq, hour) in (1_i64..).zip(hours) {
         sqlx::query(
-            "UPDATE page_doc_update SET created_at = '2027-01-01Z'::timestamptz + $3 * interval '1 hour'
+            "UPDATE page_doc_update SET created_at = '2127-01-01Z'::timestamptz + $3 * interval '1 hour'
               WHERE page_id = $1 AND seq = $2",
         )
         .bind(page.0)
@@ -81,7 +82,7 @@ async fn the_date_moves_with_the_content_and_never_back() -> Result<()> {
 
     assert!(project(&server, page, at(last, 1), text(&["a"])).await?);
     let first = marks(&server, page).await?;
-    assert_eq!(hour(first.0), (2027, 10));
+    assert_eq!(hour(first.0), (2127, 10));
     assert_ne!(first.1, before.1);
 
     // The same content under a later entry.
@@ -103,7 +104,7 @@ async fn the_date_moves_with_the_content_and_never_back() -> Result<()> {
     };
     assert!(project(&server, page, at(last, 3), bold).await?);
     let third = marks(&server, page).await?;
-    assert_eq!(hour(third.0), (2027, 12));
+    assert_eq!(hour(third.0), (2127, 12));
 
     // The clock went back before the last edit.
     assert!(project(&server, page, at(last, 4), text(&["b"])).await?);
@@ -123,7 +124,7 @@ async fn text_from_before_the_page_was_renamed_gets_into_the_index() -> Result<(
     assert!(project(&server, page, at(last, 1), text(&["a"])).await?);
     server
         .run(
-            "UPDATE pages SET title = 'New', updated_at = '2027-01-01 12:00Z', edited_by = id WHERE id = $1",
+            "UPDATE pages SET title = 'New', updated_at = '2127-01-01 12:00Z', edited_by = id WHERE id = $1",
             page,
         )
         .await?;
@@ -193,7 +194,7 @@ async fn what_the_server_writes_by_itself_is_no_edit_of_the_page() -> Result<()>
 
     assert!(project(&server, page, at(last, 3), text(&["a"])).await?);
     let edited = marks(&server, page).await?;
-    assert_eq!(hour(edited.0), (2027, 12));
+    assert_eq!(hour(edited.0), (2127, 12));
     assert_eq!(editor().await?, std::slice::from_ref(&member));
 
     // The first mark, an hour later: other content, the same text, and nobody has edited anything.
@@ -203,7 +204,7 @@ async fn what_the_server_writes_by_itself_is_no_edit_of_the_page() -> Result<()>
 
     // Somebody renames the page, and then the second mark is projected: the last edit is the new title, and
     // not the text of the member from before it.
-    let rename = "UPDATE pages SET title = 'New', updated_at = '2027-01-01 13:30Z', edited_by = id WHERE id = $1";
+    let rename = "UPDATE pages SET title = 'New', updated_at = '2127-01-01 13:30Z', edited_by = id WHERE id = $1";
     server.run(rename, page).await?;
     let renamed = marks(&server, page).await?;
     assert!(project(&server, page, last, commented(&threads)).await?);
@@ -240,7 +241,7 @@ async fn the_last_editor_is_who_wrote_last_whatever_that_entry_changed() -> Resu
 
     assert!(project(&server, page, at(last, 2), text(&["a"])).await?);
     let edited = marks(&server, page).await?;
-    assert_eq!(hour(edited.0), (2027, 11));
+    assert_eq!(hour(edited.0), (2127, 11));
     assert_eq!(editor().await?, [Some(server.member().0.to_string())]);
     assert!(project(&server, page, at(last, 3), text(&["a"])).await?);
     assert_eq!(marks(&server, page).await?, edited);
@@ -253,7 +254,7 @@ async fn the_last_editor_is_who_wrote_last_whatever_that_entry_changed() -> Resu
     }];
     let commented = vec![Block::new(BlockContent::Paragraph { text })];
     assert!(project(&server, page, last, commented).await?);
-    assert_eq!(hour(marks(&server, page).await?.0), (2027, 12));
+    assert_eq!(hour(marks(&server, page).await?.0), (2127, 12));
     assert_eq!(editor().await?, [Some(other.0.to_string())]);
     server.close().await
 }
