@@ -156,7 +156,11 @@ fn a_property_is_set_or_changed_and_not_both() {
         ),
         (json!({ "add": { "Effort": 3 } }), "add"),
         (json!({ "values": { " ": 3 } }), "values"),
+        (json!({ "add": { " ": "me" } }), "add"),
+        (json!({ "add": { " ": [] } }), "add"),
+        (json!({ "remove": { " ": "me" } }), "remove"),
         (json!({ "values": many }), "values"),
+        (json!({ "remove": many }), "remove"),
     ] {
         assert_eq!(read(wrong.clone()).unwrap_err().field, field, "{wrong}");
     }

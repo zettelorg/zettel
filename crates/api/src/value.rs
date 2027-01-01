@@ -381,14 +381,27 @@ impl SaidValues {
                 message: "`expected` says what the changed values may replace: name the same properties there",
             });
         }
-        if named.len() > MOST_VALUES {
+        if let Some(name) = named.iter().nth(MOST_VALUES) {
             return Err(WrongField {
-                field: "values",
+                field: self.field_of(name),
                 message: "change at most 100 properties of a page at once",
             });
         }
         let edits = named.iter().map(|name| self.about(name));
         edits.collect()
+    }
+
+    /// Where a request names this property, and has to change.
+    fn field_of(&self, name: &str) -> &'static str {
+        let has =
+            |said: &Option<ValuesByName>| said.as_ref().is_some_and(|it| it.contains_key(name));
+        if has(&self.values) {
+            "values"
+        } else if has(&self.add) {
+            "add"
+        } else {
+            "remove"
+        }
     }
 
     fn about(&self, name: &str) -> Result<ValueEdit, WrongField> {
@@ -402,7 +415,7 @@ impl SaidValues {
             },
         };
         Ok(ValueEdit {
-            property: reference(name, "values")?,
+            property: reference(name, self.field_of(name))?,
             change,
             expected: of(&self.expected),
         })

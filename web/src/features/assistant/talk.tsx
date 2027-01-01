@@ -4,7 +4,7 @@ import { errorCode } from "@/api/errors";
 import type { AiConversationId, AiTurn, AiTurnId } from "@/api/types";
 import { Button, Skeleton, VisuallyHidden } from "@/ui";
 
-import { useAsk, useStop, type Question } from "./ask";
+import { useAsk, useStop, type Heard, type Question } from "./ask";
 import { Field } from "./field";
 import { isRunning, useLiveTurn, useTurns } from "./queries";
 import type { Running } from "./running";
@@ -76,14 +76,16 @@ function useTalk(talk: AiConversationId, running: Running | null) {
 
 interface OpenProps {
   talk: AiConversationId;
-  /** What is on its way to the server. */
+  /** What is on its way to the server from here. */
   pending: Question | null;
+  /** Whether anything is, from here or from another conversation: one goes at a time. */
+  isAsking: boolean;
   ask: (question: Question) => void;
   running: Running | null;
   onNew: () => void;
 }
 
-function Turns({ talk, pending, ask, running: asking, onNew }: OpenProps) {
+function Turns({ talk, pending, isAsking, ask, running: asking, onNew }: OpenProps) {
   const { asked, turns, isLost } = useTalk(talk, asking);
   const last = turns.at(-1);
   const running = last !== undefined && isRunning(last);
@@ -158,7 +160,7 @@ function Turns({ talk, pending, ask, running: asking, onNew }: OpenProps) {
               key={turn.id}
               turn={turn}
               onAgain={
-                turn === last && pending === null
+                turn === last && !isAsking
                   ? () => ask({ talk, question: turn.question, instead_of: turn.id })
                   : null
               }
@@ -200,15 +202,39 @@ function Nothing({ pending }: { pending: Question | null }) {
   );
 }
 
+/** Asking from `talk`. What became of a question is for its own conversation, whichever is open by then. */
+function useAskingIn(talk: AiConversationId | null, { onTalk, onRunning }: Heard) {
+  // The conversation that the last question began, if it was asked where there was none.
+  const [begun, setBegun] = useState<AiConversationId | null>(null);
+  const asking = useAsk({
+    onTalk: (made) => {
+      setBegun(made);
+      onTalk(made);
+    },
+    onRunning,
+  });
+  const ask = (question: Question) => {
+    setBegun(null);
+    return asking.mutateAsync(question);
+  };
+  const isHere = (asking.variables?.talk ?? begun) === talk;
+  return {
+    ask,
+    /** From here or from elsewhere. */
+    isAsking: asking.isPending,
+    pending: asking.isPending && isHere ? asking.variables : null,
+    refusal: isHere ? asking.error : null,
+  };
+}
+
 /** A conversation with the field for the next question. */
 export function Talk({ talk, onTalk, onOpen, field, running, onRunning }: TalkProps) {
-  const asking = useAsk({ onTalk, onRunning });
+  const { ask, isAsking, pending, refusal } = useAskingIn(talk, { onTalk, onRunning });
   const stop = useStop();
-  const pending = asking.isPending ? asking.variables : null;
   // That it did not stop is said where that was tried, and for as long as there is something to stop.
   const tried = stop.variables;
   const isAboutThis = tried?.turn === running?.turn_id && tried?.pressedIn === talk;
-  const problem = asking.error ?? (isAboutThis ? stop.error : null);
+  const problem = refusal ?? (isAboutThis ? stop.error : null);
   return (
     <>
       {talk === null ? (
@@ -218,16 +244,17 @@ export function Talk({ talk, onTalk, onOpen, field, running, onRunning }: TalkPr
           key={talk}
           talk={talk}
           pending={pending}
-          ask={(question) => asking.mutate(question)}
+          isAsking={isAsking}
+          ask={(question) => void ask(question).catch(() => undefined)}
           running={running}
           onNew={() => onOpen(null)}
         />
       )}
       <Field
         ref={field}
-        isAsking={asking.isPending || stop.isPending}
+        isAsking={isAsking || stop.isPending}
         problem={problem === null ? null : refusalWords(problem)}
-        onAsk={(question) => asking.mutateAsync({ talk, question })}
+        onAsk={(question) => ask({ talk, question })}
         onShow={
           running === null || running.conversation_id === talk
             ? null
