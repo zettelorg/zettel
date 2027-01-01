@@ -3,6 +3,8 @@ import { useState, type RefObject } from "react";
 import { addDays, addMonths, today, utcOf } from "@/api/days";
 import type { Day } from "@/api/types";
 
+import { atLeastLevel } from "@/features/sharing";
+
 import { useShown } from "../context";
 import { type Bar, barsOf, type Entry, weeksOf } from "./bars";
 import { DayCell } from "./day-cell";
@@ -72,7 +74,7 @@ function Week({
   onFocused,
   onGo,
 }: WeekProps) {
-  const { editable } = useShown();
+  const { editable, rows } = useShown();
   const bars = barsOf(week, entries, carrying.now?.id);
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const lanes = isOpen ? Math.max(LANES, ...bars.map(({ lane }) => lane + 1)) : LANES;
@@ -89,7 +91,7 @@ function Week({
         days={week.slice(bar.from, bar.from + bar.days)}
         first={entry.first}
         last={entry.last}
-        mayMove={editable}
+        mayMove={editable && atLeastLevel(rows.rowOf(bar.id)?.level ?? "view", "edit")}
         carrying={carrying}
         onGo={(key) => {
           const { activeElement } = document;

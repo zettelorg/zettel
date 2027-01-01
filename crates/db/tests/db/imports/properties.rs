@@ -1,12 +1,14 @@
 //! Databases and values of an import that ends anywhere, whose steps come twice, and while others change what is there.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
+use tokio::sync::broadcast::Receiver;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, BlockColor, Grantee, ImportId, ImportItemState, ImportStatus, ImportWarning as W,
-    NewPropertyKind, PageId, PartOf, PropertyId, ViewSetup,
+    AccessLevel, AccessListId, BlockColor, Grantee, ImportId, ImportItemState, ImportStatus,
+    ImportWarning as W, NewPropertyKind, PageId, PartOf, PropertyId, ViewSetup,
 };
 use zettel_db::imports::{
     ImportJob, ImportedCell, ImportedColumn, ImportedDatabase, ImportedOption, ImportedPage,
@@ -373,6 +375,26 @@ async fn the_rest_of_the_text_of_a_database_is_no_row() -> Result<()> {
     stage.end().await
 }
 
+/// The databases that are named where something is new about a property, each with its list.
+fn databases_told(signals: &mut Receiver<Arc<Committed>>) -> Vec<(PageId, AccessListId)> {
+    let mut told = Vec::new();
+    while let Ok(committed) = signals.try_recv() {
+        let Committed::Workspace { signals, .. } = &*committed else {
+            continue;
+        };
+        for signal in signals {
+            if let WorkspaceSignal::PropertiesChanged {
+                databases, lists, ..
+            } = signal
+            {
+                assert!(databases.iter().all(|(_, list)| lists.contains(list)));
+                told.extend(databases.iter().copied());
+            }
+        }
+    }
+    told
+}
+
 /// An option is for whoever may edit the database, by an import as by hand.
 #[tokio::test]
 async fn whoever_only_reads_a_database_gives_it_no_option() -> Result<()> {
@@ -422,8 +444,12 @@ async fn whoever_only_reads_a_database_gives_it_no_option() -> Result<()> {
             beside(&items[1], root, vec![of_garden("New")?])?,
             beside(&items[2], root, vec![of_garden("DONE")?])?,
         ];
+        let mut signals = stage.db.signals();
         let made = stage.db.commit_import_pages(&stage.writer, &job, &pages);
         assert_eq!(made.await?, Progress::Stored);
+        // Somebody can have the garden open, and read none of these pages.
+        let expected = (level == AccessLevel::Edit).then_some((garden, list));
+        assert_eq!(databases_told(&mut signals), Vec::from_iter(expected));
         stage.end_run(&job).await?;
         let there = "SELECT string_agg(o.name, ', ' ORDER BY o.position) FROM property_options o
                        JOIN properties t ON t.id = o.property_id JOIN pages p ON p.id = t.database_id WHERE p.title = 'Title of Garden'";

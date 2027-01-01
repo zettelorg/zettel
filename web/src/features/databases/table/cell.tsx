@@ -72,7 +72,7 @@ function Title({ id, set }: { id: PageId; set: GroupKey }) {
   const isNameless = view.valueOf(id, TITLE) === null;
   return (
     <>
-      <PageGlyph icon={view.rowOf(id)?.icon ?? null} />
+      <PageGlyph icon={view.rowOf(id)?.icon ?? null} kind={view.rowOf(id)?.kind ?? "page"} />
       <bdi
         className={cx("min-w-0 flex-1 truncate pl-1.5 font-medium", isNameless && "text-ink-faint")}
       >

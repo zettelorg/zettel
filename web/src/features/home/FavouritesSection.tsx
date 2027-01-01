@@ -57,7 +57,7 @@ function Row({ listed: { page }, at, count, mark, rowRef, onMove, onRemove }: Ro
         aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
         className={cx(sidebarRow, "pr-7")}
       >
-        <PageGlyph icon={page.icon} />
+        <PageGlyph icon={page.icon} kind={page.kind} />
         <RowTitle title={page.title} />
       </PageLink>
       <span className="absolute right-0.5 hidden group-focus-within/fav:block group-hover/fav:block has-data-popup-open:block pointer-coarse:block">

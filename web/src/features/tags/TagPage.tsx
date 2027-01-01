@@ -67,7 +67,7 @@ function PageRow({ page }: { page: PageNode }) {
   return (
     <li>
       <Link to="/w/$slug/p/$pageRef" params={{ slug, pageRef: pageRef(now) }} className={row}>
-        <PageGlyph icon={now.icon} />
+        <PageGlyph icon={now.icon} kind={now.kind} />
         <RowTitle title={now.title} />
         <span className="hidden shrink-0 text-xs text-ink-muted @md:inline">
           Edited <When at={now.updated_at} form="relative" />
