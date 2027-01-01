@@ -5,6 +5,8 @@ use uuid::Uuid;
 use zettel_api::{AccessListId, PageId, SpaceId, UserId};
 use zettel_text::Block;
 
+use crate::bounds::Coverage;
+
 /// A page as it is now.
 #[derive(Debug, Clone, Copy)]
 pub struct Page<'a> {
@@ -24,8 +26,11 @@ pub struct Page<'a> {
     /// What else it is called.
     pub names: &'a [String],
     pub body: &'a [Block<'a>],
-    /// What people say about it, thread by thread.
+    /// What people say about it, thread by thread. If that is more than there is room for beside the text, the last ones
+    /// are found.
     pub comments: &'a [&'a str],
+    /// Whether that is all of it. Nobody who is not told of comments learns that it is not.
+    pub comments_given: Coverage,
 }
 
 impl Page<'_> {

@@ -127,6 +127,7 @@ impl Known {
             parent: more.parent.map(page_id),
             tags: &tags.collect::<Vec<_>>(),
             comments: &more.comments.iter().map(String::as_str).collect::<Vec<_>>(),
+            comments_given: zettel_index::Coverage::Whole,
             edited: edited.into(),
             created: edited.into(),
             title: &page.title,

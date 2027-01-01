@@ -11,7 +11,6 @@ import {
 
 import type { Offered, WorkspaceId, WorkspaceSummary } from "@/api/types";
 import { BodyNotices, loadEditor } from "@/editor";
-import { fetched } from "@/lib/fetched-code";
 import { newSpace } from "@/lib/new-space";
 import { storedNames } from "@/lib/storage";
 import { AppShell } from "@/ui";
@@ -24,17 +23,14 @@ import { SidebarSlotTargets } from "../sidebar-slot";
 import { TopbarSlotTarget } from "../topbar-slot";
 import { AccountMenu } from "./AccountMenu";
 import { AskRow } from "./ask-row";
+import { AssistantPanel } from "./assistant-panel";
 import { AwayFinder } from "./away-finder";
 import { usePageIntent } from "./page-intent";
 import { NoWorkspaceSidebar, WorkspaceSidebar } from "./sidebars";
 import { HistoryButtons, usePlaceKept } from "./ways";
 
-const assistantCode = fetched(() => import("@/features/assistant"));
-
 /** How long the code of the editor waits for a quiet moment at most. */
 const IDLE_AT_LATEST_MS = 3000;
-
-const Assistant = lazy(async () => ({ default: (await assistantCode()).Assistant }));
 
 // With the other screens that come before a workspace, and loaded when somebody asks for it.
 const NewWorkspaceDialog = lazy(async () => ({
@@ -146,11 +142,7 @@ function useAssistant(workspace: WorkspaceSummary | undefined, server: Offered) 
   };
   return {
     row: here === null ? null : <AskRow open={isShown} onToggle={toggle} />,
-    assistant: isWanted && (
-      <Suspense>
-        <Assistant here={here} open={isShown} onClose={close} />
-      </Suspense>
-    ),
+    assistant: isWanted && <AssistantPanel here={here} open={isShown} onClose={close} />,
   };
 }
 

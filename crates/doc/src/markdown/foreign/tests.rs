@@ -233,6 +233,21 @@ fn pictures_have_a_block_wherever_they_stand() {
         &[],
     );
     is(
+        "<p align=\"center\"><a href=\"https://example.org?a=1&amp;b\"><img src=\"map.png\" alt=m></a> <img src=map.png></p>",
+        "paragraph: [m|https://example.org?a=1&b]\nimage Some(2) \"m\" None:\nimage Some(2) \"\" None:",
+        &[],
+    );
+    is(
+        "<p><a href='https://example.org'><img src=map.png></a></p>",
+        "paragraph: [https://example.org|https://example.org]\nimage Some(2) \"\" None:",
+        &[],
+    );
+    is(
+        "[![](map.png)](https://example.org)",
+        "paragraph: [https://example.org|https://example.org]\nimage Some(2) \"\" None:",
+        &[],
+    );
+    is(
         "a <!-- secret --> <kbd>b</kbd>\n\n<!--\n\nx\n-->",
         "paragraph: a  <kbd>b</kbd>",
         &[(C::CommentRemoved, 2), (C::HtmlAsText, 1)],

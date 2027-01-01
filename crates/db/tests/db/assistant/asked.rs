@@ -120,6 +120,17 @@ impl Asking {
         Ok(sent)
     }
 
+    /// The member has used something of today, which a call for `turn` took.
+    pub(super) async fn has_used_something(&self, turn: &RunningTurn) -> Result<()> {
+        let call = self.go_ahead(turn, 1_000).await?;
+        let used = Tokens {
+            input: 900,
+            cached: 0,
+            output: 100,
+        };
+        Ok(self.db.settle_ai_usage(call, used).await?)
+    }
+
     /// How the turn ends when it asks before a call. Fails if it may go on.
     pub(super) async fn ends(&self, turn: &RunningTurn) -> Result<Option<TurnEnd>> {
         match self.db.go_on_with_ai_turn(turn, |_| 100).await? {

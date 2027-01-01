@@ -37,6 +37,7 @@ fn marked(
             names: &[],
             body: &body,
             comments: &[],
+            comments_given: zettel_index::Coverage::Whole,
         })
         .unwrap();
     writer.commit().unwrap();

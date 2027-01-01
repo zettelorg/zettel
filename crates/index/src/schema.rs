@@ -15,7 +15,7 @@ use zettel_text::{
     title_words,
 };
 
-use crate::bounds::{Counted, Coverage, within};
+use crate::bounds::{Counted, Coverage, last_within, within};
 use crate::columns::{NOWHERE, key_of};
 use crate::content::content_of;
 use crate::edition::Edition;
@@ -169,9 +169,7 @@ impl Fields {
             if let Some(edition) = edition {
                 document.add_bytes(self.edition, edition.as_bytes());
             }
-            if found == Coverage::InPart {
-                coverage = found;
-            }
+            coverage = coverage.and(found);
             document
         });
         let documents = documents.collect();
@@ -191,11 +189,7 @@ impl Fields {
             document.add_bytes(field, id.as_bytes());
         }
         let (words, before_text, found) = self.add_words(page, &mut document);
-        let coverage = if most == Coverage::Whole {
-            found
-        } else {
-            Coverage::InPart
-        };
+        let coverage = most.and(found);
 
         let mut shortest = u64::MAX;
         for name in names(page) {
@@ -231,8 +225,9 @@ impl Fields {
 
     /// Adds all words. Returns the length of the text, without the title, and the place of the last word before it.
     fn add_words(&self, page: &Page<'_>, document: &mut TantivyDocument) -> (u64, u64, Coverage) {
-        let (body, coverage) = within(page.body);
-        let mut counted = Counted::new(coverage);
+        let (body, coverage, room) = within(page.body);
+        let (said, of_said) = last_within(page.comments, room);
+        let mut counted = Counted::new(coverage.and(of_said).and(page.comments_given));
         let mut title = Encoder::default();
         let mut text = Encoder::default();
         let mut beginnings = Encoder::default();
@@ -247,8 +242,7 @@ impl Fields {
             kind: BlockKind::Tag,
             text,
         });
-        let said = page.comments.iter();
-        let said = said.map(|text| Block {
+        let said = said.iter().map(|text| Block {
             kind: BlockKind::Comment,
             text,
         });

@@ -4,6 +4,7 @@ use anyhow::{Context as _, Result};
 use zettel_api::{CommentBody, PageId};
 use zettel_db::search::PageToIndex;
 use zettel_test_support::fixtures::{Comments, words};
+use zettel_text::SEARCHED_TEXT;
 
 use super::{Library, sorted};
 
@@ -116,6 +117,67 @@ async fn an_index_gets_what_people_say_about_a_page() -> Result<()> {
     let (_, lines) = said().await?.context("no page")?;
     assert_eq!(lines, ["It is on the hook.", "Which hook?"]);
     assert_eq!(db.said_about(&stage.member, &[page]).await?.len(), 2);
+    library.stage.close().await
+}
+
+/// People can say far more about a page than an index takes. The text comes first, and then the newest comments.
+#[tokio::test]
+async fn an_index_gets_as_many_comments_as_have_room() -> Result<()> {
+    let library = Library::new().await?;
+    let (stage, p) = (&library.stage, &library.stage.pages);
+    let (db, a) = (&stage.db, &stage.world.a);
+    let comments = Comments::new(&stage.test_db, a);
+    let fill = "INSERT INTO comments (workspace_id, id, page_id, thread_id, author_id, body)
+                SELECT $1::uuid, uuidv7(), $2::uuid, $3::uuid, $4::uuid,
+                       jsonb_build_array(jsonb_build_object(
+                         'type', 'text', 'text', rpad(n || ' ', 2000, 'x'), 'marks', '[]'::jsonb))
+                  FROM generate_series(1, 5000) n";
+    for page in [p.child, p.diary] {
+        library.write(page, &["x"]).await?;
+        let (thread, _) = comments.thread(page, &a.owner, &words("The first")).await?;
+        let ids = [a.id.0, page.0, thread.0, a.owner.id.0].map(|id| id.to_string());
+        let ids = ids.each_ref().map(String::as_str);
+        stage.test_db.run(fill, &ids).await?;
+    }
+    let numbers = async || {
+        let read = db.pages_to_index(a.id, &[p.child], TEXT).await?;
+        let page = read.pages.into_iter().next().context("no page")?;
+        assert!(!page.has_all_comments);
+        let first = page.comments.iter().map(|said| said.split(' ').next());
+        anyhow::Ok(
+            first
+                .map(|number| number.unwrap().parse())
+                .collect::<Result<Vec<u32>, _>>()?,
+        )
+    };
+    let newest = numbers().await?;
+    let most = SEARCHED_TEXT / 2_000;
+    assert!(
+        (most * 9 / 10..=most).contains(&newest.len()),
+        "{}",
+        newest.len()
+    );
+    let begin = 5_001 - u32::try_from(newest.len())?;
+    assert!(
+        newest.iter().copied().eq(begin..=5_000),
+        "the newest, in order"
+    );
+
+    // They count like a text, so two such pages do not come at once.
+    let read = db
+        .pages_to_index(a.id, &[p.child, p.diary], SEARCHED_TEXT / 2)
+        .await?;
+    assert_eq!((read.pages.len(), read.left.len()), (1, 1));
+
+    let long = "UPDATE page_projection SET search_text = repeat('0123456789abcde ', $2::int / 16)
+                 WHERE page_id = $1::uuid";
+    let child = p.child.0.to_string();
+    let half = (SEARCHED_TEXT / 2).to_string();
+    stage.test_db.run(long, &[&child, &half]).await?;
+    assert!(numbers().await?.len() <= most / 2);
+    let all = SEARCHED_TEXT.to_string();
+    stage.test_db.run(long, &[&child, &all]).await?;
+    assert_eq!(numbers().await?, [0_u32; 0]);
     library.stage.close().await
 }
 
