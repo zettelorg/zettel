@@ -105,6 +105,7 @@ export class Asking {
   readonly #signal: AbortSignal;
   #id: TextHelpId | null = null;
   #isStopped = false;
+  #isAskedAgain = false;
   #isOver = false;
 
   constructor(
@@ -126,7 +127,8 @@ export class Asking {
     } catch (error) {
       this.#tell({ is: "ended", blocks: [], why: refusalWords(error) });
     }
-    this.#isOver = true;
+    // One that nobody reads any more goes on until it is stopped.
+    this.#isOver = !this.#signal.aborted;
   }
 
   /** Reads along to the end. Each answer has all of the text so far. */
@@ -152,9 +154,16 @@ export class Asking {
     }
   }
 
-  /** Nothing more is written for it. What there is comes with the next answer. */
+  /**
+   * Nothing more is written for it. What there is comes with the next answer. A request that does not get there is none:
+   * it can be asked for again, and what is asked for while one is on its way goes out if that one fails.
+   */
   stop(): void {
-    if (this.#isStopped || this.#isOver) return;
+    if (this.#isOver) return;
+    if (this.#isStopped) {
+      this.#isAskedAgain = true;
+      return;
+    }
     this.#isStopped = true;
     if (this.#id !== null) void this.#sendStop(this.#id);
   }
@@ -162,8 +171,13 @@ export class Asking {
   async #sendStop(help_id: TextHelpId): Promise<void> {
     try {
       await request(`POST ${ONE}/stop`, { path: { ...this.#path, help_id } });
-    } catch {
-      // It has ended, or nobody reads it any more: then the server stops it by itself.
+    } catch (error) {
+      // It has ended, or the server does not have it any more.
+      if (isRefusal(error)) return;
+      this.#isStopped = false;
+      const isAskedAgain = this.#isAskedAgain;
+      this.#isAskedAgain = false;
+      if (isAskedAgain) this.stop();
     }
   }
 }
