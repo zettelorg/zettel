@@ -193,6 +193,33 @@ describe("a suggestion", () => {
     }
   });
 
+  it.each(["pressed again", "left"] as const)(
+    "is stopped after a request for that was lost, when Stop is %s",
+    async (how) => {
+      let isStopped = false;
+      let asked = 0;
+      const { api, help, heard, hear } = helped({
+        [`POST ${HELP}`]: () => now("", { state: "running" }, 1),
+        [`GET ${ONE}`]: () => now("The", { state: isStopped ? "stopped" : "running" }, 2),
+        [`POST ${ONE}/stop`]: () => {
+          asked += 1;
+          if (asked === 1) return apiFailure("unavailable");
+          isStopped = true;
+          return null;
+        },
+      });
+      const running = help.ask({ task: "improve" }, text, hear);
+      await waitFor(() => expect(heard.length).toBeGreaterThan(0));
+      running.stop();
+      await waitFor(() => expect(api.calls(`POST ${ONE}/stop`).length).toBeGreaterThan(0));
+      if (how === "left") running.leave();
+      else running.stop();
+      await waitFor(() => expect(isStopped).toBe(true));
+      expect(asked).toBe(2);
+      running.leave();
+    },
+  );
+
   it("is stopped on the server when nobody wants it any more, and nobody hears of it", async () => {
     let isStopped = false;
     const { api, help, heard, hear } = helped({
