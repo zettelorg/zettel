@@ -4,12 +4,12 @@ import { useId, useState, type KeyboardEvent } from "react";
 import { errorMessage } from "@/api/errors";
 import { holdsSeveral } from "@/api/values";
 import { TagChip } from "@/features/tags";
-import { Avatar, cx, FormError, Icon, PopoverAt, showToast } from "@/ui";
+import { Avatar, cx, FormError, Icon, PopoverAt } from "@/ui";
 
 import { nextIn, offerId, offersOf, type Offer } from "./choices";
 import type { Editing } from "./editing";
-import { useGone } from "./use-gone";
-import { chosenIn, useSource, valueOf, type Choosable } from "./sources";
+import { useSource, type Choosable } from "./sources";
+import { useChoosing } from "./use-choosing";
 
 /** One thing to choose, as it looks in a cell. */
 export function ChoiceLook({ item }: { item: Choosable }) {
@@ -112,19 +112,16 @@ export function ChoiceEditor({
   seen,
   anchor,
   mayMake = true,
-  onSave,
-  onGone,
   onEnd,
+  ...around
 }: ChoiceEditorProps) {
   const listId = useId();
   const [typed, setTyped] = useState(start ?? "");
   const [marked, setMarked] = useState<string | null>(null);
-  const [chosen, setChosen] = useState(() => chosenIn(value));
-  const [making, setMaking] = useState<{ error: unknown } | "pending" | null>(null);
-  const isHere = useGone(onGone);
+  const choosing = useChoosing({ ...around, property, value, label, onEnd });
+  const { chosen, choose, failed } = choosing;
   const { items, make: maker } = useSource(property, typed, seen);
   const make = mayMake ? maker : null;
-  const isSeveral = holdsSeveral[property.kind];
   const ids = chosen.map(({ id }) => id);
   const others = chosen.filter(({ id }) => !items.some((item) => item.id === id));
   const offers = offersOf(typed, [...others, ...items], ids, make !== null);
@@ -133,39 +130,14 @@ export function ChoiceEditor({
     offers.findIndex((offer) => offerId(offer) === marked),
   );
 
-  const choose = (item: Choosable) => {
-    const isIn = ids.includes(item.id);
-    const rest = isSeveral ? chosen.filter(({ id }) => id !== item.id) : [];
-    const next = isIn ? rest : [...rest, item];
-    setChosen(next);
-    onSave(valueOf(property.kind, next, value));
-    setTyped("");
-    // An option that was long in the making is chosen all the same, and closes nothing that was opened since.
-    if (!isSeveral && isHere.current) onEnd("stay");
-  };
   const pick = (offer: Offer<Choosable> | undefined) => {
-    if (offer === undefined || making === "pending") return;
-    if (offer.is === "item") {
+    if (offer?.is === "item") {
       choose(offer.item);
-      return;
+      setTyped("");
+    } else if (offer !== undefined && make !== null) {
+      // Whatever the person types meanwhile is for the next one.
+      choosing.make(offer.name, make, () => setTyped((now) => (now === typed ? "" : now)));
     }
-    setMaking("pending");
-    make?.(offer.name).then(
-      (item) => {
-        setMaking(null);
-        choose(item);
-      },
-      (error: unknown) => {
-        setMaking({ error });
-        if (isHere.current) return;
-        showToast({
-          title: `“${offer.name}” was not put into ${label}`,
-          description: errorMessage(error),
-          tone: "danger",
-          timeout: 0,
-        });
-      },
-    );
   };
   const mark = (by: 1 | -1) => {
     const offer = offers[marked === null && by === 1 ? 0 : nextIn(at, by, offers.length)];
@@ -182,7 +154,7 @@ export function ChoiceEditor({
     if (event.nativeEvent.isComposing) return;
     const last = chosen.at(-1);
     if (event.key === "Backspace" && typed === "" && !event.repeat && last !== undefined) {
-      if (making !== "pending") choose(last);
+      choose(last);
       return;
     }
     const act = keys[event.key];
@@ -210,7 +182,7 @@ export function ChoiceEditor({
         onChange={(event) => {
           setTyped(event.target.value);
           setMarked(null);
-          setMaking(null);
+          choosing.hush();
         }}
         onKeyDown={onKeyDown}
         className="h-control w-full border-b border-line bg-transparent px-2 text-sm outline-none pointer-coarse:text-body"
@@ -219,7 +191,7 @@ export function ChoiceEditor({
         id={listId}
         role="listbox"
         aria-label={property.name}
-        aria-multiselectable={isSeveral}
+        aria-multiselectable={holdsSeveral[property.kind]}
         className="mt-1 max-h-64 overflow-y-auto"
       >
         {offers.map((offer, index) => (
@@ -238,9 +210,7 @@ export function ChoiceEditor({
           {typed === "" && make !== null ? "Type a name to make the first one." : "Nothing found."}
         </p>
       )}
-      {typeof making === "object" && making !== null && (
-        <FormError className="m-1">{errorMessage(making.error)}</FormError>
-      )}
+      {failed !== null && <FormError className="m-1">{errorMessage(failed)}</FormError>}
     </PopoverAt>
   );
 }

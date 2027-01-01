@@ -160,6 +160,13 @@ describe("the properties of a page", () => {
     expect(within(offered).queryByRole("option", { name: "Area" })).toBeNull();
   });
 
+  it("lead somebody who only reads to an address, with Tab as well", async () => {
+    const site = property(5, "Site", "url");
+    await open([has(site, { kind: "url", url: "https://example.org/a" })], "view");
+    const link = await screen.findByRole("link", { name: "example.org/a" });
+    expect(link).not.toHaveAttribute("tabindex");
+  });
+
   it("make an option under a name that was typed", async () => {
     const roof = { id: testId("OptionId", 2), name: "Roof", color: "blue" } as const;
     const O = `${W}/properties/{property_id}/options` as const;

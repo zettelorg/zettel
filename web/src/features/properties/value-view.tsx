@@ -31,14 +31,18 @@ const chips = "flex min-w-0 flex-wrap items-center gap-1";
 const shortUrl = (url: string) =>
   url.replace(/^(?:https?:\/\/(?:www\.)?|mailto:|tel:)/i, "").replace(/\/$/, "");
 
-function Url({ url, isPlain }: { url: string; isPlain: boolean }) {
+function Url({
+  url,
+  isPlain = false,
+  isReached = false,
+}: { url: string } & Omit<ValueViewProps, "value">) {
   if (isPlain) return <span className="min-w-0 truncate">{shortUrl(url)}</span>;
   return (
     <a
       href={url}
       target="_blank"
       rel="noopener noreferrer nofollow"
-      tabIndex={-1}
+      tabIndex={isReached ? undefined : -1}
       // A press on the address goes there, and one beside it is for the cell.
       onPointerUp={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
@@ -72,14 +76,16 @@ function Pages({ value }: { value: Extract<PropertyValue, { kind: "relation" }> 
 export interface ValueViewProps {
   value: PropertyValue | null;
   /** Inside of something that is pressed as a whole, such as a card: an address is no link there. */
-  isPlain?: boolean;
+  isPlain?: boolean | undefined;
+  /** Whether Tab goes to an address in it: where nothing around it takes the keyboard. */
+  isReached?: boolean | undefined;
 }
 
 /**
  * A value, as it is shown wherever one is: in a cell, on a card and under the title of a page. Nothing in it can be
  * pressed but an address. It draws nothing for a page without a value.
  */
-export function ValueView({ value, isPlain = false }: ValueViewProps) {
+export function ValueView({ value, isPlain, isReached = false }: ValueViewProps) {
   switch (value?.kind) {
     case undefined:
       return null;
@@ -90,7 +96,7 @@ export function ValueView({ value, isPlain = false }: ValueViewProps) {
         </span>
       );
     case "url":
-      return <Url url={value.url} isPlain={isPlain} />;
+      return <Url url={value.url} isPlain={isPlain} isReached={isReached} />;
     case "number":
       return <span className="tabular-nums">{numbers.show(value.number)}</span>;
     case "checkbox":

@@ -4,15 +4,16 @@ import type { CellAt } from "./change";
 import type { Editing } from "./editing";
 import type { ValueWrites } from "./writes";
 
-type Heard = Pick<Editing, "onTyped" | "onSave" | "onWrong" | "onGone">;
+type Heard = Pick<Editing, "wish" | "onTyped" | "onSave" | "onWrong" | "onGone">;
 
 /** What the editor of a cell says, and what becomes of it. `at` is the cell with what was there when it was opened. */
 export function editingOf<Group>(writes: ValueWrites<Group>, at: CellAt): Heard {
   let now = at;
   return {
     onTyped: (text) => writes.typing(now, text),
-    onSave: (next) => {
-      void writes.write({ ...now, next });
+    wish: () => writes.wish(now),
+    onSave: (next, base = now.base) => {
+      void writes.write({ ...now, base, next });
       // An editor for several things goes on from there.
       now = { ...now, base: next };
     },
