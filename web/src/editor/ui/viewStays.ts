@@ -1,17 +1,24 @@
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey, type StateField } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type StateField, type Transaction } from "@tiptap/pm/state";
 
 import { PlaceKeeper } from "@/lib/keep-place";
 
-/** How often something asked for the caret to be shown. */
+import { isByOthers } from "../schema/origin";
+
+/**
+ * Whether it asks for the caret to be shown. What somebody else writes does so too, by the binding to Yjs, while the caret is
+ * in sight. Nobody here has asked for that.
+ */
+const asks = (tr: Transaction): boolean => tr.scrolledIntoView && !isByOthers(tr);
+/** How often that was asked for. */
 const asked: StateField<number> = {
   init: () => 0,
-  apply: (tr, count) => (tr.scrolledIntoView ? count + 1 : count),
+  apply: (tr, count) => (asks(tr) ? count + 1 : count),
 };
 /** The same without a press: that asks as well, and is always where the view is already. */
 const ledAway: StateField<number> = {
   init: () => 0,
-  apply: (tr, count) => (tr.scrolledIntoView && tr.getMeta("pointer") !== true ? count + 1 : count),
+  apply: (tr, count) => (asks(tr) && tr.getMeta("pointer") !== true ? count + 1 : count),
 };
 const key = new PluginKey<number>("viewStays");
 const placeKey = new PluginKey<number>("placeStays");
@@ -84,7 +91,7 @@ export const PlaceStays = Extension.create({
         const place = new PlaceKeeper(dom);
         return {
           update: ({ state }, before) => {
-            if (placeKey.getState(state) !== placeKey.getState(before)) place.letGo();
+            if (placeKey.getState(state) !== placeKey.getState(before)) place.isLed();
           },
           destroy: () => place.stop(),
         };

@@ -29,6 +29,8 @@ function page(heights: number[]) {
     const rects = high.get(this) === 0 ? [] : [this.getBoundingClientRect()];
     return Object.assign(rects, { item: (at: number) => rects[at] ?? null });
   });
+  const all = () => [...text.children].reduce((sum, one) => sum + (high.get(one) ?? 0), 0);
+  Object.defineProperty(scroller, "scrollHeight", { get: all });
   const place = new PlaceKeeper(text);
   const block = (n: number): Element => {
     const found = text.children[n];
@@ -37,6 +39,7 @@ function page(heights: number[]) {
   };
   setClientHeight(scroller, ROOM);
   return {
+    scroller,
     place,
     block,
     at: (n: number) => topIn(block(n)),
@@ -94,7 +97,7 @@ it("holds on to the next one when that block is gone, or is in a toggle that was
   expect(at(5)).toBe(90);
 });
 
-it("moves nothing while the beginning of the text is seen, or once somebody is led elsewhere", () => {
+it("moves nothing while the beginning of the text is seen, or once somebody is led elsewhere", async () => {
   const { at, place, scroll, resize, drawn } = page(TEN);
   scroll(0);
   resize([0, 80]);
@@ -103,11 +106,63 @@ it("moves nothing while the beginning of the text is seen, or once somebody is l
   scroll(210);
   const before = at(6);
   resize([0, 50]);
-  place.letGo();
+  place.isLed();
+  await Promise.resolve();
   drawn();
   expect(at(6)).toBe(before - 30);
   // Further than the window is high, with a block above that has become higher at the same time.
   resize([0, 90]);
   scroll(400);
   expect(at(8)).toBe(40);
+});
+
+it("keeps the place of somebody who has typed a letter, and nobody has scrolled since", async () => {
+  const { at, place, scroll, resize, drawn, scroller } = page(TEN);
+  scroll(210);
+  place.isLed();
+  // Also for what comes before the turn is over.
+  resize([0, 80]);
+  drawn();
+  expect(at(5)).toBe(40);
+  await Promise.resolve();
+  resize([1, 80]);
+  drawn();
+  expect(at(5)).toBe(40);
+  expect(scroller.style.getPropertyValue("overflow-anchor")).toBe("none");
+});
+
+it("leaves the place to the browser whenever it holds none itself", async () => {
+  const { place, scroll, scroller } = page(TEN);
+  const own = () => scroller.style.getPropertyValue("overflow-anchor");
+  scroll(210);
+  expect(own()).toBe("none");
+  scroll(0);
+  expect(own()).toBe("");
+  scroll(210);
+  place.isLed();
+  place.stop();
+  await Promise.resolve();
+  expect(own()).toBe("");
+});
+
+it("keeps a block that fills the window, and not the one below it", () => {
+  const { at, scroll, resize, drawn } = page([50, 50, 400, 50]);
+  scroll(200);
+  resize([2, 450]);
+  drawn();
+  expect(at(2)).toBe(-100);
+  resize([0, 80]);
+  drawn();
+  expect(at(2)).toBe(-100);
+});
+
+it("takes it for nobody's scrolling when the page has become too short for where it was", () => {
+  const { at, scroll, resize, drawn } = page(TEN);
+  scroll(390);
+  expect(at(8)).toBe(10);
+  resize([0, 20]);
+  // The browser goes to the new end by itself, and says so.
+  scroll(370);
+  drawn();
+  expect(at(8)).toBe(10);
 });

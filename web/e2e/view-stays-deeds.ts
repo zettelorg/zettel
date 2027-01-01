@@ -1,8 +1,8 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
 import { panel } from "./support/comments.ts";
-import { call, workspaceId } from "./support/app.ts";
-import { pageIdOf } from "./support/pages.ts";
+import { call } from "./support/app.ts";
+import { exchange, FIRST, line, MORE, OTHERS, path } from "./view-stays-others.ts";
 import { block, COMMENTED, press, quote, text, TWO_FRAMES } from "./view-stays-page.ts";
 
 /**
@@ -30,8 +30,6 @@ export interface Deed {
   phone?: true;
 }
 
-const line = (name: string) => (page: Page) =>
-  text(page).getByText(`Line ${name} of many`, { exact: false });
 const words = (page: Page) => text(page).getByText(COMMENTED, { exact: true });
 const image = (page: Page) => block(page, "image").locator("img");
 const code = (page: Page) => block(page, "codeBlock").first();
@@ -64,23 +62,6 @@ const handleOf = async (page: Page, thing: Locator) => {
   await press(button(page, "Block actions"));
   await opened(page);
 };
-
-const path = async (page: Page) => ({
-  workspace_id: await workspaceId(page, "family"),
-  page_id: pageIdOf(page),
-});
-
-/** Somebody else, or a program, writes another text in the place of one. */
-const exchange = async (page: Page, old: string, now: string) => {
-  const written = await call(page, "PUT /api/workspaces/{workspace_id}/pages/{page_id}/markdown", {
-    path: await path(page),
-    body: { mode: "exchange", pieces: [{ old, new: now, all: false }] },
-  });
-  expect(written.status, JSON.stringify(written.body)).toBe(200);
-};
-
-const FIRST = "Line a5 of many, which says nothing else.";
-const MORE = "\n\nSomebody else has written this line.\n\nAnd this one.";
 
 /** Marks the first word of a line, and waits for the bar over it. */
 const markWord = async (page: Page, thing: Locator) => {
@@ -367,4 +348,5 @@ export const DEEDS: Deed[] = [
     },
     phone: true,
   },
+  ...OTHERS,
 ];
