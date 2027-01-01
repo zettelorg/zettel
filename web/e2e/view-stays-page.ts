@@ -45,7 +45,7 @@ const big = (value: number): Buffer => {
 };
 
 /** A grey picture of this size. */
-function picture(width: number, height: number): Buffer {
+export function picture(width: number, height: number): Buffer {
   const chunk = (type: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(type), data]);
     return Buffer.concat([big(data.length), body, big(crc32(body))]);
@@ -166,6 +166,11 @@ export async function goTo(thing: Locator): Promise<void> {
     await page.evaluate(STILL);
     expect(Math.abs(by)).toBeLessThan(2);
   }).toPass({ timeout: 15_000 });
+}
+
+/** Notes where the text is by now, for what moves it without a scroll and may be taken back after it. */
+export async function note(page: Page): Promise<void> {
+  await page.evaluate(`${STILL}.then((y) => window.seen.places.push(y))`);
 }
 
 /**

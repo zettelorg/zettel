@@ -11,6 +11,15 @@ const topOf = (element: Element): number => element.getBoundingClientRect().top;
 /** A block in a closed toggle is drawn nowhere. */
 const isDrawn = (element: Element): boolean => element.getClientRects().length > 0;
 
+/** The next block that is drawn from there on, downwards or upwards. */
+function nextDrawn(blocks: HTMLCollection, from: number, step: 1 | -1) {
+  for (let at = from; ; at += step) {
+    const block = blocks[at];
+    if (block === undefined) return null;
+    if (isDrawn(block)) return { block, at };
+  }
+}
+
 /** The element around the text that scrolls it, or could if the text were longer. */
 function scrollerAround(text: HTMLElement): HTMLElement | null {
   for (let around = text.parentElement; around; around = around.parentElement) {
@@ -37,11 +46,15 @@ function firstFrom(blocks: HTMLCollection, height: number): number {
 /** What is in the window of the text, or nothing while its beginning is: then it grows downwards, as anybody expects. */
 function seenOf(text: Element, scroller: Element): Seen[] {
   const top = topOf(scroller);
-  const first = [...text.children].find(isDrawn);
-  if (first === undefined || topOf(first) >= top) return [];
   const blocks = text.children;
+  const first = nextDrawn(blocks, 0, 1);
+  if (first === null || topOf(first.block) >= top) return [];
   const seen: Seen[] = [];
-  const from = firstFrom(blocks, top);
+  let from = firstFrom(blocks, top);
+  // One block can fill the window, or be the last: then it is that one.
+  const begins = nextDrawn(blocks, from, 1);
+  const isBelow = begins === null || topOf(begins.block) >= top + scroller.clientHeight;
+  if (isBelow) from = nextDrawn(blocks, from - 1, -1)?.at ?? from;
   for (let at = from; at < blocks.length && seen.length < REMEMBERED; at += 1) {
     const block = blocks[at];
     if (block !== undefined && isDrawn(block)) seen.push({ block, at: topOf(block) - top });
@@ -63,8 +76,8 @@ function scrollBy(scroller: Element, by: number): number {
  * **What somebody reads stays where it is when what is above it changes its size**: a picture that arrives late, lines that
  * are longer because a panel has closed beside them, what somebody else writes there. Safari does nothing of it by itself. The
  * others hold on to the first block that they see a part of, and when that one becomes lower itself, everything below it
- * moves. So they are told to leave that alone for as long as the
- * beginning of the text is out of sight, and this holds the first block that begins in the window.
+ * moves. So they are told to leave that alone for as long as the beginning of
+ * the text is out of sight, and this holds the first block that begins in the window.
  *
  * It looks where the blocks are whenever the page is scrolled, and puts them back there when a size has changed, before
  * that is drawn.
@@ -74,7 +87,7 @@ export class PlaceKeeper {
   readonly #sizes: ResizeObserver;
   #scroller: HTMLElement | null = null;
   #seen: Seen[] = [];
-  /** How far the page was scrolled when that was so. */
+  /** How far the page was scrolled when that was so. Only `#hold` writes the two. */
   #scrolled = 0;
 
   constructor(text: HTMLElement) {
@@ -84,13 +97,19 @@ export class PlaceKeeper {
     document.addEventListener("scroll", this.#onScroll, true);
   }
 
-  /** Somebody asked to be shown another place of the text, with what they have just changed: that is where they are. */
-  letGo(): void {
-    this.#seen = [];
+  /**
+   * Somebody asked for the view to move, with a key or with what they have just changed, and it moves before this turn
+   * ends: that is their place from then on. The one before is kept until then, so there is no moment without one.
+   */
+  isLed(): void {
+    queueMicrotask(() => {
+      if (this.#scroller) this.#look(this.#scroller);
+    });
   }
 
   stop(): void {
-    this.#scroller?.style.removeProperty("overflow-anchor");
+    if (this.#scroller) this.#hold(this.#scroller, []);
+    this.#scroller = null;
     this.#sizes.disconnect();
     document.removeEventListener("scroll", this.#onScroll, true);
   }
@@ -115,25 +134,42 @@ export class PlaceKeeper {
     const scroller = this.#scroller;
     if (scroller === null || target !== scroller) return;
     // Further than what is seen: somebody was led elsewhere, and what was here is no place of theirs any more.
-    const isFar = Math.abs(scroller.scrollTop - this.#scrolled) > scroller.clientHeight;
+    const isFar = Math.abs(this.#scrolledSince(scroller)) > scroller.clientHeight;
     if (isFar) this.#look(scroller);
     else this.#putBack(scroller);
   };
 
   /** `rest` is by how much less than a pixel the blocks are off: many of them would add up. */
   #look(scroller: HTMLElement, rest = 0): void {
-    this.#seen = seenOf(this.#text, scroller).map(({ block, at }) => ({ block, at: at - rest }));
+    const seen = seenOf(this.#text, scroller).map(({ block, at }) => ({ block, at: at - rest }));
+    this.#hold(scroller, seen);
+  }
+
+  /**
+   * **Either this holds the place or the browser does.** Nothing else writes what is held, and the browser is told in the
+   * same breath: it is off only while there is something here.
+   */
+  #hold(scroller: HTMLElement, seen: Seen[]): void {
+    this.#seen = seen;
     this.#scrolled = scroller.scrollTop;
-    const holds = this.#seen.length > 0;
-    scroller.style.setProperty("overflow-anchor", holds ? "none" : null);
+    scroller.style.setProperty("overflow-anchor", seen.length > 0 ? "none" : null);
+  }
+
+  /**
+   * How far somebody has scrolled since. A page that has become too short to be scrolled as far as it was is scrolled back
+   * by the browser, and that was nobody.
+   */
+  #scrolledSince(scroller: HTMLElement): number {
+    const isCut = this.#scrolled > scroller.scrollHeight - scroller.clientHeight;
+    return isCut ? 0 : scroller.scrollTop - this.#scrolled;
   }
 
   /** By how much the first block that is still there has moved in the text. */
   #moved(scroller: HTMLElement): number {
     const kept = this.#seen.find(({ block }) => this.#text.contains(block) && isDrawn(block));
     if (kept === undefined) return 0;
-    const at = topOf(kept.block) - topOf(scroller);
-    return at + scroller.scrollTop - kept.at - this.#scrolled;
+    const off = topOf(kept.block) - topOf(scroller) - kept.at;
+    return off + this.#scrolledSince(scroller);
   }
 
   /** Takes that back, and leaves by how much somebody has scrolled meanwhile. */

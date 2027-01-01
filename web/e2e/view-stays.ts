@@ -37,6 +37,8 @@ interface Press {
   forWriters?: true;
   /** As in a `Deed`. */
   reflows?: true;
+  /** Whoever may only read sees it as well. */
+  forReaders?: true;
   /** What is so once the press has done what it does. */
   then: (page: Page) => Promise<void>;
 }
@@ -110,6 +112,7 @@ export const PRESSES: Press[] = [
   {
     on: "words with a comment",
     at: (page) => text(page).getByText(COMMENTED, { exact: true }),
+    forReaders: true,
     reflows: true,
     then: async (page) => expect(panel(page)).toBeVisible(),
   },
@@ -205,8 +208,8 @@ export function viewStays(): void {
     const address = await pageOf(page);
     const reader = await joinAsReader(page, browser, address);
     const presses = PRESSES.filter(({ forWriters }) => !forWriters).map(
-      // What is pressed is not selected, and no text has the keyboard: only the view counts.
-      (one): Press => ({ ...one, then: onlyThat }),
+      // Most of it is selected or has the keyboard only for whoever may write: then the view alone counts.
+      (one): Press => (one.forReaders ? one : { ...one, then: onlyThat }),
     );
     expect(await pressAll(reader, address, presses)).toEqual(stayedAt(presses));
     await reader.context().close();
