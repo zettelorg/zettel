@@ -12,6 +12,7 @@ import { setLink } from "../ui/format/marks";
 import type { PageDirectory } from "../ui/pages/directory";
 import { PageLinks } from "../ui/pages/pageViews";
 import { addressBefore, NOT_TEXT, TypedLinks } from "../ui/text/typedLinks";
+import { ViewStays } from "../ui/viewStays";
 import { contentOf, lettersIn, lineOf, saysSomething } from "./line";
 import { suggestions } from "./menu";
 import { commentSchema } from "./schema";
@@ -195,6 +196,7 @@ const Keys = Extension.create<KeysOptions>({
 function extensions({ label, pages, people, send, close }: FieldOptions): AnyExtension[] {
   return [
     ...commentSchema,
+    ViewStays,
     BaseKeys,
     Undo,
     TypedLinks,
