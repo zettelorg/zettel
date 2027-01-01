@@ -58,6 +58,30 @@ describe("a filter", () => {
     expect(await names()).toEqual(["Row 1", "Row 3"]);
   });
 
+  it("in which nothing is picked yet hides no row, for nobody, also once it is saved", async () => {
+    const begin = async (user: Awaited<ReturnType<typeof openTasks>>["user"]) => {
+      await user.click(await screen.findByRole("button", { name: "Filter" }));
+      await user.click(await screen.findByRole("button", { name: "Add a filter" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Status" }));
+      await user.keyboard("{Escape}");
+    };
+    const VIEWS = `POST ${W}/databases/{page_id}/views` as const;
+    const more = { [VIEWS]: () => aView(1) };
+    const { user, api, server } = await openTasks(rows(), { columns }, { more });
+    await begin(user);
+    await user.click(await screen.findByRole("button", { name: "Save for everybody" }));
+    await waitFor(() => expect(api.calls(VIEW)).toHaveLength(1));
+    expect(api.calls(VIEW)[0]?.body).toMatchObject({ filters: [] });
+    await waitFor(() => expect(screen.queryByText("Only you see the rows like this.")).toBeNull());
+    expect(server.database.views[0]?.filters).toEqual([]);
+    expect(await names()).toEqual(["Row 1", "Row 2", "Row 3"]);
+    await begin(user);
+    await user.click(await screen.findByRole("button", { name: "Save as a new view…" }));
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.calls(VIEWS)).toHaveLength(1));
+    expect(api.calls(VIEWS)[0]?.body).toMatchObject({ filters: [] });
+  });
+
   it("does not take the place of what somebody else has saved meanwhile", async () => {
     const { user, server } = await openTasks(rows(), { columns });
     await filterByToDo(user);

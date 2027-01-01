@@ -40,6 +40,7 @@ import { NameDialog } from "../dialogs";
 import { canGroup } from "../table/column-menu";
 import { freeViewName, layoutOf, layouts } from "../view-tabs";
 import { ColumnChooser } from "./add-column";
+import { wholeOf } from "./tests";
 
 /** Which columns the view shows. Each press shows or hides one. */
 function Columns({ onAdd }: { onAdd: () => void }) {
@@ -153,7 +154,9 @@ export function ViewMenu() {
             <MenuItem
               icon={Copy}
               onClick={() =>
-                void setup.addView((now) => sayCopy(freeViewName(view.name, now), view, own))
+                void setup.addView((now) =>
+                  sayCopy(freeViewName(view.name, now), wholeOf(now, view), wholeOf(now, own)),
+                )
               }
             >
               Duplicate view
