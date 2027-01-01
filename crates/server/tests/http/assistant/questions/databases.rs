@@ -479,3 +479,20 @@ async fn a_sum_of_few_rows_is_forgotten_with_one_of_them() -> Result<()> {
     }
     invoices.stage.close().await
 }
+
+/// An option can be called like what is said of rows that have none. They are two groups, with two sums.
+#[tokio::test]
+async fn an_option_is_no_other_group_because_of_its_name() -> Result<()> {
+    let invoices = Invoices::new().await?;
+    let called = "UPDATE property_options SET name = 'without a value' WHERE name = 'Overdue'";
+    ensure!(invoices.stage.db.run(called, &[]).await? == 1);
+    let asked = json!({ "database": 1, "count_by": "Status", "sum_of": "Amount", "rows": 0 });
+    let (told, _) = invoices.told([asked]).await?;
+    for line in [
+        "- the option \"without a value\": 1 rows, sum 9000\n",
+        "- without a value: 1 rows, sum 210\n",
+    ] {
+        ensure!(told.contains(line), "{line}: {told}");
+    }
+    invoices.stage.close().await
+}

@@ -161,9 +161,10 @@ property names one, it reads `@Someone`. In a property it reads `you` for whoeve
 
 **It can ask a [database](databases.md)**, so that "Which invoices are unpaid?", "How much is that in all?" or "Which of these tasks are mine?" are answered
 from the rows and not from a guess. It filters and sorts by the columns, counts the rows, also for each option of a column, and adds up a column of numbers. It
-gets at most 25 rows at once, and is told how many there are. The rows that it was shown are among the pages below the answer, and so are those that a count or
-a sum is of, if they are 25 or fewer. **Of more than 25 rows** the answer rests on the database alone: if you can no longer open one of them, their count and
-their sum can still go to the model again with the rest of the conversation. A sum is of 5,000 rows at most, and the assistant is told when there are more.
+gets at most 25 rows at once, and is told how many there are. Below the answer are the pages that it names and those that it
+read, such as the database; not every row that it was shown. **An answer rests on more than that**: on each row that it was shown, and on each row behind a count or
+a sum, if they are 25 or fewer. Once you can no longer open one of them, that answer goes to no model again. Of more than 25 rows it rests on the database alone: if you
+can no longer open one of them, their count and their sum can still go to the model again with the rest of the conversation. A sum is of 5,000 rows at most, and the assistant is told when there are more.
 "Today" is the day where you are. It can ask what is yours, and not what is Anna's: it does not know who Anna is.
 
 If the server admin takes the model or the connection away, or does not let the workspace use it any more, the workspace has no assistant until its admins choose

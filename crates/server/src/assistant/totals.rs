@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+use uuid::Uuid;
 use zettel_api::{Property, PropertyKind, PropertyValue, RowGroup, RowsGroup};
 
 use super::ask::Question;
@@ -82,8 +83,17 @@ struct Group {
 #[derive(Debug, Default)]
 pub(super) struct Totals {
     of_all: Group,
-    /// By the name of the group, as [`group_name`] has it, or by year and by month.
-    of_groups: BTreeMap<String, Group>,
+    of_groups: BTreeMap<Key, Group>,
+}
+
+/// Which group it is. What it is called is no part of that: an option can be called like anything.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Key {
+    Ticked(bool),
+    Option(Uuid),
+    /// A year such as `2026`, or a month such as `2026-05`, which comes after its year.
+    Days(String),
+    Without,
 }
 
 /// Whether the rows have to be read for what is asked: the route adds nothing up, and has no groups by a day.
@@ -96,28 +106,38 @@ pub(super) fn is_by_day(by: &Property) -> bool {
 }
 
 /// The groups that a row with this value is counted in.
-fn groups_of(value: Option<ReadValue<'_>>, by: &Property) -> Vec<String> {
+fn groups_of(value: Option<ReadValue<'_>>, by: &Property) -> Vec<Key> {
     match value.map(ReadValue::value) {
-        Some(PropertyValue::Select { option }) => vec![option.name.as_str().to_owned()],
-        Some(PropertyValue::Checkbox { ticked }) => vec![yes_or_no(*ticked).to_owned()],
+        Some(PropertyValue::Select { option }) => vec![Key::Option(option.id.0)],
+        Some(PropertyValue::Checkbox { ticked }) => vec![Key::Ticked(*ticked)],
         Some(PropertyValue::Date { day, .. }) => {
             let day = day.to_string();
             ["2026".len(), "2026-05".len()]
-                .map(|end| day[..end].to_owned())
+                .map(|end| Key::Days(day[..end].to_owned()))
                 .to_vec()
         }
         // One that is not ticked has no value.
-        _ if by.kind == PropertyKind::Checkbox => vec![yes_or_no(false).to_owned()],
-        _ => vec![WITHOUT.to_owned()],
+        _ if by.kind == PropertyKind::Checkbox => vec![Key::Ticked(false)],
+        _ => vec![Key::Without],
     }
 }
 
-fn group_name(group: &RowsGroup) -> &str {
+fn key_of(group: &RowsGroup) -> Key {
+    match group.group.group() {
+        RowGroup::Ticked => Key::Ticked(true),
+        RowGroup::Unticked => Key::Ticked(false),
+        RowGroup::Thing(id) => Key::Option(id),
+        RowGroup::None => Key::Without,
+    }
+}
+
+fn group_name(group: &RowsGroup) -> String {
     match (group.group.group(), &group.name) {
-        (RowGroup::Ticked, _) => yes_or_no(true),
-        (RowGroup::Unticked, _) => yes_or_no(false),
-        (RowGroup::Thing(_), Some(name)) => name,
-        (RowGroup::Thing(_), None) | (RowGroup::None, _) => WITHOUT,
+        (RowGroup::Ticked, _) => yes_or_no(true).to_owned(),
+        (RowGroup::Unticked, _) => yes_or_no(false).to_owned(),
+        (RowGroup::Thing(_), Some(name)) if name == WITHOUT => format!("the option \"{name}\""),
+        (RowGroup::Thing(_), Some(name)) => name.clone(),
+        (RowGroup::Thing(_), None) | (RowGroup::None, _) => WITHOUT.to_owned(),
     }
 }
 
@@ -181,21 +201,28 @@ pub(super) fn groups_in_words(
     let mut lines = format!("By {}:\n", by.name.as_str());
     let sum = |group: &Group| question.sum_of.map(|_| group.sum);
     if is_by_day(by) {
-        let all = &totals.of_groups;
+        let all = totals.of_groups.iter().map(|(key, group)| {
+            let days = match key {
+                Key::Days(days) => days.as_str(),
+                Key::Ticked(_) | Key::Option(_) | Key::Without => WITHOUT,
+            };
+            (days, group)
+        });
         let is_month = |name: &str| name.len() == "2026-05".len();
-        let months = all.keys().filter(|name| is_month(name)).count();
-        let shown = all
-            .iter()
-            .filter(|(name, _)| months <= MONTHS || !is_month(name));
+        let months = all.clone().filter(|(name, _)| is_month(name)).count();
+        let shown = all.filter(|(name, _)| months <= MONTHS || !is_month(name));
         for (name, group) in shown {
             line(&mut lines, name, group.rows, sum(group));
         }
     } else {
         for group in groups {
-            let name = group_name(group);
-            let of_group = totals.of_groups.get(name).copied().unwrap_or_default();
+            let of_group = totals
+                .of_groups
+                .get(&key_of(group))
+                .copied()
+                .unwrap_or_default();
             let rows = usize::try_from(group.count).unwrap_or(usize::MAX);
-            line(&mut lines, name, rows, sum(&of_group));
+            line(&mut lines, &group_name(group), rows, sum(&of_group));
         }
     }
     Some(lines)
