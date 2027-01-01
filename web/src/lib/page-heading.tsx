@@ -1,5 +1,6 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { leadThere, focusStill } from "./focus";
 
 const app = "Zettel";
 
@@ -82,12 +83,16 @@ export function PageHeading({
     const before = announced.get(router);
     announced.set(router, here);
     const target = arrival?.current ?? heading.current;
-    if (before !== undefined && before !== here) target?.focus();
+    if (before !== undefined && before !== here) {
+      focusStill(target);
+      // What scrolls is the same for every screen: the new one begins where it begins.
+      leadThere(target);
+    }
     // A screen can be drawn anew in place, as the one for "not found" is when a navigation comes
     // to rest under it. Its heading had the focus, and the focus would be left nowhere: the new
     // heading takes it back, without moving the page.
     else if (held.get(router) === here && document.activeElement === document.body) {
-      heading.current?.focus({ preventScroll: true });
+      focusStill(heading.current);
     }
     held.delete(router);
   }, [here, router, arrival]);

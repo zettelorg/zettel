@@ -5,6 +5,7 @@ import { Failures, useNamesToAdd } from "@/features/changes";
 import { useNewPress } from "@/lib/one-press";
 import { VisuallyHidden } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { TagChip } from "./TagChip";
 import { TagPicker } from "./TagPicker";
 import { usePageTags } from "./use-page-tags";
@@ -62,7 +63,7 @@ export function PageTags({ page, editable, label = "Tags" }: PageTagsProps) {
       const chips = list.current?.children;
       const beside = chips?.[at + 1] ?? chips?.[at - 1];
       // Not into the field while another tag is there: on a phone that brings up the keyboard.
-      (beside?.querySelector("button") ?? field.current)?.focus();
+      focusStill(beside?.querySelector("button") ?? field.current);
       tags.forget();
       tags.remove(tag);
     });

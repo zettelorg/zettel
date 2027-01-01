@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { Selection, TextSelection } from "@tiptap/pm/state";
 
+import { focusText } from "./focusText";
 import { blockWithId, idAt } from "./ui/steps";
 
 /** Where the caret was when the text had the focus and lost it by no doing of the person. */
@@ -39,5 +40,5 @@ export function comeBack(editor: Editor, left: Left): void {
       ? TextSelection.create(doc, at(left.anchor), at(left.head))
       : Selection.near(doc.resolve(end), -1);
   editor.view.dispatch(tr.setSelection(selection));
-  editor.view.focus();
+  focusText(editor);
 }

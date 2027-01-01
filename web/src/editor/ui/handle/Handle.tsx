@@ -5,6 +5,7 @@ import { useEffect, useRef, type CSSProperties } from "react";
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { cx, Icon, Menu, MenuItem } from "@/ui";
 
+import { focusText } from "../../focusText";
 import type { LazyFormat } from "../format/lazy";
 import { addBelow } from "./actions";
 import { gripDrags } from "./drag";
@@ -70,7 +71,7 @@ function Grip({ editor, held, state, menu }: GripProps) {
   const setMenu = (menu: boolean) => {
     state.held.set({ id: held.id, menu });
     // The menu gives the focus back to where it was taken from: the text.
-    if (!menu) editor.view.focus();
+    if (!menu) focusText(editor);
   };
   return (
     <Menu

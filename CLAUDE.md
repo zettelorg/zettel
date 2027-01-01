@@ -575,7 +575,11 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   `asArrived` there: a mention keeps its id if the page does not have it any more, as after a cut, and is a new one otherwise.
   Dragged text is the same text only while it is still what is selected, and the clipboard gets no mark of a comment.
 - **The view moves only for a change that asks for it** (`tr.scrollIntoView()`): `editor/ui/viewStays.ts` holds ProseMirror to that, which scrolls by itself when a text gets
-  the focus from a press on a picture. `web/e2e/view-stays.ts` presses each kind of thing on a long page in all three engines: a new kind of thing is one line there.
+  the focus from a press on a picture, and Safari, which goes to the caret whenever a text gets the focus back. What is read also stays when what is above it changes
+  its size, or a panel opens beside it (`lib/keep-place.ts`). The focus is given through one of two doors, which say what becomes of the view: `focusText` (`editor/focusText.ts`) for
+  the text of a page, and `focusStill` or `focusShown` (`lib/focus.ts`) for everything else, where `bringIntoView` and `leadThere` scroll. eslint refuses a bare `.focus()` or `scrollIntoView(…)`
+  (`web/tooling/view-rule.js`). `web/e2e/view-stays.ts` presses each kind of thing on a long page in all three engines, and `view-stays-deeds.ts` does there what
+  somebody does while the caret is out of sight, also in a random order (`ZETTEL_SEED` repeats one): a new thing to press, menu, panel or field is one line there.
 - **Text goes where its neighbours go.** Yjs cannot move text: an Enter, a join, a page link in a line and a program delete it and write
   it again. What somebody types into it meanwhile follows the letters that it was typed beside: `leftBehind.ts` and
   `beside.ts` in `web/src/editor/collab`, and the caret by the same (`caretKeeper.ts`). Whatever is about some letters of the page and

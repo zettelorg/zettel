@@ -4,6 +4,7 @@ import type { PageId, PageProperty, Person, PropertyValue } from "@/api/types";
 import { isTicked } from "@/api/values";
 import { cx, Icon } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { kinds } from "./kinds";
 import { type CellAt, cellOf } from "./change";
 import type { Onward } from "./editing";
@@ -63,7 +64,7 @@ export function PageLine({ property, editable, seen, isNew, writes, page }: Page
   };
   const close = (onward: Onward) => {
     setOpen(false);
-    if (onward !== "away") box?.querySelector("button")?.focus();
+    if (onward !== "away") focusStill(box?.querySelector("button"));
   };
   return (
     <div className="flex items-start gap-1">

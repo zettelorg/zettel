@@ -9,6 +9,7 @@ import { AppIcon } from "@/lib/app-icon/AppIcon";
 import { headingLook } from "@/lib/page-heading";
 import { Button, Icon, Skeleton } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { hrefOf } from "./address";
 import { Gone, NoPage, Trouble, useWindowTitle } from "./notices";
 import { belowQuery, pageQuery } from "./queries";
@@ -215,7 +216,7 @@ function Shown({ secret, shown, arrived }: ShownProps) {
   // Somebody who followed a link to this page is told where they are, and Tab goes on from there.
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (arrived) heading.current?.focus({ preventScroll: true });
+    if (arrived) focusStill(heading.current);
   }, [arrived]);
   return (
     <>

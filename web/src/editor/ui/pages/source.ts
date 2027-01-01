@@ -5,6 +5,7 @@ import type { PageId } from "@/api/types";
 import { showToast } from "@/ui";
 
 import { createRandomId } from "../../schema/ids";
+import { focusText } from "../../focusText";
 import { type FlatBlock, idOf, indexAt, readBlocks } from "../../flat/model";
 import type { PersonEntry } from "../people/directory";
 import { asOneStep, canEdit, runAsStep, type StepName } from "../steps";
@@ -16,10 +17,11 @@ const putting =
   (step: StepName, piece: () => JSONContent): Entry["pick"] =>
   (asked, editor) => {
     asOneStep(editor, step, () => {
+      focusText(editor);
       editor
         .chain()
-        .focus()
         .insertContentAt(asked, [piece(), { type: "text", text: " " }])
+        .scrollIntoView()
         .run();
     });
   };
@@ -66,7 +68,9 @@ export function pageSources(pages: PageDirectory): Source[] {
 
 /** Opens the menu of pages at the caret, as if "[[" had been typed. Not on a page that may only be read. */
 export const askForPage = (editor: Editor): void => {
-  if (canEdit(editor)) editor.chain().focus().insertContent("[[").run();
+  if (!canEdit(editor)) return;
+  focusText(editor);
+  editor.chain().insertContent("[[").scrollIntoView().run();
 };
 
 /** The block of the page that the selection begins in: for a caret in a table, the table. */

@@ -11,6 +11,7 @@ import { readStored, writeStored } from "@/lib/storage";
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { Button, Callout, Tabs } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { InView } from "./in-view";
 import { databaseQuery } from "./queries";
 import { RowMenu } from "./row-menu";
@@ -39,7 +40,7 @@ function focusOn(box: HTMLElement | null, ...wanted: readonly string[]): void {
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
       const found = wanted.map((one) => box?.querySelector<HTMLElement>(one));
-      found.find((one) => one != null)?.focus();
+      focusStill(found.find((one) => one != null));
     }),
   );
 }

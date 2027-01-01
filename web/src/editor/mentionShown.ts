@@ -3,6 +3,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 import type { BlockId } from "@/api/types";
+import { leadThere } from "@/lib/focus";
 
 /** So long a mention may take to arrive that the text does not have yet. */
 const ARRIVES_IN = 5_000;
@@ -63,7 +64,7 @@ export function leadTo(editor: Editor, id: BlockId, led: Led): () => void {
     view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, place + 1)));
     end = standsOut(editor, id);
     const drawn = view.nodeDOM(place);
-    if (drawn instanceof Element) drawn.scrollIntoView({ block: "center" });
+    if (drawn instanceof Element) leadThere(drawn);
     led.shown((drawn?.parentElement ?? view.dom).textContent.trim());
     return true;
   };

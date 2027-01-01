@@ -1,6 +1,7 @@
 import { Extension } from "@tiptap/core";
 import type { EditorView } from "@tiptap/pm/view";
 
+import { focusShown } from "@/lib/focus";
 import { readBlocks, touchedRun } from "../../../flat/model";
 
 /**
@@ -25,7 +26,7 @@ function intoBlock(view: EditorView): boolean {
   for (const first of FIRST) {
     const found = drawn.querySelector<HTMLElement>(first);
     if (found) {
-      found.focus();
+      focusShown(found);
       return true;
     }
   }

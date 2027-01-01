@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Onward } from "@/features/properties";
 
+import { focusStill } from "@/lib/focus";
 import type { Column } from "../columns";
 import { type Cell, type Cursor, firstCell, type Grid, kept, moved, only, rangeOf } from "./cursor";
 import type { GridAction } from "./keys";
@@ -51,7 +52,7 @@ export function useGrid(lines: readonly Line[], columns: readonly Column[], page
   const shown = cursor ?? (first === null ? null : only(first));
 
   const focus = useCallback(() => {
-    box.current?.querySelector<HTMLElement>("[data-active]")?.focus({ preventScroll: true });
+    focusStill(box.current?.querySelector<HTMLElement>("[data-active]"));
   }, []);
   useEffect(() => {
     if (!takes.current || editing !== null) return;

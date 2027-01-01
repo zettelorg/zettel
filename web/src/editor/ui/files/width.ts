@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import type { ImageAlign } from "@/api/types";
 
+import { focusText } from "../../focusText";
 import { alignOf } from "./align";
 import type { FilePartProps } from "./pieces";
 import { WIDTH, widthOf, within } from "./shape";
@@ -61,7 +62,7 @@ export function useWidth(part: FilePartProps, room: RefObject<HTMLElement | null
   /** The pull is over, however it ended. */
   const letGo = () => {
     setDragged(null);
-    part.editor.view.focus();
+    focusText(part.editor);
   };
   return {
     width: dragged ?? stored,

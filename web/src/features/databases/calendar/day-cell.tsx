@@ -5,6 +5,7 @@ import { utcOf } from "@/api/days";
 import type { Day } from "@/api/types";
 import { Icon } from "@/ui";
 
+import { focusShown } from "@/lib/focus";
 import type { CarryingDays } from "./use-carrying-days";
 
 const long = new Intl.DateTimeFormat(undefined, { timeZone: "UTC", dateStyle: "full" });
@@ -54,7 +55,7 @@ export function DayCell(props: DayCellProps) {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       if (count === 0) onAdd?.();
-      else firstIn(event.currentTarget)?.focus();
+      else focusShown(firstIn(event.currentTarget));
     } else if (event.key.startsWith("Arrow") || event.key.startsWith("Page")) {
       event.preventDefault();
       onArrow(event.key);

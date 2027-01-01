@@ -6,6 +6,7 @@ import { holdsSeveral } from "@/api/values";
 import { TagChip } from "@/features/tags";
 import { Avatar, cx, FormError, Icon, PopoverAt } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { nextIn, offerId, offersOf, type Offer } from "./choices";
 import type { Editing } from "./editing";
 import { useSource, type Choosable } from "./sources";
@@ -92,7 +93,7 @@ const askFor = (kind: string, mayMake: boolean): string => {
 /** Gives a field the keyboard when it is drawn, with the caret behind what is in it. */
 function focusFirst(field: HTMLInputElement | null): void {
   if (field === null || document.activeElement === field) return;
-  field.focus({ preventScroll: true });
+  focusStill(field);
 }
 
 interface ChoiceEditorProps extends Omit<Editing, "onTyped" | "onWrong"> {

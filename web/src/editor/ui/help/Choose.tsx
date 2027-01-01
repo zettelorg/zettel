@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useFormDraft } from "@/lib/form-draft";
 import { Button, TextArea, TextField } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { takeFocus } from "./focus";
 import type { About } from "./followed";
 import type { Wish } from "./talk";
@@ -28,7 +29,7 @@ export function Choose({ about, ask }: ChooseProps) {
   const languageField = useRef<HTMLInputElement>(null);
   useEffect(() => takeFocus(first.current), []);
   useEffect(() => {
-    if (isTranslating) languageField.current?.focus();
+    if (isTranslating) focusStill(languageField.current);
   }, [isTranslating]);
   const askOwn = () => {
     const wish = instruction.trim();

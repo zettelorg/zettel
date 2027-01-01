@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { useLayoutEffect, useRef } from "react";
 
+import { bringIntoView } from "@/lib/focus";
 import { cx, Icon, Kbd } from "@/ui";
 
 import { type Drawn, drawnWith } from "../slash/looks";
@@ -26,7 +27,7 @@ function Option({ entry, index, isActive, onPoint, onPick }: OptionProps) {
   const ref = useRef<HTMLDivElement>(null);
   const { icon, hint } = drawnWith(entry.look);
   useLayoutEffect(() => {
-    if (isActive) ref.current?.scrollIntoView({ block: "nearest" });
+    if (isActive) bringIntoView(ref.current);
   }, [isActive]);
   return (
     <div

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { copyOutcome, copyText, type CopyOutcome } from "@/lib/clipboard";
 
+import { focusStill } from "../lib/focus";
 import { Button } from "./Button";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
@@ -49,7 +50,7 @@ export function CopyField({
   // first press the button has the focus, and after the second the field may have it already.
   useEffect(() => {
     if (refused === 0) return;
-    input.current?.focus();
+    focusStill(input.current);
     input.current?.select();
   }, [refused]);
 

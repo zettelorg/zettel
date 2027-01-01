@@ -6,6 +6,8 @@ import { Button, Icon, MenuItem } from "@/ui";
 import { addressShown } from "@/ui/LinkCard";
 import { Note } from "@/ui/shown/Note";
 
+import { focusText } from "../../../focusText";
+import { focusStill } from "@/lib/focus";
 import { idOf } from "../../../flat/model";
 import { AsLine, Drawn, LinkHead } from "../link/LinkHead";
 import type { ShownLinkProps } from "../link/ShownLink";
@@ -77,8 +79,8 @@ function Shown({ embed, part, onGuard, onTaken }: ShownProps) {
       onTaken: taken,
       giveBack: (to) => {
         if (editor.isDestroyed) return;
-        if (to === editor.view.dom) editor.view.focus();
-        else to.focus({ preventScroll: true });
+        if (to === editor.view.dom) focusText(editor);
+        else focusStill(to);
       },
     });
     watched(watch);
