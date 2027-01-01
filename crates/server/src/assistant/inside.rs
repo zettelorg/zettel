@@ -20,8 +20,8 @@ use tower::ServiceExt as _;
 use uuid::Uuid;
 use zettel_api::{
     ApiErrorBody, ApiErrorCode, Database, MarkdownBody, PageId, PagePropertyList, PageTitle,
-    PathStep, Property, PropertyKind, PropertyValue, RelatedPage, Row, RowList, SearchCertainty,
-    SearchHit, SearchReason, SearchResponse, Subpage, WorkspaceId,
+    PathStep, Property, PropertyKind, PropertyValue, RelatedPage, Row, RowList, SearchHit,
+    SearchResponse, Subpage, WorkspaceId,
 };
 use zettel_db::Channel;
 
@@ -107,14 +107,12 @@ impl<T> Read<T> {
 }
 
 impl Read<SearchResponse> {
-    /// Each page once: those that have all that was asked for, in this spelling or in another one, then those that say the same in other words, then those that lack
+    /// Each page once: those that have all of the words, then those that say the same in other words, then those that lack
     /// something. One that lacks something and says the same has the place of the latter, and what is said of it is what it
     /// lacks.
     pub(super) fn hits(&self) -> impl Iterator<Item = (ReadPage, &SearchHit)> {
         let SearchResponse { items, similar, .. } = &self.0;
-        let has_all = |hit: &&SearchHit| {
-            hit.certainty == SearchCertainty::Complete || hit.reason == SearchReason::Respelled
-        };
+        let has_all = |hit: &&SearchHit| hit.reason.has_all_words();
         let is_similar = |hit: &&SearchHit| similar.iter().any(|it| it.id == hit.id);
         let sure = items.iter().filter(has_all);
         let others = items

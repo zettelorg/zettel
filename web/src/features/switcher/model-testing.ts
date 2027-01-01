@@ -143,6 +143,7 @@ export function textSource() {
 export function nearSource() {
   let asked: TextQuestion | null = null;
   let answer: SimilarAnswer | null = null;
+  let failed = false;
   const listeners = new Set<() => void>();
   const questions: string[] = [];
   const source: NearSource = {
@@ -151,9 +152,11 @@ export function nearSource() {
         return;
       asked = question;
       answer = null;
+      failed = false;
       if (question !== null) questions.push(question.text);
     },
     answer: () => answer,
+    waits: () => asked !== null && answer === null && !failed,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -165,7 +168,16 @@ export function nearSource() {
     answer = { question: questionKey(asked), hits, meaning };
     for (const listener of listeners) listener();
   };
-  return { source, found, questions };
+  /** Somebody may open less than before: the answer is gone at once, and is asked for anew. */
+  const takenAway = () => {
+    source.ask(null);
+    for (const listener of listeners) listener();
+  };
+  const fail = () => {
+    failed = true;
+    for (const listener of listeners) listener();
+  };
+  return { source, found, takenAway, fail, questions };
 }
 
 /** A clock the test turns, and an index whose answers the test gives. */

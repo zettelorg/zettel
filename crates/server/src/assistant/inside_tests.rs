@@ -118,15 +118,18 @@ fn a_page_is_told_once_with_the_most_that_is_known() {
             "coverage": "whole", "found_in": ["title"], "words": 1, "url": "",
         })
     };
+    let as_typed = || json!({ "why": "as_typed" });
     let near = || json!({ "why": "by_meaning" });
     let respelled = || json!({ "why": "respelled" });
     let without = || json!({ "why": "without", "words": ["Anna"] });
     let answer = json!({
         "items": [
-            hit(1, "complete", json!({ "why": "as_typed" })),
+            hit(1, "complete", as_typed()),
             hit(2, "guessed", without()),
             hit(3, "guessed", without()),
             hit(5, "guessed", respelled()),
+            // It has all of the words, far apart.
+            hit(6, "guessed", as_typed()),
         ],
         "similar": [hit(4, "guessed", near()), hit(5, "guessed", near()), hit(3, "guessed", near())],
         "read_as": [], "query": { "ignored": [], "excluded": [], "not_found": [] },
@@ -142,12 +145,12 @@ fn a_page_is_told_once_with_the_most_that_is_known() {
             )
         })
         .collect();
-    let first = json!({ "why": "as_typed" });
     assert_eq!(
         told,
         [
-            (1, first),
+            (1, as_typed()),
             (5, respelled()),
+            (6, as_typed()),
             (4, near()),
             (3, without()),
             (2, without())

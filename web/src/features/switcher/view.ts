@@ -138,6 +138,8 @@ export interface NearSource {
   /** The same question again asks nothing. */
   ask: (question: TextQuestion | null) => void;
   answer: () => SimilarAnswer | null;
+  /** Something is asked, and its answer is still to come. */
+  waits: () => boolean;
   subscribe: (listener: () => void) => () => void;
 }
 
