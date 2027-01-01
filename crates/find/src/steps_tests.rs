@@ -84,6 +84,31 @@ fn a_word_that_a_page_has_is_never_taken_for_a_mistake() {
     assert_eq!(step.spellings().count(), 0);
 }
 
+/// A page that has only "SOP" is found by the whole words, and none of them was read as another one.
+#[test]
+fn an_abbreviation_is_no_spelling() {
+    let known = [
+        ("standard", 5),
+        ("operating", 5),
+        ("procedure", 5),
+        ("sop", 2),
+    ];
+    let words = Words::new(1_000, &known);
+    let spelled = |text| {
+        let step = step_of(Stage::Respelled, text, &words);
+        let is_sop = |form: &Form| matches!(form, Form::Word(word) if word.text == "sop");
+        let mut terms = step.terms.terms.iter();
+        assert!(terms.all(|term| term.alternatives.iter().any(|it| is_sop(&it.form))));
+        let spellings = step
+            .spellings()
+            .map(|it| (it.typed.to_owned(), it.word.to_owned()));
+        spellings.collect::<Vec<_>>()
+    };
+    assert_eq!(spelled("standard operating procedure "), []);
+    let meant = ("standart".to_owned(), "standard".to_owned());
+    assert_eq!(spelled("standart operating procedure "), [meant]);
+}
+
 /// A dash excludes a word, but where that leaves nothing it was a dash.
 #[test]
 fn an_exclusion_that_leaves_nothing_is_none() {
