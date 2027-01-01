@@ -96,9 +96,7 @@ mod tests {
         let from = format!("ARG MODEL=https://huggingface.co/{REPOSITORY}/resolve/{REVISION}\n");
         assert!(dockerfile.contains(&from), "{from}");
         for ModelFile { path, sha256, .. } in [NETWORK, WORDS] {
-            let added = format!(
-                "--checksum=sha256:{sha256} \\\n    ${{MODEL}}/{path} /layer/model/{path}\n"
-            );
+            let added = format!("--checksum=sha256:{sha256} \\\n    ${{MODEL}}/{path} /{path}\n");
             assert!(dockerfile.contains(&added), "{added}");
         }
         let licence = include_str!("../../../deploy/model/LICENSE");

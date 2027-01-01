@@ -82,9 +82,16 @@ function nothingOffered({ picking, words, note }: Said): string | null {
 function nothingFound({ textNote, chips, words, near }: Said): string | null {
   if (textNote !== null && textNote.note in failures) return null;
   if (textNote?.note === "building") return "Nothing found so far.";
+  // The same before and after similar pages are there: what stands below it is a button.
+  if (chips > 0) {
+    return words === ""
+      ? "Nothing found with these filters."
+      : `No page with these filters has “${words}”.`;
+  }
   // There is something to read all the same, and why it is there has to be said.
-  if (near.rows.length > 0) return `No page has the words “${words}”.`;
-  return chips > 0 ? "Nothing found with these filters." : `Nothing found for “${words}”.`;
+  return near.rows.length > 0
+    ? `No page has the words “${words}”.`
+    : `Nothing found for “${words}”.`;
 }
 
 function aboutText(note: TextNote): string {
@@ -152,12 +159,13 @@ export function linesOf(said: Said): string[] {
   else if (note !== null) lines.push(notes[note]);
   for (const kind of new Set(pending)) lines.push(`Loading the ${things[kind][1]}…`);
   if (textNote !== null) lines.push(aboutText(textNote));
-  if (said.near.building) {
-    lines.push("The server is still learning what pages mean: similar ones may be missing.");
-  }
   if (readAs.length > 0) lines.push(`Read ${readAsWords(readAs)}.`);
   lines.push(...aboutWords(said));
   for (const one of unread) lines.push(notUnderstood(one));
+  // Last, because it comes last.
+  if (said.near.building) {
+    lines.push("The server is still learning what pages mean: similar ones may be missing.");
+  }
   return lines.flatMap((line) => (line === null ? [] : [line]));
 }
 

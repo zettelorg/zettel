@@ -55,6 +55,12 @@ describe("pages that say the same in other words", () => {
     expect(near.questions).toEqual(["budget"]);
   });
 
+  it("are not asked for where the words are to be found exactly", () => {
+    const { near, pass } = typed("budget", [[], { meaning: "never" }]);
+    pass(NEAR_AFTER_MS);
+    expect(near.questions).toEqual([]);
+  });
+
   it("are not asked for where the server does not know them, nor by whoever closes the list", () => {
     const { near, pass } = typed("budget", [[], { meaning: "off" }]);
     pass(NEAR_AFTER_MS);

@@ -354,6 +354,6 @@ test.describe("against the server's own search", () => {
     await expect(results).toHaveText([/^Orchard/]);
     await page.keyboard.press("Control+a");
     await page.keyboard.type("walnut");
-    await expect(line(page, "Nothing found with these filters.")).toBeVisible();
+    await expect(line(page, "No page with these filters has “walnut”.")).toBeVisible();
   });
 });

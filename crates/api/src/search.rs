@@ -489,9 +489,11 @@ pub enum IndexState {
 pub enum MeaningState {
     /// This server does not know it.
     Off,
-    /// Not looked at: somebody is still typing, or this search is about exact words, titles or an order by date, or it is
-    /// a later part.
+    /// Not looked at, because somebody is still typing. The same search asks for it with `complete`.
     NotAsked,
+    /// Never looked at for this search: it is about exact words, titles or an order by date, it is a later part, or it is
+    /// three letters or less that are on no page.
+    Never,
     Ready,
     /// Some pages were not read yet: all of them after it was turned on, or one that was made a minute ago.
     Building,

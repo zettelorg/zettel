@@ -323,10 +323,27 @@ describe("the filters under the box", () => {
       found(title_only ? [] : [aHit(leave)]),
     );
     await user.keyboard("title:leave");
-    expect(await screen.findByText("Nothing found with these filters.")).toBeVisible();
+    expect(await screen.findByText("No page with these filters has “leave”.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Search without filters" }));
     await waitFor(() => expect(asked.at(-1)).toMatchObject({ title_only: false }));
     expect(within(await inText()).getByRole("option")).toHaveTextContent("Annual leave");
+  });
+
+  it("are dropped by a button that no similar page moves", async () => {
+    const like = aHit(leave, { reason: { why: "by_meaning" }, certainty: "guessed" });
+    const { user } = await searching(({ typing }) =>
+      typing === "complete"
+        ? found([], { meaning: "ready", similar: [like] })
+        : found([], { meaning: "not_asked" }),
+    );
+    await user.keyboard("edited:week leave");
+    const button = await screen.findByRole("button", { name: "Search without filters" });
+    const similar = await screen.findByRole("group", { name: "Similar pages" });
+    expect(screen.getByText("No page with these filters has “leave”.")).toBeVisible();
+    // It stands above them.
+    const place = button.compareDocumentPosition(similar);
+    expect(place & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(button).toBeVisible();
   });
 
   it("are named one by one where nothing is found with several", async () => {
@@ -334,7 +351,7 @@ describe("the filters under the box", () => {
       found(title_only && edited_from !== undefined ? [] : [aHit(leave)]),
     );
     await user.keyboard("title: edited:week leave");
-    expect(await screen.findByText("Nothing found with these filters.")).toBeVisible();
+    expect(await screen.findByText("No page with these filters has “leave”.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Without “Titles only”" }));
     await waitFor(() => expect(chips()).toHaveLength(1));
     expect(await screen.findByRole("option", { name: /^Annual leave/ })).toBeVisible();

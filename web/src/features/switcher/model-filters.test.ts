@@ -128,7 +128,7 @@ describe("with a filter chosen", () => {
     pass(REST_MS);
     pass(ANNOUNCE_MS);
     expect(model.view()).toMatchObject({ note: "nothing", rows: [] });
-    expect(model.view().announcement).toBe("Nothing found with these filters.");
+    expect(model.view().announcement).toBe("No page with these filters has “bud”.");
     model.removeChip(null);
     answer("bud", budget);
     expect(model.view().chips).toEqual([]);

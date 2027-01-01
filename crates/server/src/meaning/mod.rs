@@ -35,13 +35,15 @@ use tokio::sync::{Notify, Semaphore};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use zettel_api::{PageId, WorkspaceId};
+use zettel_api::{PageId, UserId, WorkspaceId};
 use zettel_db::meaning::Meanings;
 use zettel_db::{Db, DbError};
 use zettel_embed::{Embed, NoVector};
 use zettel_index::Kept;
 use zettel_meaning::{Kind, MadeBy, OfComments, OfText, Passages, QueryVector};
 
+use crate::http::fair::{FairLine, Size};
+use crate::http::turns::Room;
 use crate::{Cpu, CpuPanic, Lane};
 use cache::{Cache, Moment, Place};
 use queue::{PATIENCE, Patience, Queue};
@@ -49,9 +51,26 @@ use queue::{PATIENCE, Patience, Queue};
 pub use opening::ModelSource;
 pub use room::{MeaningPlan, MeaningRoom};
 
+/// Whoever asks gives up long before.
+const LONGEST_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// How many get numbers from the database at the same time, and how much each, in bytes. There is more in the next part.
 const READINGS: usize = 2;
 const READ_AT_ONCE: usize = 1 << 20;
+
+/// Whoever asks what something means. There is one place for the model, where all come one after the other, and each person
+/// is there once at most: so somebody with many questions keeps nobody waiting for longer than one of them takes.
+const ASKING: Size = Size {
+    in_all: Room {
+        running: 16,
+        waiting: 200,
+    },
+    for_each: Room {
+        running: 1,
+        waiting: 8,
+    },
+    around: &[],
+    crowd: 200,
+};
 
 /// Search by meaning on this server. Clones share it.
 #[derive(Debug, Clone)]
@@ -64,6 +83,8 @@ pub struct Meaning {
 pub enum NotUnderstood {
     #[error("the model is not open, or not yet")]
     NotReady,
+    #[error("this person asks for too much at once")]
+    TooMany,
     #[error(transparent)]
     Model(#[from] NoVector),
     #[error(transparent)]
@@ -82,6 +103,7 @@ struct Shared {
     is_off: OnceLock<()>,
     texts: Cache<OfText>,
     comments: Cache<OfComments>,
+    asking: FairLine<UserId>,
     /// How many searches there were.
     searches: AtomicU64,
     /// Whoever gets numbers from the database: what is on its way is memory, too.
@@ -121,6 +143,7 @@ impl Meaning {
                 is_off: OnceLock::new(),
                 texts: Cache::new(kept / 8 * 7),
                 comments: Cache::new(kept / 8),
+                asking: FairLine::new(ASKING),
                 searches: AtomicU64::new(0),
                 reading: Semaphore::new(READINGS),
                 queue: Mutex::new(Queue::new(patience)),
@@ -214,11 +237,21 @@ impl Meaning {
     ///
     /// # Errors
     ///
-    /// Fails if there is no model, or it cannot read this.
-    pub async fn query(&self, asked: String) -> Result<QueryVector, NotUnderstood> {
+    /// Fails if there is no model, or it cannot read this, or if `asker` has too many questions.
+    pub async fn query(&self, asker: UserId, asked: String) -> Result<QueryVector, NotUnderstood> {
         let model = self.shared.model.get().ok_or(NotUnderstood::NotReady)?;
         let model = Arc::clone(model);
-        let read = move || model.query(&asked);
+        let place = self.shared.asking.turn(asker, LONGEST_WAIT).await;
+        let place = place.map_err(|refused| {
+            tracing::debug!(?refused, "somebody asks for much at once");
+            NotUnderstood::TooMany
+        })?;
+        // Until it is computed, also if nobody waits for it any more.
+        let read = move || {
+            let read = model.query(&asked);
+            drop(place);
+            read
+        };
         Ok(self.shared.cpu.run(Lane::Meaning, read).await??)
     }
 

@@ -249,7 +249,8 @@ and compiles what does not fit.
 as long, and without it each one is compared with the checksum in its lockfile every time.
 
 The model behind search by meaning is the exception, because it comes from a place that is not made for that many downloads. Its name in the cache is made of its
-checksums, and `fetch:model` compares them all the same.
+checksums, and `fetch:model` compares them all the same. The jobs that build the image take it from there as well, so a release does not depend on that place. Only if
+GitHub has thrown the cache away, as it does after a week without a run, the build asks for the model there.
 
 The cache may make a job faster and is not to make one fail. If it is empty or away, everything is compiled.
 

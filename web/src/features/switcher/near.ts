@@ -75,9 +75,8 @@ export class NearPages {
     if (this.#source === null || !this.#due || question === null || state === undefined)
       return nothingNear;
     const found = answerTo(question, state);
-    // A server without a model says so with every answer, and is not asked twice.
-    if (found === null || found.meaning === "off" || question.text.trim() === "")
-      return nothingNear;
+    // The server says with every answer whether it would look for them. It never does for exact words, and without a model.
+    if (found?.meaning !== "not_asked") return nothingNear;
     this.#source.ask(question);
     const answer = this.#source.answer();
     if (answer?.question !== found.question) return nothingNear;

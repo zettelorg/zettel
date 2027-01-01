@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::time::{Instant, timeout};
-use zettel_api::{MeaningState, PageId, SearchHit, SearchResponse, WorkspaceId};
+use zettel_api::{MeaningState, PageId, SearchHit, SearchResponse, UserId, WorkspaceId};
 use zettel_db::Scope;
 use zettel_db::search::FoundPage;
 use zettel_index::{
@@ -45,11 +45,12 @@ const NEAREST: usize = 50;
 /// What the question means.
 pub(super) struct Meant {
     query: Result<Arc<QueryVector>, MeaningState>,
-    left: Patience,
+    /// One for the whole search, however often it begins again.
+    pub(super) left: Patience,
 }
 
 /// How much longer a search waits for what is similar.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub(super) struct Patience(Duration);
 
 impl Patience {
@@ -76,32 +77,34 @@ impl Patience {
 }
 
 impl Meant {
-    pub(super) fn left(&self) -> Patience {
-        self.left
+    /// The question as numbers, or why there are none.
+    pub(super) fn query(&self) -> Result<Arc<QueryVector>, MeaningState> {
+        self.query.clone()
     }
 }
 
 /// Has a model read what somebody looks for.
-pub(super) async fn read(state: &AppState, wanted: &Wanted) -> Meant {
+pub(super) async fn read(state: &AppState, asker: UserId, wanted: &Wanted) -> Meant {
     let mut left = Patience(PATIENCE);
-    let query = understand(state, wanted, &mut left).await;
+    let query = understand(state, (asker, wanted), &mut left).await;
     let query = query.map(Arc::new);
     Meant { query, left }
 }
 
 async fn understand(
     state: &AppState,
-    wanted: &Wanted,
+    (asker, wanted): (UserId, &Wanted),
     left: &mut Patience,
 ) -> Result<QueryVector, MeaningState> {
     let meaning = state.meaning().filter(|meaning| !meaning.is_off());
     let meaning = meaning.ok_or(MeaningState::Off)?;
-    if !wanted.asks_for_meaning() {
-        return Err(MeaningState::NotAsked);
+    if let Some(state) = wanted.not_by_meaning() {
+        return Err(state);
     }
-    match left.wait(meaning.query(wanted.text.clone())).await {
+    match left.wait(meaning.query(asker, wanted.text.clone())).await {
         Some(Ok(query)) => Ok(query),
         None => Err(MeaningState::Busy),
+        Some(Err(NotUnderstood::TooMany)) => Err(MeaningState::Busy),
         Some(Err(NotUnderstood::NotReady)) => Err(MeaningState::Building),
         Some(Err(error)) => {
             tracing::warn!(?error, "nobody knows what a search means");
@@ -115,6 +118,22 @@ async fn understand(
 pub(super) struct Nearby {
     pages: Vec<Near>,
     pub(super) state: MeaningState,
+}
+
+impl Nearby {
+    /// What was asked is no word. A model gives numbers for that as well, and some page is near to any numbers.
+    pub(super) fn is_nothing_said(&mut self) {
+        self.pages.clear();
+        self.state = match self.state {
+            MeaningState::Off => MeaningState::Off,
+            MeaningState::NotAsked
+            | MeaningState::Never
+            | MeaningState::Ready
+            | MeaningState::Building
+            | MeaningState::InPart
+            | MeaningState::Busy => MeaningState::Never,
+        };
+    }
 }
 
 impl From<MeaningState> for Nearby {
@@ -151,12 +170,12 @@ impl InView {
 pub(super) async fn nearby(
     state: &AppState,
     workspace: WorkspaceId,
-    meant: &Meant,
+    query: Result<Arc<QueryVector>, MeaningState>,
     view: InView,
 ) -> Nearby {
-    let query = match &meant.query {
-        Ok(query) => Arc::clone(query),
-        Err(state) => return (*state).into(),
+    let query = match query {
+        Ok(query) => query,
+        Err(state) => return state.into(),
     };
     let Some(meaning) = state.meaning() else {
         return MeaningState::Off.into();

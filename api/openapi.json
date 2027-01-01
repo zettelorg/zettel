@@ -9041,6 +9041,7 @@
         "enum": [
           "off",
           "not_asked",
+          "never",
           "ready",
           "building",
           "in_part",

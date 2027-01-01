@@ -35,10 +35,14 @@ fn model() -> MockModel {
 }
 
 impl Understood {
-    async fn of(mut library: Library) -> Result<Self> {
+    async fn of(library: Library) -> Result<Self> {
+        Self::with(library, model()).await
+    }
+
+    async fn with(mut library: Library, model: MockModel) -> Result<Self> {
         let db = Db::from_pool(library.db.pool().clone());
         let search = Search::in_memory(db.clone(), Cpu::default());
-        let model = Arc::new(model());
+        let model = Arc::new(model);
         let meaning = Meaning::for_tests(db.clone(), Cpu::default(), Arc::clone(&model) as _);
         let app = App::with_search(&db, &search, &meaning);
         let without = std::mem::replace(&mut library.app, app);
@@ -148,16 +152,24 @@ async fn not_every_search_is_about_what_is_meant() -> Result<()> {
     let member = library.library.member().clone();
     library.settle().await?;
     let asked = library.model.queries();
+    let answer = library
+        .library
+        .search(&member, &query("sick calls"))
+        .await?;
+    assert_eq!(
+        (answer.meaning, answer.similar),
+        (MeaningState::NotAsked, vec![])
+    );
     for search in [
-        query("sick calls"),
         typed("\"sick\" calls"),
+        query("\"sick\" calls"),
         typed("sick calls -garden"),
         typed(""),
         with(typed("sick calls"), &json!({ "title_only": true })),
         with(typed("sick calls"), &json!({ "sort": "edited_newest" })),
     ] {
         let answer = library.library.search(&member, &search).await?;
-        assert_eq!(answer.meaning, MeaningState::NotAsked, "{search}");
+        assert_eq!(answer.meaning, MeaningState::Never, "{search}");
         assert_eq!(answer.similar, [], "{search}");
     }
     assert_eq!(library.model.queries(), asked);
@@ -176,6 +188,33 @@ async fn not_every_search_is_about_what_is_meant() -> Result<()> {
         (answer.meaning, answer.similar),
         (MeaningState::Off, vec![])
     );
+    library.close().await
+}
+
+/// A few letters that are on no page mean nothing, and to any question some page is the nearest.
+#[tokio::test]
+async fn letters_that_are_no_word_are_like_nothing() -> Result<()> {
+    let library = Library::new().await?;
+    let team = library.pages.team.top();
+    let page = library.page(team, "Ill", &["Calls."]).await?;
+    library.page(team, "Flu", &["Rest."]).await?;
+    let model = MockModel::new().same(&["zzz", "flu", "ill", "zzzz", "\u{75c5}\u{6c17}"]);
+    let library = Understood::with(library, model).await?;
+    let member = library.library.member().clone();
+    for (text, meaning, count) in [
+        ("zzz", MeaningState::Never, 0),
+        ("zzzz", MeaningState::Ready, 2),
+        ("\u{75c5}\u{6c17}", MeaningState::Ready, 2),
+        ("flu", MeaningState::Ready, 1),
+    ] {
+        let answer = library.ask(&member, &typed(text)).await?;
+        assert_eq!(
+            (answer.meaning, answer.similar.len()),
+            (meaning, count),
+            "{text}"
+        );
+        assert!(count != 1 || ids(&answer.similar) == [page]);
+    }
     library.close().await
 }
 

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use zettel_api::{Block, BlockContent, HeadingLevel, Inline, PageId, RestrictKeep};
+use zettel_api::{Block, BlockContent, HeadingLevel, Inline, PageId, RestrictKeep, UserId};
 use zettel_db::{ClientInfo, Db, Scope, SecretHash, SessionSecret};
 use zettel_embed_mock::MockModel;
 use zettel_test_support::fixtures::{Bodies, Comments, PageWorld, Tree, World, paragraph, words};
@@ -204,7 +204,7 @@ async fn a_piece_that_is_too_long_for_the_model_is_read_in_parts() -> Result<()>
     let first = found.0[0].hash;
     assert!(found.0.len() >= 4 && found.0.iter().all(|it| it.hash == first));
     for word in ["word0", "word33", "word59"] {
-        let asked = meaning.query(word.to_owned()).await?;
+        let asked = meaning.query(UserId::generate(), word.to_owned()).await?;
         // This one test compares by itself: whether the word is in there is what it asks.
         let near = found.0.iter().map(|it| asked.cosine(&it.vector));
         assert!(near.fold(-1.0, f32::max) > 0.15, "{word} was left out");
@@ -286,7 +286,7 @@ async fn without_a_model_nothing_is_known_and_nothing_is_read() -> Result<()> {
     let meaning = stage.meaning();
     let nowhere = tempfile::tempdir()?;
     meaning.begin(ModelSource::Folder(nowhere.path().to_owned()));
-    let asked = meaning.query("soup".to_owned()).await;
+    let asked = meaning.query(UserId::generate(), "soup".to_owned()).await;
     assert!(matches!(asked, Err(NotUnderstood::NotReady)), "{asked:?}");
     let found = meaning
         .scan(stage.world.a.id)
@@ -469,5 +469,38 @@ async fn whoever_has_missed_something_looks_for_new_workspaces() -> Result<()> {
     super::listen::begin_anew(shared);
     shared.more.notify_one();
     stage.settle(&meaning).await?;
+    stage.end(meaning).await
+}
+
+/// Somebody with many questions is before nobody else for longer than one of them takes.
+#[tokio::test]
+async fn whoever_asks_a_lot_keeps_nobody_else_waiting() -> Result<()> {
+    let stage = Stage::new().await?;
+    let model = Arc::new(MockModel::new());
+    let meaning = stage.started(&model).await?;
+    let (many, one) = (UserId::generate(), UserId::generate());
+    model.shut();
+    let mut asking = tokio::task::JoinSet::new();
+    let ask = |asker, asked: &str| {
+        let (meaning, asked) = (meaning.clone(), asked.to_owned());
+        async move { (asker, meaning.query(asker, asked).await.is_ok()) }
+    };
+    for _ in 0..6 {
+        asking.spawn(ask(many, "a lot"));
+    }
+    until("the first is asked", async || Ok(model.queries() == 1)).await?;
+    asking.spawn(ask(one, "a word"));
+    until("everybody waits", async || {
+        Ok(meaning.shared.asking.waiting() == 5)
+    })
+    .await?;
+    model.open();
+    let mut order = Vec::new();
+    while let Some(done) = asking.join_next().await {
+        order.push(done?);
+    }
+    assert!(order.iter().all(|(_, is_read)| *is_read));
+    let place = order.iter().position(|(asker, _)| *asker == one);
+    assert!(place < Some(3), "{place:?}");
     stage.end(meaning).await
 }

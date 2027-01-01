@@ -70,10 +70,10 @@ pub(super) async fn search(
     let called = Called { tags, people };
     let wanted = Wanted::read(request, called, OffsetDateTime::now_utc())?;
     let wanted = Arc::new(wanted);
-    let meant = similar::read(state, &wanted).await;
+    let mut meant = similar::read(state, scope.user_id(), &wanted).await;
     let line = &state.search().shared.line;
     let _turn = line.turn(scope.user_id(), PATIENCE).await?;
-    let pages = pages(state, scope, (&wanted, &meant), own);
+    let pages = pages(state, scope, (&wanted, &mut meant), own);
     let (answer, spaces) = tokio::try_join!(pages, spaces::named(state, scope, &wanted))?;
     Ok(SearchResponse { spaces, ..answer })
 }
@@ -82,12 +82,12 @@ pub(super) async fn search(
 async fn pages(
     state: &AppState,
     scope: &Scope,
-    asked: (&Arc<Wanted>, &Meant),
+    (wanted, meant): (&Arc<Wanted>, &mut Meant),
     own: OwnChanges,
 ) -> Result<SearchResponse, AppError> {
     let mut broken = None;
     for _ in 0..TRIES {
-        match once(state, scope, asked, own).await? {
+        match once(state, scope, (wanted, meant), own).await? {
             Ok(answer) => return Ok(answer),
             Err(Again::Index(cause)) => broken = Some(cause),
             Err(Again::NothingLeft) => {}
@@ -113,7 +113,7 @@ async fn pages(
 async fn once(
     state: &AppState,
     scope: &Scope,
-    (wanted, meant): (&Arc<Wanted>, &Meant),
+    (wanted, meant): (&Arc<Wanted>, &mut Meant),
     own: OwnChanges,
 ) -> Result<Result<SearchResponse, Again>, AppError> {
     let began = Instant::now();
@@ -152,7 +152,7 @@ async fn once(
     };
     let looked_in = Arc::clone(&index);
     let in_view = InView::of(&index, &asked);
-    let nearby = similar::nearby(state, scope.workspace_id(), meant, in_view);
+    let nearby = similar::nearby(state, scope.workspace_id(), meant.query(), in_view);
     let results = search.shared.cpu.converse(
         Lane::Search,
         move |database| look(&looked_in, &asked, database),
@@ -164,15 +164,17 @@ async fn once(
             }
         },
     );
-    let mut left = meant.left();
-    let (results, nearby) = left.beside(results, nearby).await;
-    let nearby = nearby.unwrap_or_else(|| MeaningState::Busy.into());
+    let (results, nearby) = meant.left.beside(results, nearby).await;
+    let mut nearby = nearby.unwrap_or_else(|| MeaningState::Busy.into());
     let results: Result<Results, Stop> = results?;
     let results = match results {
         Ok(results) => results,
         Err(Stop::Index(broken)) => return failed(broken, &desk, &index),
         Err(Stop::InVain) => return Err(gone()),
     };
+    if wanted.is_a_scrap() && !results.query.not_found.is_empty() {
+        nearby.is_nothing_said();
+    }
     let took = began.elapsed();
     if took > SLOW {
         // Without the text: what somebody looks for is nobody's business.
@@ -182,7 +184,8 @@ async fn once(
     }
     let sure = results.sure.clone();
     let similar = similar::show(state, scope, wanted, (&nearby, &sure));
-    let (answer, similar) = left
+    let (answer, similar) = meant
+        .left
         .beside(show(state, scope, wanted, results), similar)
         .await;
     let (similar, meaning) = match similar.flatten() {

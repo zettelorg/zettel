@@ -1213,15 +1213,17 @@ else could take its requests while the database is away. [kubernetes.md](kuberne
 
 ## What the container image sets by itself
 
-| Name                     | Value               | Why                                                                                                         |
-| ------------------------ | ------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `ZETTEL_BIND`            | `0.0.0.0:8080`      | Otherwise nobody outside of the container could reach the server                                            |
-| `ZETTEL_CACHE_DIR`       | `/var/cache/zettel` | The only place that the server writes to                                                                    |
-| `ZETTEL_MEANING_MODEL`   | `/model`            | The model behind [search by meaning](#search-by-meaning) is there. It is read only with `ZETTEL_MEANING=on` |
-| `MALLOC_ARENA_MAX`       | `2`                 | Without these two the server keeps memory that it does not use, and the system may end it for that.         |
-| `MALLOC_MMAP_THRESHOLD_` | `131072`            | Without a container set both yourself, on Linux                                                             |
+| Name                     | Value                                                          | Why                                                                                                         |
+| ------------------------ | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `ZETTEL_BIND`            | `0.0.0.0:8080`                                                 | Otherwise nobody outside of the container could reach the server                                            |
+| `ZETTEL_CACHE_DIR`       | `/var/cache/zettel`                                            | The only place that the server writes to                                                                    |
+| `ZETTEL_MEANING_MODEL`   | `/model`                                                       | The model behind [search by meaning](#search-by-meaning) is there. It is read only with `ZETTEL_MEANING=on` |
+| `SSL_CERT_FILE`          | `/etc/ssl/certs/ca-certificates.crt`                           | The certificate authorities that are in the image                                                           |
+| `PATH`                   | `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` | So that `zettel` is found by its name                                                                       |
+| `MALLOC_ARENA_MAX`       | `2`                                                            | Without these two the server keeps memory that it does not use, and the system may end it for that.         |
+| `MALLOC_MMAP_THRESHOLD_` | `131072`                                                       | Without a container set both yourself, on Linux                                                             |
 
-It also sets `SSL_CERT_FILE` to the certificate authorities that are in the image. The server runs as the user 65532, never as root, and listens on port 8080. There is no shell in the
+The server runs as the user 65532, never as root, and listens on port 8080. There is no shell in the
 image: [the commands of `zettel`](#the-commands-of-the-program) are all that can run in it.
 
 ## Variables that other parts read

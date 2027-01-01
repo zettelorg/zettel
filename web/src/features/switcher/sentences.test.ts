@@ -63,7 +63,16 @@ describe("how the words were read", () => {
 describe("the lines under the list", () => {
   it.each<[string, Partial<Said>, string[]]>([
     ["nothing found", { note: "nothing" }, ["Nothing found for “ledger”."]],
-    ["nothing with filters", { note: "nothing", chips: 2 }, ["Nothing found with these filters."]],
+    [
+      "nothing with filters",
+      { note: "nothing", chips: 2 },
+      ["No page with these filters has “ledger”."],
+    ],
+    [
+      "nothing with filters alone",
+      { note: "nothing", chips: 2, words: "" },
+      ["Nothing found with these filters."],
+    ],
     [
       "the server refused, and nothing else was found",
       { note: "nothing", textNote: { note: "refused" } },

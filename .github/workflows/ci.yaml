@@ -266,6 +266,12 @@ jobs:
           tools: aqua:mikefarah/yq
       - name: Set up buildx
         uses: $/.github/actions/buildx
+      # So that no image, and no release, depends on the server that the model is from.
+      - name: Bring back the model
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models
+          key: model-${{ hashFiles('crates/embed/src/files.rs') }}
       - id: build
         run: mise run build:image
         env:
@@ -296,6 +302,12 @@ jobs:
         uses: $/.github/actions/setup
       - name: Set up buildx
         uses: $/.github/actions/buildx
+      # So that no image, and no release, depends on the server that the model is from.
+      - name: Bring back the model
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models
+          key: model-${{ hashFiles('crates/embed/src/files.rs') }}
       - run: mise run ci:image:layers
 
   browser:

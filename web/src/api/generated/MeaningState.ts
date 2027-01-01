@@ -3,4 +3,4 @@
 /**
  * What is known of what the pages mean, for `similar`. It is about pages that the reader can open, and about no others.
  */
-export type MeaningState = "off" | "not_asked" | "ready" | "building" | "in_part" | "busy";
+export type MeaningState = "off" | "not_asked" | "never" | "ready" | "building" | "in_part" | "busy";
