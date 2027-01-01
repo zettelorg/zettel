@@ -45,6 +45,7 @@ impl Kitchen {
                     text: "Soup with salt",
                 }],
                 comments: &[],
+                comments_given: zettel_index::Coverage::Whole,
             })?;
         }
         writer.commit()?;

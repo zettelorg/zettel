@@ -10,7 +10,7 @@ use tokio_util::task::task_tracker::TaskTrackerToken;
 use zettel_api::{AccessListId, PageId, WorkspaceId};
 use zettel_db::search::{Differs, Mark, PageToIndex, PagesToIndex, SearchVersion};
 use zettel_db::{DbError, in_time};
-use zettel_index::{Broken, Cause, Index, Stored, Tag, Version, Writer};
+use zettel_index::{Broken, Cause, Coverage, Index, Stored, Tag, Version, Writer};
 use zettel_text::Block;
 
 use super::backlog::{Backlog, Listed};
@@ -485,6 +485,11 @@ fn write(
             names,
             body: &body,
             comments: &comments,
+            comments_given: if page.has_all_comments {
+                Coverage::Whole
+            } else {
+                Coverage::InPart
+            },
         };
         if of == Of::Whole {
             writer.put(&to_write)?;

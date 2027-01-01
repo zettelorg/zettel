@@ -9,7 +9,7 @@ use zettel_find::Typing;
 use super::*;
 use crate::broken::Cause;
 use crate::testing::{no_panic, panic_after};
-use crate::{Asker, Comments, Filters, Page, People, ReadableLists, Version};
+use crate::{Asker, Comments, Coverage, Filters, Page, People, ReadableLists, Version};
 
 pub(super) fn id(number: u32) -> Uuid {
     Uuid::from_u128(number.into())
@@ -31,6 +31,7 @@ pub(super) fn page(number: u32, title: &str) -> Page<'_> {
         names: &[],
         body: &[],
         comments: &[],
+        comments_given: Coverage::Whole,
     }
 }
 

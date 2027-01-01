@@ -9,7 +9,7 @@ use zettel_api::{
     ApiErrorCode, IndexProgress, IndexState, SearchCoverage, SearchIndexInfo, SearchResponse,
 };
 use zettel_doc::blocks::SearchText;
-use zettel_test_support::fixtures::paragraph;
+use zettel_test_support::fixtures::{Comments, paragraph, words};
 use zettel_text::SEARCHED_TEXT;
 
 use super::{Library, query, titles};
@@ -59,8 +59,8 @@ async fn an_admin_sees_the_index_and_has_it_made_anew_while_everybody_searches()
     library.close().await
 }
 
-/// A page with a little less text than is searched, with just as much, and with more. The last one says that some of it
-/// cannot be found, wherever the text was cut.
+/// A page with a little less text than is searched, with just as much, and with more, and a short one about which people
+/// say more than that. It says that some of it cannot be found, wherever it was cut.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_page_that_is_too_long_says_so() -> Result<()> {
     let library = Library::new().await?;
@@ -88,6 +88,21 @@ async fn a_page_that_is_too_long_says_so() -> Result<()> {
             .run(store, &[&page.0.to_string(), text.to_stored()])
             .await?;
     }
+    let top = library.pages.team.top();
+    let discussed = library.page(top, "Discussed", &["beginning"]).await?;
+    let owner = &library.world.a.owner;
+    let comments = Comments::new(&library.db, &library.world.a);
+    let (thread, _) = comments.thread(discussed, owner, &words("first")).await?;
+    let fill = "INSERT INTO comments (workspace_id, id, page_id, thread_id, author_id, body)
+                SELECT $1::uuid, uuidv7(), $2::uuid, $3::uuid, $4::uuid,
+                       jsonb_build_array(jsonb_build_object(
+                         'type', 'text', 'text', rpad('more ', 2000, 'more '), 'marks', '[]'::jsonb))
+                  FROM generate_series(1, 5000)";
+    let ids = [library.world.a.id.0, discussed.0, thread.0, owner.id.0].map(|id| id.to_string());
+    library
+        .db
+        .run(fill, &ids.each_ref().map(String::as_str))
+        .await?;
     // They are too much to be read in one go.
     let is_whole = |answer: &SearchResponse| answer.index == IndexState::Ready;
     let answer = library
@@ -101,6 +116,7 @@ async fn a_page_that_is_too_long_says_so() -> Result<()> {
     found.sort_by_key(|(title, _)| *title);
     let (whole, in_part) = (SearchCoverage::Whole, SearchCoverage::InPart);
     let expected = [
+        ("Discussed", in_part),
         ("Endless", in_part),
         ("Even", whole),
         ("Longer", in_part),

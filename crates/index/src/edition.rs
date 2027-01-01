@@ -5,6 +5,7 @@ use tantivy::SegmentReader;
 use tantivy::schema::{Field, IndexRecordOption};
 use tantivy::{DocId, Term};
 
+use crate::bounds::Coverage;
 use crate::docs::Docs;
 use crate::lists::Comments;
 use crate::page::Page;
@@ -23,18 +24,23 @@ pub(crate) enum Edition {
 impl Edition {
     /// What is stored of a page, each with what it is.
     pub(crate) fn pages<'p>(page: &Page<'p>) -> impl Iterator<Item = (Option<Self>, Page<'p>)> {
-        let editions: &[Option<Self>] = if page.comments.is_empty() {
+        let is_silent = page.comments.is_empty() && page.comments_given == Coverage::Whole;
+        let editions: &[Option<Self>] = if is_silent {
             &[None]
         } else {
             &[Some(Self::WithComments), Some(Self::WithoutComments)]
         };
         let page = *page;
         editions.iter().map(move |edition| {
-            let comments = match edition {
-                None | Some(Self::WithComments) => page.comments,
-                Some(Self::WithoutComments) => &[],
+            let page = match edition {
+                None | Some(Self::WithComments) => page,
+                Some(Self::WithoutComments) => Page {
+                    comments: &[],
+                    comments_given: Coverage::Whole,
+                    ..page
+                },
             };
-            (*edition, Page { comments, ..page })
+            (*edition, page)
         })
     }
 
