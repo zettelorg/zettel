@@ -36,8 +36,12 @@ export const fresh = { typed: null, unheard: [], group: null } as const;
 /** A change of a cell that has one already which is not stored: both go on as one. */
 export function carried({ change: before, standing }: Held<unknown>, change: Change): Change {
   const row = before.row === undefined ? {} : { row: before.row };
-  // It was shown, so the later one was made of it.
-  if (standing.is === "sending") return { ...change, ...row, base: before.base };
+  if (standing.is === "sending") {
+    // It was shown, so the later one was made of it. But a list can have been opened before the last thing came into the cell:
+    // nothing that it does not show is taken away.
+    const next = holdsSeveral[change.kind] ? onto(before.next, change) : change.next;
+    return { ...change, ...row, base: before.base, next };
+  }
   return {
     ...change,
     ...row,

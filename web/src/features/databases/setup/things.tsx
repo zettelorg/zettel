@@ -67,6 +67,8 @@ export function Things({ test, property, onValue }: BesideProps & { property: Pr
         <ValueEditor
           property={several}
           value={value}
+          now={() => value}
+          wish={() => () => true}
           start={null}
           label={`What to compare ${property.name} with`}
           seen={seen}

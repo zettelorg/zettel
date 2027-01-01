@@ -49,6 +49,8 @@ export class ValueWrites<Group = never> {
   readonly #left: LeftBehind<Group>;
   readonly #forgotten: () => void;
   readonly #unwatch: () => void;
+  /** What was asked for last in a cell and is not there yet, such as an option that has to be made first. */
+  readonly #wishes = new Map<string, object>();
   #isOver = false;
   #view: WritesView = { pending: new Map(), unsaved: [] };
 
@@ -122,8 +124,16 @@ export class ValueWrites<Group = never> {
     this.#say();
   }
 
+  /** Something is to come into a cell. Tells later on whether the person has put nothing else there since. */
+  wish(at: CellAt): () => boolean {
+    const mine = {};
+    this.#wishes.set(cellIn(at), mine);
+    return () => this.#wishes.get(cellIn(at)) === mine;
+  }
+
   /** Shows a value and sends it. Settles when the server has answered, whatever it said. */
   write(change: Change, group: Group | null = this.#sending.group?.() ?? null): Promise<void> {
+    this.#wishes.delete(cellIn(change));
     this.#cells.take(change, group);
     this.#say();
     return this.#turns.take(turnsOf(change), () => this.#go(cellIn(change)));
@@ -131,7 +141,10 @@ export class ValueWrites<Group = never> {
 
   /** The same for many cells, which go in one request. If that is refused, each row goes by itself: only what is refused stays. */
   writeMany(changes: readonly Change[], group: Group | null): Promise<void> {
-    for (const change of changes) this.#cells.take(change, group);
+    for (const change of changes) {
+      this.#wishes.delete(cellIn(change));
+      this.#cells.take(change, group);
+    }
     this.#say();
     const pages = [...new Set(changes.map(({ page }) => page))];
     return this.#turns.take(pages, () => this.#goTogether(changes.map(cellIn)));

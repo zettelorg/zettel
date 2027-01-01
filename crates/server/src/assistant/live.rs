@@ -219,13 +219,13 @@ impl<W: Written> Live<W> {
 
 /// What a model writes comes in pieces, and nobody is shown half of a mark such as `[[s3`.
 pub(super) fn without_half_a_mark(text: &str) -> &str {
-    let at = text
-        .rfind(MARK)
-        .or_else(|| text.ends_with('[').then(|| text.len() - 1));
+    // One that is whole says nothing about what comes behind it.
+    let open = text.rfind(MARK).filter(|at| !text[*at..].contains("]]"));
+    let at = open.or_else(|| text.ends_with('[').then(|| text.len() - 1));
     // `[[s3, s12` can still become one, and `[[Rent` cannot.
     let can_become_one = |mark: &str| mark.bytes().all(|byte| b"[]s, 0123456789".contains(&byte));
     match at {
-        Some(at) if !text[at..].contains("]]") && can_become_one(&text[at..]) => &text[..at],
+        Some(at) if can_become_one(&text[at..]) => &text[..at],
         Some(_) | None => text,
     }
 }

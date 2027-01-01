@@ -37,7 +37,7 @@ interface CellProps extends CellState {
 
 /** The editor in a cell. */
 function CellEditor({ id, set, column, editing }: CellProps) {
-  const { desk, view, seen, onDone } = useTable();
+  const { desk, sheet, view, seen, onDone } = useTable();
   const [base] = useState(() => view.valueOf(id, column.id));
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const row = view.rowOf(id);
@@ -48,6 +48,7 @@ function CellEditor({ id, set, column, editing }: CellProps) {
   const common = {
     ...heard,
     value: base,
+    now: () => sheet.view().valueOf(id, column.id),
     start: editing?.start ?? null,
     label: name,
     onEnd: (onward: Onward) => onDone({ line: rowKey(set, id), column: column.id }, onward),
