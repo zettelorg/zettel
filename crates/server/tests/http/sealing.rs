@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use zettel_api::{CreatedPublicLink, PublicLinkId};
 use zettel_db::Db;
-use zettel_server::verify::{UnderAnOldKey, Verified, verify};
+use zettel_server::verify::{Disk, UnderAnOldKey, Verified, verify};
 use zettel_server::{Config, SecretKey, SecretKeys, run_sealing, settle_secret_keys};
 
 use crate::public::dialog::shown_again;
@@ -296,6 +296,21 @@ async fn a_wrong_old_key_can_not_be_said_to_have_done_its_work() -> Result<()> {
     let kept = Kept::new("ab", 2).await?;
     let found = kept.verified(&keys("cd", &["ee"])?).await?;
     assert_eq!(found.under_an_old_key, UnderAnOldKey::Unclear { closed: 2 });
+    kept.close().await
+}
+
+/// Nor does it blame a key when the disk does not say which ones there were.
+#[tokio::test]
+async fn no_key_is_blamed_for_a_disk_that_fails() -> Result<()> {
+    let kept = Kept::new("ab", 2).await?;
+    let both = keys("cd", &["ab"])?;
+    kept.starts(&both).await?;
+    kept.stage.db.break_block("secret_keys", 0).await?;
+    for asked in [both, keys("ef", &["ab"])?] {
+        let found = kept.verified(&asked).await?;
+        assert_eq!(found.under_an_old_key, UnderAnOldKey::NotAsked);
+        assert_eq!(found.disk, Disk::Failing);
+    }
     kept.close().await
 }
 
