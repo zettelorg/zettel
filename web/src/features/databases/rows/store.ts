@@ -170,8 +170,13 @@ export class RowsStore {
     // What is on the screen stays there, and is asked for again. A refusal is no matter of time.
     if (this.#state.status === "ready" && isLost) this.#set({ ...this.#state, behind: true });
     else this.#set({ status: "failed", error });
+    // Somebody has asked for everything since, by another question maybe: the refusal says nothing about that one.
+    const isAsked = this.#todo.all;
     this.#todo.all = true;
-    if (!isLost) return;
+    if (!isLost) {
+      if (isAsked) this.#go();
+      return;
+    }
     this.#timer = setTimeout(() => this.#go(), backoff(this.#failures));
     this.#failures += 1;
   }

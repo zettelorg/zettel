@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/api/errors";
 import type { PageId, RowList, SearchRows } from "@/api/types";
 import { testId } from "@/test/ids";
 import { random } from "@/test/random";
@@ -176,6 +177,32 @@ describe.each(Object.entries(orders))("rows %s, while others write", (_name, vie
 });
 
 describe("a store of rows", () => {
+  it("asks anew after a refusal if that was wanted meanwhile, and not otherwise", async () => {
+    const body = { code: "bad_request", message: "no such group", field: "group", made: null };
+    const refused = new ApiError(400, "no such group", { ...body, code: "bad_request" });
+    const asked: ((isGiven: boolean) => void)[] = [];
+    const store = new RowsStore(
+      () =>
+        new Promise((resolve, reject) =>
+          asked.push((isGiven) => {
+            if (isGiven) resolve(searchRows(aDatabase({ views: [aView(1)] }), [], {}));
+            else reject(refused);
+          }),
+        ),
+    );
+    const close = store.open();
+    asked[0]?.(false);
+    await vi.waitFor(() => expect(store.view().status).toBe("failed"));
+    expect(asked).toHaveLength(1);
+    store.reload();
+    store.reload();
+    asked[1]?.(false);
+    await vi.waitFor(() => expect(asked).toHaveLength(3));
+    asked[2]?.(true);
+    await vi.waitFor(() => expect(store.view().status).toBe("ready"));
+    close();
+  });
+
   it("keeps what was written here over an answer that is older", async () => {
     const world = new World(3, {}, 10);
     world.store.open();

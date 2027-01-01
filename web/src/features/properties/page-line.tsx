@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import type { PageId, PageProperty, Person } from "@/api/types";
+import type { PageId, PageProperty, Person, PropertyValue } from "@/api/types";
 import { isTicked } from "@/api/values";
 import { cx, Icon } from "@/ui";
 
 import { kinds } from "./kinds";
-import type { CellAt } from "./change";
+import { type CellAt, cellOf } from "./change";
 import { useCellEditing } from "./use-cell-editing";
 import { ValueEditor, type ValueEditorProps } from "./value-editor";
 import { ValueView } from "./value-view";
@@ -27,6 +27,7 @@ const cell =
 type LineEditorProps = Pick<ValueEditorProps, "property" | "seen" | "anchor" | "onEnd"> & {
   writes: ValueWrites;
   at: CellAt;
+  now: () => PropertyValue | null;
 };
 
 function LineEditor({ writes, at, ...props }: LineEditorProps) {
@@ -49,8 +50,16 @@ export function PageLine({ property, editable, seen, isNew, writes, page }: Page
     value === null && kind !== "checkbox" ? (
       <span className="text-ink-faint">Empty</span>
     ) : (
-      <ValueView value={value ?? { kind: "checkbox", ticked: false }} />
+      <ValueView value={value ?? { kind: "checkbox", ticked: false }} isReached={!editable} />
     );
+  const latest = useRef(value);
+  useEffect(() => {
+    latest.current = value;
+  }, [value]);
+  const now = () => {
+    const written = writes.view().pending.get(cellOf(page, property.id));
+    return written === undefined ? latest.current : written;
+  };
   const close = () => {
     setOpen(false);
     box?.querySelector("button")?.focus();
@@ -90,6 +99,7 @@ export function PageLine({ property, editable, seen, isNew, writes, page }: Page
             anchor={box}
             writes={writes}
             at={at}
+            now={now}
             onEnd={close}
           />
         )}
