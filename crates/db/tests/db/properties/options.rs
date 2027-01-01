@@ -3,12 +3,15 @@
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, ChangedOption, ListPlace, OptionEdit, OptionId, PropertyId, PropertyOption,
+    AccessLevel, ApiErrorCode, ChangedOption, Grantee, ListPlace, OptionEdit, OptionId, ParentRef,
+    PropertyId, PropertyOption,
 };
-use zettel_db::{DbError, Scope};
+use zettel_db::{DbError, Scope, WorkspaceSignal};
+use zettel_test_support::fixtures::Tree;
 
 use super::{Stage, set};
 use crate::support::refused_as;
+use crate::tree::support::announced;
 
 async fn make(
     stage: &Stage,
@@ -256,5 +259,35 @@ async fn a_deleted_option_leaves_nothing_behind() -> Result<()> {
     assert_eq!(stage.stored(left).await?, ["0"]);
     let values = stage.values(&stage.member, made.seeds).await?;
     assert!(values["Status"].is_null());
+    stage.end().await
+}
+
+/// Somebody can read a page with the option, and know of its property by that page alone.
+#[tokio::test]
+async fn whoever_reads_a_page_that_loses_an_option_is_told() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (made, member) = (&stage.made, &stage.member);
+    let top = ParentRef::Space {
+        space_id: stage.pages.team.id,
+    };
+    let tree = Tree::new(&stage.test_db, &stage.world.a);
+    let page = tree.page(top, "By itself").await?;
+    let list = tree.restrict(page).await?;
+    let alone = Grantee::User {
+        user_id: stage.world.a.member.id,
+    };
+    tree.grant(list, alone, AccessLevel::Edit).await?;
+    let values = set(json!({ "Priority": [made.high] }))?;
+    stage.db.change_page_values(member, page, &values).await?;
+    let mut signals = stage.db.signals();
+    stage
+        .db
+        .delete_option(&stage.owner, (made.priority, made.high))
+        .await?;
+    let told = announced(&mut signals)?;
+    let is_told = told.iter().any(|signal| {
+        matches!(signal, WorkspaceSignal::PropertiesChanged { lists, .. } if lists.contains(&list))
+    });
+    assert!(is_told, "{told:?}");
     stage.end().await
 }

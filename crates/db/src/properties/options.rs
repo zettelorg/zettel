@@ -288,6 +288,8 @@ impl Db {
         let Some(gone) = stored(&mut tx, (property, option)).await? else {
             return tx.commit().await;
         };
+        // Before its values go: the pages that have them say who is to be told.
+        tell_of(&mut tx, (property, found.home)).await?;
         for step in SET_ASIDE {
             sqlx::query(step)
                 .bind(scope.workspace_id().0)
@@ -296,7 +298,6 @@ impl Db {
                 .execute(tx.conn())
                 .await?;
         }
-        tell_of(&mut tx, (property, found.home)).await?;
         let (home, of, name) = (found.home, &found.name, &gone.name);
         tx.audit(&WorkspaceAudit::OptionDeleted { home, of, name })
             .await?;

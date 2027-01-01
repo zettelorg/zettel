@@ -22,13 +22,14 @@ mod values;
 mod views;
 mod waiting;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use zettel_api::{
     BlockColor, CellNumber, CellText, Day, GroupKey, ImportWarning, ItemOrdinal, LinkHref,
     NewPropertyKind, OptionName, PageId, PropertyId, PropertyKind, PropertyName, UserId, ViewName,
-    ViewSetup, WarningCount,
+    ViewSetup, WarningCount, WorkspaceId,
 };
 
 pub use self::needs::Need;
@@ -36,6 +37,7 @@ pub(super) use self::needs::{Expected, expected};
 use self::values::{Pending, put_values};
 pub(super) use self::waiting::{Waiting, put_waiting, weight};
 use super::ImportJob;
+use crate::properties::{databases_showing, lists_showing};
 use crate::write::WorkspaceTx;
 use crate::{DbError, KnownTo, WorkspaceSignal};
 
@@ -285,10 +287,6 @@ impl Told {
         *count = count.saturating_add(u32::try_from(times).unwrap_or(u32::MAX));
     }
 
-    fn has(&self, warning: ImportWarning) -> bool {
-        self.0.values().any(|note| note.contains_key(&warning))
-    }
-
     /// Adds it to what is known of a note.
     pub(super) fn add_to(&self, note: ItemOrdinal, known: &mut Vec<WarningCount>) {
         for (warning, count) in self.0.get(&note).into_iter().flatten() {
@@ -355,6 +353,24 @@ fn pending(
     pending
 }
 
+/// Tells whoever has something open that shows one of these properties: each has an option more, which they can read nowhere else.
+async fn new_options(
+    (conn, workspace): (&mut PgConnection, WorkspaceId),
+    properties: &BTreeSet<PropertyId>,
+    known: KnownTo,
+) -> Result<WorkspaceSignal, DbError> {
+    let (mut lists, mut databases) = (BTreeSet::new(), BTreeMap::new());
+    for property in properties {
+        lists.extend(lists_showing(&mut *conn, workspace, *property).await?);
+        databases.extend(databases_showing(&mut *conn, workspace, *property).await?);
+    }
+    Ok(WorkspaceSignal::PropertiesChanged {
+        known,
+        lists: lists.into_iter().collect(),
+        databases: databases.into_iter().collect(),
+    })
+}
+
 /// Gives new pages what the import has of properties. The pages are there, and so are those that they are in. Says what waits
 /// for something that is still to come, by the note.
 pub(super) async fn put_properties(
@@ -380,7 +396,7 @@ pub(super) async fn put_properties(
         }))
     });
     let shared = shared::settle(tx, shared.collect()).await?;
-    databases::make(tx, &databases, &shared, told).await?;
+    let mut added = databases::make(tx, &databases, &shared, told).await?;
     let mut waiting = databases::point_relations(tx, notes, &shared, told).await?;
     let pending = pending(notes, &shared, told);
     let workspace = tx.scope().workspace_id();
@@ -388,13 +404,11 @@ pub(super) async fn put_properties(
     values::may_edit(tx, &pending, &mut open).await?;
     let stored = put_values((tx.conn(), workspace), (pending, &open), told).await?;
     waiting.extend(stored.waiting);
+    added.extend(stored.added);
     let is_new = |it: &Settled| matches!(it, Settled::There { is_new: true, .. });
-    if shared.values().any(is_new) || told.has(ImportWarning::OptionAdded) {
-        tx.signal(WorkspaceSignal::PropertiesChanged {
-            known: KnownTo::Members,
-            lists: Vec::new(),
-            databases: Vec::new(),
-        });
+    if shared.values().any(is_new) || !added.is_empty() {
+        let signal = new_options((tx.conn(), workspace), &added, KnownTo::Members).await?;
+        tx.signal(signal);
     }
     let mut by_note: HashMap<ItemOrdinal, Vec<Waiting>> = HashMap::new();
     for (note, one) in waiting {

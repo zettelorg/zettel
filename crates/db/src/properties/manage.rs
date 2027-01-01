@@ -485,11 +485,12 @@ impl Db {
     }
 
     /// Deletes a property: no page shows it any more, and no database has a column of it. For 30 days it can be brought back
-    /// with all of its values. Whoever deletes one twice is not told.
+    /// with all of its values.
     ///
     /// # Errors
     ///
-    /// `forbidden` for whoever knows it and may not delete it, and `conflict` for the tags. Otherwise fails if a query fails.
+    /// `not_found` for one that the caller does not know or that is deleted already, `forbidden` for whoever knows it and may not
+    /// delete it, and `conflict` for the tags. Otherwise fails if a query fails.
     pub async fn delete_property(&self, scope: &Scope, id: PropertyId) -> Result<(), DbError> {
         retry(|| self.delete_property_once(scope, id)).await
     }

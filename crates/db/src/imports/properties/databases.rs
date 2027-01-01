@@ -1,6 +1,6 @@
 //! Making databases of new pages: their columns, their views, and what relations lead to.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use sqlx::types::Uuid;
 use zettel_api::{Database, ImportWarning, ItemOrdinal, PageId, PropertyId, PropertyKind};
@@ -100,15 +100,15 @@ impl<'a> Sorting<'a> {
     }
 }
 
-/// Makes databases of these pages.
+/// Makes databases of these pages. Says which properties have got an option by that.
 pub(super) async fn make(
     tx: &mut WorkspaceTx,
     databases: &[(ItemOrdinal, PageId, &ImportedDatabase)],
     shared: &SettledProperties,
     told: &mut Told,
-) -> Result<(), DbError> {
+) -> Result<BTreeSet<PropertyId>, DbError> {
     if databases.is_empty() {
-        return Ok(());
+        return Ok(BTreeSet::new());
     }
     let workspace = tx.scope().workspace_id().0;
     let pages = databases.iter().map(|(_, page, _)| page.0);

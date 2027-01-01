@@ -183,6 +183,8 @@ pub(super) struct Stored {
     pub(super) waiting: Vec<(ItemOrdinal, Waiting)>,
     /// The pages that have a value more.
     pub(super) pages: BTreeSet<Uuid>,
+    /// The properties that have got an option.
+    pub(super) added: BTreeSet<PropertyId>,
 }
 
 /// Stores values, and says which wait for something. Only a property of a database that is `open` gets an option that it does
@@ -251,9 +253,13 @@ pub(super) async fn put_values(
             waiting.push((value.note, Waiting::Value(Pending { cell, ..value }.into())));
         }
     }
-    options.store(&mut *conn, workspace).await?;
+    let added = options.store(&mut *conn, workspace).await?;
     let pages = new.iter().filter(|value| value.cell != Cell::Empty);
     let pages = pages.map(|value| value.page.0).collect();
     insert_first(conn, workspace, new).await?;
-    Ok(Stored { waiting, pages })
+    Ok(Stored {
+        waiting,
+        pages,
+        added,
+    })
 }
