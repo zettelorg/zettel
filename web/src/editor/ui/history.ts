@@ -2,6 +2,7 @@ import { type Editor, Extension } from "@tiptap/core";
 import { Plugin, type Transaction } from "@tiptap/pm/state";
 import { AddMarkStep, RemoveMarkStep } from "@tiptap/pm/transform";
 
+import { focusText } from "../focusText";
 import { causedByYjs } from "../schema/origin";
 import { cutHistory, isInStep, type StepName } from "./steps";
 
@@ -73,7 +74,7 @@ function giveFocusBack(event: MouseEvent, editor: Editor): void {
   const button = target instanceof Element ? target.closest("[data-block-control] button") : null;
   if (event.detail === 0 || !button || button.hasAttribute("aria-haspopup")) return;
   queueMicrotask(() => {
-    if (document.activeElement === button && !editor.isDestroyed) editor.view.focus();
+    if (document.activeElement === button && !editor.isDestroyed) focusText(editor);
   });
 }
 

@@ -44,13 +44,21 @@ layers() {
   fi
 }
 
+# The model behind search by meaning, if `mise run fetch:model` or the cache of CI has brought it: then the build asks
+# nobody for it. It compares the checksums either way.
+model=models/bekko-embedding-v1-a25m
+with_model=()
+if [[ -f "${model}/onnx/model.onnx" && -f "${model}/tokenizer.json" ]]; then
+  with_model=(--build-context "model-files=${model}")
+fi
+
 # Builds into the layout. For another platform, add it to --platform, and give the builder a machine or an
 # emulator for it: the layout then holds both, and publish-image.sh pushes it as it is.
 build_layout() {
   local -a from
   mapfile -t from < <(layers)
   rm -rf "$image_layout"
-  docker buildx build "${args[@]}" "${from[@]}" --provenance=false --platform linux/amd64 \
+  docker buildx build "${args[@]}" "${with_model[@]}" "${from[@]}" --provenance=false --platform linux/amd64 \
     --output "type=oci,tar=false,dest=${image_layout}" .
 }
 
@@ -69,7 +77,7 @@ load_layout() {
 
 if [[ "${1:-}" == cache ]]; then
   # Main gives the branches its layers. The labels are not for them.
-  docker buildx build --platform linux/amd64 --output type=cacheonly \
+  docker buildx build "${with_model[@]}" --platform linux/amd64 --output type=cacheonly \
     --cache-from type=gha --cache-to type=gha,mode=max .
 elif [[ -n "${ZETTEL_IMAGE_DIGEST:-}" ]]; then
   check_layout "$ZETTEL_IMAGE_DIGEST"
@@ -82,6 +90,6 @@ elif [[ -n "${GITHUB_ACTIONS:-}" ]]; then
   echo "digest=${digest}" >>"$GITHUB_OUTPUT"
   echo "built ${image}, ${digest}"
 else
-  docker buildx build "${args[@]}" --load .
+  docker buildx build "${args[@]}" "${with_model[@]}" --load .
   echo "built ${image}"
 fi

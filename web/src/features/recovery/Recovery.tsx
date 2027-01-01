@@ -11,6 +11,7 @@ import { isFocusFree } from "@/lib/focus-free";
 import { reload } from "@/lib/leave";
 import { Button, FormError, Skeleton } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { Preview } from "./Preview";
 import { RecoverDialog, type Recovering } from "./RecoverDialog";
 import { blocksAsText, type Names } from "./text";
@@ -76,7 +77,7 @@ function RecoveredElsewhere({ unsent }: { unsent: UnsentText | null }) {
   const [dealt, setDealt] = useState(false);
   useEffect(() => {
     const take = () => {
-      if (isFocusFree()) sentence.current?.focus();
+      if (isFocusFree()) focusStill(sentence.current);
     };
     take();
     // A dialog that closes gives the focus back to what opened it, a moment later. That is gone.

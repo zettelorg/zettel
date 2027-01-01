@@ -107,8 +107,24 @@ impl<T> Read<T> {
 }
 
 impl Read<SearchResponse> {
+    /// Each page once: those that have all of the words, then those that say the same in other words, then those that lack
+    /// something. One that lacks something and says the same has the place of the latter, and what is said of it is what it
+    /// lacks.
     pub(super) fn hits(&self) -> impl Iterator<Item = (ReadPage, &SearchHit)> {
-        self.0.items.iter().map(|hit| (ReadPage(hit.id), hit))
+        let SearchResponse { items, similar, .. } = &self.0;
+        let has_all = |hit: &&SearchHit| hit.reason.has_all_words();
+        let is_similar = |hit: &&SearchHit| similar.iter().any(|it| it.id == hit.id);
+        let sure = items.iter().filter(has_all);
+        let others = items
+            .iter()
+            .filter(move |hit| !has_all(hit) && !is_similar(hit));
+        let similar = similar.iter().map(|hit| {
+            let by_words = items.iter().find(|it| it.id == hit.id);
+            by_words.unwrap_or(hit)
+        });
+        let similar = similar.filter(move |hit| !has_all(hit));
+        let hits = sure.chain(similar).chain(others);
+        hits.map(|hit| (ReadPage(hit.id), hit))
     }
 }
 

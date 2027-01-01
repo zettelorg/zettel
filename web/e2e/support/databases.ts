@@ -55,6 +55,15 @@ export async function rowNames(page: Page): Promise<string[]> {
   return names.map((name) => name.trim());
 }
 
+/**
+ * Waits until the server has every value that was written here. A row and a value are drawn at once, before that: whoever reloads
+ * in between is asked first, and finds them offered again instead of in the table.
+ */
+export async function valuesStored(page: Page): Promise<void> {
+  const kept = 'Object.keys(localStorage).filter((name) => name.includes("form-draft:value:"))';
+  await expect.poll(() => page.evaluate(kept)).toEqual([]);
+}
+
 /** The view with this name comes to the front, with its rows. */
 export async function showView(page: Page, name: string): Promise<void> {
   await page.getByRole("tab", { name, exact: true }).click();

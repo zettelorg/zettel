@@ -13,6 +13,8 @@
 # crates/find-wasm, compiled for the browser (`mise run build:find`)
 /web/src/lib/title-index/wasm/
 *.tsbuildinfo
+# The model behind search by meaning (`mise run fetch:model`)
+/models/
 
 # Test reports (nextest JUnit, etc.)
 junit.xml

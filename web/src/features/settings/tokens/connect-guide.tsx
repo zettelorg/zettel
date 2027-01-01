@@ -3,6 +3,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { useWorkspace } from "@/app/session";
 import { Button, Callout, Select } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { address, bearerValue, header, viaZtl, type Target } from "./connect-lines";
 import {
   aboutTokenIn,
@@ -214,7 +215,7 @@ export function ConnectGuide({ token, of, headings }: ConnectGuideProps) {
             onChoose={(other) => {
               setProgram(other);
               // What was pressed is gone with the steps it was in.
-              chooser.current?.focus();
+              focusStill(chooser.current);
             }}
           />
         </WayHeadingLevel>

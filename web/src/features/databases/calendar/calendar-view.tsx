@@ -8,6 +8,7 @@ import type { Day, PageId, Property } from "@/api/types";
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { Button, IconButton, Select } from "@/ui";
 
+import { focusShown } from "@/lib/focus";
 import { useShown } from "../context";
 import { ALL } from "../rows/model";
 import { useKeptFocus } from "../use-kept-focus";
@@ -128,7 +129,7 @@ export function CalendarView() {
     setWanted(day);
     if (!days.includes(day)) setSpan({ ...span, day });
     requestAnimationFrame(() =>
-      grid.current?.querySelector<HTMLElement>(`[data-day="${day}"]`)?.focus(),
+      focusShown(grid.current?.querySelector<HTMLElement>(`[data-day="${day}"]`)),
     );
   };
   /** With the keys an entry goes to any day, and the calendar goes along: what is carried has the keyboard, and is always drawn. */

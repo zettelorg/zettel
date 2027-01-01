@@ -292,6 +292,10 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         // The same for what one writer told somebody, once a thread about words is there.
         "inbox/notify.rs: thin_told_of",
         "inbox/thin.rs: thin_by",
+        // What a model of the server has made of a page: the second time stores the same, or takes away what is gone.
+        "meaning/stored.rs: forget_meanings",
+        "meaning/stored.rs: keep_meaning",
+        "meaning/stored.rs: store_meaning",
         // When something was used, and a visit: the time of it, once a minute at most.
         "last_used.rs: write_note",
         "personal.rs: record_visit_once",

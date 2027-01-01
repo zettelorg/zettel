@@ -15,6 +15,7 @@ mod comments;
 mod databases;
 mod files;
 mod keys;
+mod meanings;
 mod pages;
 mod tables;
 
@@ -76,6 +77,10 @@ pub enum News {
     },
     /// A thread of a page has no comment, or what is stored of it or of a comment cannot be read.
     DamagedComment(DamagedComment),
+    /// What a model has made of a page is not what was stored. The server makes it anew.
+    DamagedMeaning {
+        page: PageId,
+    },
     /// A view of a database cannot be read, or a database has none.
     DamagedDatabase(DamagedDatabase),
 }
@@ -147,6 +152,10 @@ pub struct Verified {
     pub databases: u64,
     /// Views that cannot be read, and databases without one.
     pub damaged_databases: u64,
+    /// Pages of which something is stored for search by meaning.
+    pub meanings: u64,
+    /// Those of which that cannot be read. It is no damage: the server makes it anew of the page.
+    pub damaged_meanings: u64,
     pub keys: Sealed,
     /// The addresses of public links that a server with a secret key has kept to show them again.
     pub sealed_addresses: Sealed,
@@ -222,6 +231,7 @@ pub async fn verify(
     look.at_files().await?;
     look.at_comments().await?;
     look.at_databases().await?;
+    look.at_meanings().await?;
     look.at_keys(secret_key).await?;
     look.at_addresses(secret_key).await?;
     // What the sign-in provider is asked with belongs to no workspace.

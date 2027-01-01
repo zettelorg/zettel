@@ -8,6 +8,7 @@ import { useWorkspace } from "@/app/session";
 import { namedThing, pageNamesQuery, useSource, ValueEditor, valueOf } from "@/features/properties";
 import { Button, Icon } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { useShown } from "../context";
 import { peopleIn } from "../rows/people";
 import type { BesideProps } from "./filters";
@@ -80,7 +81,7 @@ export function Things({ test, property, onValue }: BesideProps & { property: Pr
           onSave={(next) => onValue([...said, ...(next === null ? [] : (thingsIn(next) ?? []))])}
           onEnd={(onward) => {
             setOpen(false);
-            if (onward !== "away") box?.querySelector("button")?.focus();
+            if (onward !== "away") focusStill(box?.querySelector("button"));
           }}
         />
       )}

@@ -110,6 +110,17 @@ fn the_cache_has_one_place_wherever_the_server_was_started() {
     assert!(error.contains("ZETTEL_CACHE_DIR"), "{error}");
 }
 
+/// The model runs here, and nothing leaves the server: whoever wants nothing of AI providers can have it all the same.
+#[test]
+fn search_by_meaning_has_nothing_to_do_with_the_switch_for_ai() {
+    let on = ("ZETTEL_MEANING", "on");
+    let model = ("ZETTEL_MEANING_MODEL", "/opt/model");
+    let config = read(&[DATABASE, on, model, ("ZETTEL_AI", "off")]).unwrap();
+    assert_eq!((config.meaning, config.ai), (ByMeaning::On, Ai::Off));
+    assert_eq!(config.meaning_model, Some(PathBuf::from("/opt/model")));
+    assert_eq!(read(&[DATABASE]).unwrap().meaning, ByMeaning::WherePossible);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_variable_that_is_not_unicode_is_named_and_not_ignored() {
@@ -135,6 +146,8 @@ fn a_variable_that_is_not_unicode_is_named_and_not_ignored() {
         "ZETTEL_SECRET_KEY_FILE",
         "ZETTEL_SECRET_KEY_BEFORE",
         "ZETTEL_SECRET_KEY_BEFORE_FILE",
+        "ZETTEL_MEANING",
+        "ZETTEL_MEANING_MODEL",
         "ZETTEL_CACHE_DIR",
     ] {
         let error = Config::read(|asked| match asked {

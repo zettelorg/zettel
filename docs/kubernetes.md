@@ -162,6 +162,7 @@ Give Helm the file again, as in [Update](#update). [configuration.md](configurat
 - **For your monitoring there is `/api/ready`.** It answers 503 while people cannot work because the database is away. Do not make it the
   readiness probe.
 - **1 GiB of memory.** That is enough for a small team. The server finds out by itself what `resources.limits.memory` is, and stays below.
+  With less than 640 MiB there is no [search by meaning](configuration.md#search-by-meaning), which is on otherwise.
 - **No rights.** It is not root, has no token for the cluster, and can write to one place only: the volume for the search indexes.
 - **The search indexes are in an `emptyDir`**, at `/var/cache/zettel`. The server makes them from the database, so they need no storage of their own and
   no backup. Every update begins with an empty one: see [below](#the-search-indexes).
@@ -321,6 +322,8 @@ kubectl logs deployment/zettel --tail 20
 | `asks for TLS`                                                   | The address of the database has `sslmode=require` or more. Zettel cannot do that yet.                                                              |
 | `nothing answers at`                                             | Postgres does not run there, or a NetworkPolicy is in between.                                                                                     |
 | `the search indexes live in memory`                              | It started, but cannot write to `ZETTEL_CACHE_DIR`. The end of the line says why.                                                                  |
+| `ZETTEL_MEANING is on, and`                                      | It started, and search finds words only: there is no model, or too little memory. The end of the line says which.                                  |
+| `there is no search by meaning`                                  | The same, where nobody has set `ZETTEL_MEANING`. Give it 640 MiB, or set it to `off`.                                                              |
 | `another Zettel server is running on this database`              | Another one is still there, or a restore is bringing a backup up to date. After the loss of a machine it can take a moment until Postgres notices. |
 | `previously applied but is missing`                              | A newer Zettel has changed the database. Update, or put a backup back.                                                                             |
 

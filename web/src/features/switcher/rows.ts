@@ -19,6 +19,7 @@ export const groupIds = [
   "similar",
   "actions",
   "late",
+  "near",
   "pick_in",
   "pick_space",
   "pick_tag",
@@ -39,6 +40,8 @@ export const groupLabels = {
   results: "Results",
   // What the server found after everything else was on screen.
   late: "More pages",
+  // They mean what was typed, and may have none of the words.
+  near: "Similar pages",
   pick_in: "Look inside",
   pick_space: "Spaces",
   pick_tag: "Tags",
@@ -88,6 +91,14 @@ export interface TextRow {
   stale: boolean;
 }
 
+/** A page that says in other words what was typed. */
+export interface NearRow {
+  kind: "near";
+  group: "near";
+  key: PageId;
+  hit: SearchHit;
+}
+
 export interface ActionRow {
   kind: "action";
   group: "actions";
@@ -115,7 +126,7 @@ export interface MoreRow {
   busy: boolean;
 }
 
-export type Row = PageRow | TextRow | ActionRow | ChoiceRow | MoreRow;
+export type Row = PageRow | TextRow | NearRow | ActionRow | ChoiceRow | MoreRow;
 
 export interface Groups {
   recent: readonly Found[];
@@ -198,6 +209,7 @@ const kinds = {
     (row.kind === "page" && row.group !== "similar") ||
     (row.kind === "text" && row.group !== "results" && !row.stale),
   similar: (row: Row) => row.kind === "page" && row.group === "similar",
+  near: (row: Row) => row.kind === "near",
   results: (row: Row) => row.kind === "text" && row.group === "results" && !row.stale,
   actions: (row: Row) => row.kind === "action" && !offered(row),
   choices: (row: Row) => row.kind === "choice",
@@ -213,6 +225,7 @@ export function described(rows: readonly Row[]): string {
     [count("pages"), counted(count("pages"), "page")],
     [count("similar"), counted(count("similar"), "similar title")],
     [count("results"), counted(count("results"), "result")],
+    [count("near"), counted(count("near"), "similar page")],
     [count("actions"), counted(count("actions"), "action")],
     [count("choices"), `${count("choices")} to choose from`],
   ];

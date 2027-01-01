@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { nothingNear } from "./near";
 import { aNode } from "@/test/pages";
 import { aHit } from "@/test/search";
 
@@ -22,7 +23,10 @@ const quiet: Said = {
   pending: [],
   unread: [],
   readAs: [],
+  near: nothingNear,
   query: null,
+  titlesOnly: false,
+  building: false,
 };
 
 describe("how the words were read", () => {
@@ -61,7 +65,16 @@ describe("how the words were read", () => {
 describe("the lines under the list", () => {
   it.each<[string, Partial<Said>, string[]]>([
     ["nothing found", { note: "nothing" }, ["Nothing found for “ledger”."]],
-    ["nothing with filters", { note: "nothing", chips: 2 }, ["Nothing found with these filters."]],
+    [
+      "nothing with filters",
+      { note: "nothing", chips: 2 },
+      ["No page with these filters has “ledger”."],
+    ],
+    [
+      "nothing with filters alone",
+      { note: "nothing", chips: 2, words: "" },
+      ["Nothing found with these filters."],
+    ],
     [
       "the server refused, and nothing else was found",
       { note: "nothing", textNote: { note: "refused" } },
@@ -173,5 +186,30 @@ describe("the switcher, when the server cannot search", () => {
     texts.found([aHit(aNode(40))], { index: { index: "building" } });
     pass(ANNOUNCE_MS);
     expect(model.view().announcement).toMatch(/^1 page\. The server is still reading/);
+  });
+});
+
+describe("a word that the server did not find, beside pages that it found", () => {
+  const lacking = { query: { ignored: [], excluded: [], not_found: ["ledger"] } };
+  const building = { ...lacking, index: { index: "building" as const } };
+  const linesFor = (typed: string, changes: typeof lacking | typeof building) => {
+    const texts = textSource();
+    const { model } = setUp(lists(), texts.source);
+    model.type(typed);
+    texts.found([aHit(budget)], changes);
+    return model.view().lines;
+  };
+
+  it("is on no page", () => {
+    expect(linesFor("budget ledger", lacking)).toEqual(["No page has “ledger”."]);
+  });
+
+  it("is on none so far while the server is still reading", () => {
+    expect(linesFor("budget ledger", building)).toContain("No page has “ledger” so far.");
+  });
+
+  it("is in no title where only titles were searched: it can stand in a text", () => {
+    expect(linesFor("title: budget ledger", lacking)).toEqual(["No title has “ledger”."]);
+    expect(linesFor("title: budget ledger", building)).toContain("No title has “ledger” so far.");
   });
 });

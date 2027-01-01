@@ -24,6 +24,9 @@ pub enum Lane {
     Index,
     /// Somebody who has gone to do something else: an import.
     Bulk,
+    /// The model behind search by meaning. It reads one piece of text at a time, and whoever waits goes in the order in which
+    /// they came: a question of somebody before the next piece of a page.
+    Meaning,
 }
 
 /// The processor. Clones share its places.
@@ -34,6 +37,7 @@ pub struct Cpu {
     settle: Arc<Semaphore>,
     index: Arc<Semaphore>,
     bulk: Arc<Semaphore>,
+    meaning: Arc<Semaphore>,
 }
 
 /// The work panicked. The panic itself is on stderr already.
@@ -64,6 +68,7 @@ impl Cpu {
             settle: places((cores / 4).max(1)),
             index: places(1),
             bulk: places(1),
+            meaning: places(1),
         }
     }
 
@@ -74,6 +79,7 @@ impl Cpu {
             Lane::Settle => &self.settle,
             Lane::Index => &self.index,
             Lane::Bulk => &self.bulk,
+            Lane::Meaning => &self.meaning,
         }
     }
 
@@ -211,6 +217,7 @@ mod tests {
             Lane::Settle,
             Lane::Index,
             Lane::Bulk,
+            Lane::Meaning,
         ];
         for busy in lanes {
             let (finish, finished) = sync_channel::<()>(1);
@@ -224,6 +231,37 @@ mod tests {
             finish.send(()).unwrap();
             work.await.unwrap();
         }
+    }
+
+    /// Whoever reads page after page asks for a turn for each piece. A question that came meanwhile has asked before.
+    #[tokio::test]
+    async fn a_question_goes_before_the_next_piece() {
+        let cpu = Cpu::with_cores(1);
+        let done = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let does = |what: &'static str| {
+            let done = Arc::clone(&done);
+            move || done.lock().unwrap().push(what)
+        };
+        let (began, asked) = (Notify::new(), Notify::new());
+        let pages = async {
+            let (finish, finished) = sync_channel::<()>(1);
+            let mut piece = Box::pin(cpu.run(Lane::Meaning, move || finished.recv().ok()));
+            assert!(timeout(A_MOMENT, &mut piece).await.is_err());
+            began.notify_one();
+            asked.notified().await;
+            finish.send(()).unwrap();
+            piece.await.unwrap();
+            cpu.run(Lane::Meaning, does("piece")).await.unwrap();
+        };
+        let question = async {
+            began.notified().await;
+            let mut question = Box::pin(cpu.run(Lane::Meaning, does("question")));
+            assert!(timeout(A_MOMENT, &mut question).await.is_err());
+            asked.notify_one();
+            question.await.unwrap();
+        };
+        tokio::join!(pages, question);
+        assert_eq!(*done.lock().unwrap(), ["question", "piece"]);
     }
 
     #[tokio::test]
@@ -314,6 +352,7 @@ mod tests {
             assert_eq!(cpu.settle.available_permits(), settle);
             assert_eq!(cpu.index.available_permits(), 1);
             assert_eq!(cpu.bulk.available_permits(), 1);
+            assert_eq!(cpu.meaning.available_permits(), 1);
         }
     }
 }

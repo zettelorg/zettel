@@ -105,6 +105,59 @@ fn there_is_one_way_to_a_provider_and_one_to_a_source() {
     }
 }
 
+/// A page that lacks a word and says the same is there once, where the latter would be, and with what it lacks.
+#[test]
+fn a_page_is_told_once_with_the_most_that_is_known() {
+    let hit = |number: u8, certainty: &str, reason: Value| {
+        let id = format!("0190a8a0-0000-7000-8000-00000000000{number}");
+        json!({
+            "id": id, "title": "Rent", "kind": "page", "parent_page_id": null, "space_id": id, "in_space_id": id,
+            "detached": false, "sort_key": "a0", "other_names": [], "icon": null, "level": "edit",
+            "updated_at": "2026-12-25T15:04:05Z", "edited_by": null, "is_public": false, "title_parts": [],
+            "found_as": null, "path": [], "snippet": null, "reason": reason, "certainty": certainty,
+            "coverage": "whole", "found_in": ["title"], "words": 1, "url": "",
+        })
+    };
+    let as_typed = || json!({ "why": "as_typed" });
+    let near = || json!({ "why": "by_meaning" });
+    let respelled = || json!({ "why": "respelled" });
+    let without = || json!({ "why": "without", "words": ["Anna"] });
+    let answer = json!({
+        "items": [
+            hit(1, "complete", as_typed()),
+            hit(2, "guessed", without()),
+            hit(3, "guessed", without()),
+            hit(5, "guessed", respelled()),
+            // It has all of the words, far apart.
+            hit(6, "guessed", as_typed()),
+        ],
+        "similar": [hit(4, "guessed", near()), hit(5, "guessed", near()), hit(3, "guessed", near())],
+        "read_as": [], "query": { "ignored": [], "excluded": [], "not_found": [] },
+        "complete": { "counted": "all", "pages": 1 }, "index": { "index": "ready" }, "meaning": "ready", "next": null,
+    });
+    let read = Read(serde_json::from_value::<SearchResponse>(answer).unwrap());
+    let told: Vec<_> = read
+        .hits()
+        .map(|(page, hit)| {
+            (
+                page.id().0.as_u128() % 16,
+                serde_json::to_value(&hit.reason).unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (1, as_typed()),
+            (5, respelled()),
+            (6, as_typed()),
+            (4, near()),
+            (3, without()),
+            (2, without())
+        ]
+    );
+}
+
 proptest! {
     /// Whoever reads on where a text was cut comes further each time, and to its end, however long its links are.
     #[test]

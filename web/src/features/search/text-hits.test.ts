@@ -1,48 +1,13 @@
-import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseText } from "@/api/boundary";
-import { sayFilters, type SearchFilter } from "@/api/search";
-import type { SearchRequest, SearchResponse } from "@/api/types";
-import { apiFailure, mockApi } from "@/test/api-mock";
-import { testId } from "@/test/ids";
-import { aNode } from "@/test/pages";
+import { sayFilters } from "@/api/search";
+import type { SearchResponse } from "@/api/types";
+import { apiFailure } from "@/test/api-mock";
 import { aHit, found } from "@/test/search";
 
-import { ASK_AFTER_MS, questionKey, TextHits, worthAsking } from "./text-hits";
-
-const SEARCH = "POST /api/workspaces/{workspace_id}/search";
-const family = testId("WorkspaceId", 1);
-const soup = aNode(1, { title: "Soup" });
-const stew = aNode(2, { title: "Stew" });
-const tagged: SearchFilter = { filter: "tag", tag_id: testId("TagId", 1) };
-const asking = (text: string, filters: SearchFilter[] = []) => ({ text, filters });
-
-/** A page of the app that searches, and a server that answers when the test says so. */
-function setUp() {
-  const waiting = new Map<string, (answer: SearchResponse) => void>();
-  const sent: SearchRequest[] = [];
-  const api = mockApi({
-    [SEARCH]: ({ body }) => {
-      sent.push(body);
-      return new Promise<SearchResponse>((resolve) => {
-        waiting.set(body.text, resolve);
-      });
-    },
-  });
-  const client = new QueryClient();
-  const hits = new TextHits(client, family);
-  const changes = vi.fn();
-  hits.subscribe(changes);
-  const texts = () => sent.map(({ text }) => text);
-  const answer = (text: string, response: SearchResponse) => {
-    waiting.get(text)?.(response);
-    return vi.advanceTimersByTimeAsync(0);
-  };
-  const titles = () => hits.state().answer?.hits.map(({ title }) => title);
-  return { api, client, hits, changes, sent, texts, answer, titles };
-}
-const rest = () => vi.advanceTimersByTimeAsync(ASK_AFTER_MS);
+import { ASK_AFTER_MS, questionKey, worthAsking } from "./text-hits";
+import { asking, rest, SEARCH, setUp, soup, stew, tagged } from "./text-hits-testing";
 
 beforeEach(() => {
   vi.useFakeTimers();

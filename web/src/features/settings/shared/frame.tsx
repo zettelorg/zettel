@@ -2,6 +2,7 @@ import { Link, useLocation, type LinkProps } from "@tanstack/react-router";
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
 
 import { PageHeading } from "@/lib/page-heading";
+import { bringIntoView, focusStill } from "@/lib/focus";
 
 export interface FrameItem {
   label: string;
@@ -32,11 +33,7 @@ export function SettingsFrame({ area, items, children }: SettingsFrameProps) {
   // On a narrow screen the row is wider than the window, and the open page's link may be out of
   // sight at its far end.
   useEffect(() => {
-    const current = row.current?.querySelector('[aria-current="page"]');
-    // The document of the tests cannot scroll an element.
-    if (current != null && "scrollIntoView" in current) {
-      current.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
+    bringIntoView(row.current?.querySelector('[aria-current="page"]'));
   }, [path]);
   return (
     <div className="@container mx-auto w-full max-w-[62rem] px-gutter pt-6 pb-24 shell:pt-10">
@@ -115,7 +112,7 @@ function useFocusKept(
           last.current = null;
           // The row that takes the place of the one that went, so that a long list stays where
           // it is. Without one, the heading, and without scrolling up to it.
-          (nextInList(row.current) ?? fallback())?.focus({ preventScroll: true });
+          focusStill(nextInList(row.current) ?? fallback());
         }
       });
     };

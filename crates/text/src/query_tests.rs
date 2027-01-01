@@ -233,3 +233,22 @@ fn an_emoji_is_asked_for_like_a_word() {
     assert_eq!(typing("11 🎄"), "(11) & (🎄*)");
     assert_eq!(typing("11 -🎄"), "(11) & !(🎄)");
 }
+
+#[test]
+fn quotes_and_exclusions_are_exact() {
+    for exact in [
+        "\"key box\"",
+        "soup “hot”",
+        "soup -cold",
+        "-\"key box\" soup",
+        "„so“",
+        "soup \"ho",
+    ] {
+        assert!(super::is_exact(exact), "{exact}");
+    }
+    for not in [
+        "", "key box", "wi-fi", "a - b", "tar -x", "--force", "it's hot",
+    ] {
+        assert!(!super::is_exact(not), "{not}");
+    }
+}

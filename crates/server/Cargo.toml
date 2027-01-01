@@ -26,6 +26,9 @@ default = []
 # without node: rust-embed resolves the folder at compile time. The Docker
 # image build turns it on.
 embed-ui = ["dep:rust-embed"]
+# For the end-to-end tests, which have no real model behind search by meaning: a folder with the file `mock-model` is one that
+# `zettel-embed-mock` gives. Never in the program that people run: a test compares how that is built.
+mock-model = ["dep:zettel-embed-mock"]
 
 [dependencies]
 anyhow = { workspace = true }
@@ -72,12 +75,15 @@ zettel-api = { workspace = true }
 zettel-collab = { workspace = true }
 zettel-db = { workspace = true }
 zettel-doc = { workspace = true }
+zettel-embed = { workspace = true }
+zettel-embed-mock = { workspace = true, optional = true }
 zettel-export = { workspace = true }
 zettel-fetch = { workspace = true }
 zettel-find = { workspace = true }
 zettel-import = { workspace = true }
 zettel-index = { workspace = true }
 zettel-mcp = { workspace = true }
+zettel-meaning = { workspace = true }
 zettel-oidc = { workspace = true }
 zettel-ops = { workspace = true }
 zettel-text = { workspace = true }
@@ -89,6 +95,7 @@ zettel-tools = { workspace = true }
 allocation-counter = { workspace = true }
 # Postgres for the integration and e2e tests; see crates/test-support and .config/nextest.toml.
 zettel-ai-mock = { workspace = true }
+zettel-embed-mock = { workspace = true }
 zettel-oidc-mock = { workspace = true }
 # An internet with the sites that previews are made of.
 zettel-fetch-mock = { workspace = true }

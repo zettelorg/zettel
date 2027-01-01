@@ -10,7 +10,7 @@
 /// workspace's lock before another one begins, or the one number of a page in a conversation
 /// (`ai_sources_numbers`), which a question gives only to a page that it found none for under that lock, or the one
 /// secret key that a server has now, which it says at its start with the table locked.
-pub(super) const ONLY_A_BUG: [&str; 156] = [
+pub(super) const ONLY_A_BUG: [&str; 157] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -96,6 +96,7 @@ pub(super) const ONLY_A_BUG: [&str; 156] = [
     "page_doc_update.page_doc_update_doc_fkey",
     "page_link.page_link_source_fkey",
     "page_link.page_link_target_fkey",
+    "page_meaning.page_meaning_page_fkey",
     "page_mentions.page_mentions_page_fkey",
     "page_projection.page_projection_page_fkey",
     "page_revision.page_revision_page_fkey",

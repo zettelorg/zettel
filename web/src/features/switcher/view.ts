@@ -5,6 +5,7 @@ import {
   type Chip,
   type Known,
   type PickerKind,
+  type SimilarAnswer,
   type TextQuestion,
   type TextState,
 } from "@/features/search";
@@ -129,6 +130,16 @@ export interface SwitcherView {
 export interface TitleSource {
   ask: (text: string) => void;
   state: () => IndexState<PageId>;
+  subscribe: (listener: () => void) => () => void;
+}
+
+/** The search for pages that mean the same as the switcher uses it. */
+export interface NearSource {
+  /** The same question again asks nothing. */
+  ask: (question: TextQuestion | null) => void;
+  answer: () => SimilarAnswer | null;
+  /** Something is asked, and its answer is still to come. */
+  waits: () => boolean;
   subscribe: (listener: () => void) => () => void;
 }
 

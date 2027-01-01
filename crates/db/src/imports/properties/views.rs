@@ -1,6 +1,6 @@
 //! The views of an imported database, with the ids that everything in them has here.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use zettel_api::{
     BlockColor, ColumnWidth, FilterGroup, GroupKey, ImportWarning, ItemOrdinal, MAX_FILTERS,
@@ -343,12 +343,12 @@ async fn tags_in(
     Ok(found)
 }
 
-/// Gives databases their views. A database always has one.
+/// Gives databases their views. A database always has one. Says which properties have got an option by that.
 pub(super) async fn make_views(
     tx: &mut WorkspaceTx,
     databases: &[Database<'_>],
     told: &mut Told,
-) -> Result<(), DbError> {
+) -> Result<BTreeSet<PropertyId>, DbError> {
     let workspace = tx.scope().workspace_id();
     let tags = tags_in(tx, databases).await?;
     let mut named: Vec<ImportedOption> = words(databases, is_select)
@@ -394,10 +394,10 @@ pub(super) async fn make_views(
             );
         }
     }
-    options.store(tx.conn(), workspace).await?;
+    let added = options.store(tx.conn(), workspace).await?;
     for (page, name, setup, position) in &made {
         let (id, position) = (ViewId::generate(), position.as_str());
         insert_view(tx, *page, (id, name), (setup, position)).await?;
     }
-    Ok(())
+    Ok(added)
 }

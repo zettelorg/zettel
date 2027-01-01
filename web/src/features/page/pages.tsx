@@ -24,6 +24,7 @@ import { useTextHelp } from "@/features/text-help";
 import { mentionIn, pageIdOf, pageRef, useInTree, useTree } from "@/features/tree";
 import { Skeleton, VisuallyHidden } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { usePageDirectory } from "./directory";
 import { DatabasePage } from "./database-page";
 import { Edited } from "./edited";
@@ -123,7 +124,7 @@ function useBecame(standing: Standing | null, frame: RefObject<HTMLElement | nul
   }
   useEffect(() => {
     if (became === null || document.activeElement !== document.body) return;
-    frame.current?.querySelector<HTMLElement>("h1")?.focus();
+    focusStill(frame.current?.querySelector<HTMLElement>("h1"));
   }, [became, frame]);
   return became?.words ?? null;
 }

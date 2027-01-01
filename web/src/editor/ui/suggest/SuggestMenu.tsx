@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { useEffect } from "react";
 
+import { bringIntoView } from "@/lib/focus";
 import { cx } from "@/ui";
 
 import { floating, useFloating, type Where } from "../floating";
@@ -26,8 +27,6 @@ const apart = (look: Look): string => {
       return look.hint;
   }
 };
-
-const intoView = (line: HTMLElement | null): void => line?.scrollIntoView({ block: "nearest" });
 
 interface MenuProps {
   editor: Editor;
@@ -68,7 +67,7 @@ export function SuggestMenu({ editor, sources, lazy }: MenuProps) {
         open.entries.map(({ id, label: name, look }, index) => (
           <div
             key={id}
-            ref={index === open.index ? intoView : undefined}
+            ref={index === open.index ? bringIntoView : undefined}
             id={optionId(index)}
             role="option"
             aria-selected={index === open.index}

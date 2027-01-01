@@ -75,6 +75,38 @@ describe("changes to the tags of a page that are on their way", () => {
     ]);
   });
 
+  it("hold the tab until the server has a tag that was added, or has said no to it", async () => {
+    const isHeld = () => {
+      const leaving = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(leaving);
+      return leaving.defaultPrevented;
+    };
+    const server = tagServer();
+    const answers = [deferred(), deferred()];
+    const all = [...answers];
+    const { user } = await openPlan(server, {
+      more: {
+        [`PUT ${P}/tags/{tag_id}`]: async ({ path }) => {
+          const turn = answers.shift();
+          await turn?.promise;
+          if (answers.length === 0) return apiFailure("forbidden", { message: "no" });
+          server.tag({ ...home, id: path.tag_id });
+          return { id: path.page_id, tags: [] };
+        },
+      },
+    });
+    expect(isHeld()).toBe(false);
+    await user.click(await field());
+    await user.keyboard("idea{Enter}hom{Enter}");
+    await waitFor(() => expect(isHeld()).toBe(true));
+    all[0]?.resolve();
+    await waitFor(() => expect(answers).toHaveLength(0));
+    await settle();
+    expect(isHeld()).toBe(true);
+    all[1]?.resolve();
+    await waitFor(() => expect(isHeld()).toBe(false));
+  });
+
   it("are sent one after another when tags are taken off", async () => {
     const server = tagServer([home, ideas, work], [work, home, ideas]);
     const first = deferred();

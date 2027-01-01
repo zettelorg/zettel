@@ -86,6 +86,8 @@ async fn find(db: &Db, slug: &WorkspaceSlug) -> Result<WorkspaceId> {
 struct Teller {
     last_progress: Instant,
     named: u32,
+    /// Of what the server makes anew by itself. It takes no place from what somebody has to mend.
+    meanings: u32,
     /// Whether everything could be written. What was found is of no use if nobody reads it.
     outcome: std::io::Result<()>,
 }
@@ -95,6 +97,7 @@ impl Teller {
         Self {
             last_progress: Instant::now(),
             named: 0,
+            meanings: 0,
             outcome: Ok(()),
         }
     }
@@ -102,6 +105,12 @@ impl Teller {
     fn tell(&mut self, news: &News) {
         let line = words::line(news);
         match news {
+            News::DamagedMeaning { .. } => {
+                self.meanings += 1;
+                if self.meanings <= NAMED {
+                    self.write(&line);
+                }
+            }
             News::Tables { .. } | News::Pages { .. } | News::Files { .. } => {
                 if self.last_progress.elapsed() >= PROGRESS_EVERY {
                     self.last_progress = Instant::now();
@@ -131,5 +140,23 @@ impl Teller {
         if self.outcome.is_ok() {
             self.outcome = written;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+    use zettel_api::PageId;
+
+    use super::*;
+
+    #[test]
+    fn what_the_server_makes_anew_takes_no_place_from_what_is_damaged() {
+        let mut teller = Teller::new();
+        let page = PageId(Uuid::nil());
+        for _ in 0..=NAMED {
+            teller.tell(&News::DamagedMeaning { page });
+        }
+        assert_eq!((teller.meanings, teller.named), (NAMED + 1, 0));
     }
 }

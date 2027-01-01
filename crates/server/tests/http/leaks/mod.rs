@@ -217,6 +217,7 @@ async fn nobody_is_told(workspace: usize) -> Result<()> {
         ensure!(shown > 0, "nobody read anything at {route}: {tally:?}");
     }
     ensure!(tally.refusals > 500, "{tally:?}");
+    ensure!(tally.similar > 100, "{tally:?}");
     stage.db.close().await
 }
 

@@ -29,8 +29,16 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   above a page answer for it as far up as this person can read (`tree.rs`). A page with comments is stored twice, with them and without (`edition.rs`), and
   whoever is not told what people say has a view of the second, so nothing else has to leave a comment out. The loop of a search is `ranked`, for the server and the evaluation alike. `crates/search-eval` measures whether it finds the right
   page, kind by kind and at every entrance: tests only. Half of its queries are held out: fit nothing to them (its `README.md`).
+- `crates/meaning` (`zettel-meaning`): search by meaning without the model: a page in pieces, and the numbers that stand for what each says. Pure
+  as well. A change to how a page is cut is a new `CUT_VERSION`, which `tests/meaning/golden.rs` holds. A piece of a comment is never one of the text: they are two types up to
+  the column of the database. Only `ReadableView::nearest` in `crates/index` compares a question with a passage, for the pages of its view alone.
+- `crates/embed` (`zettel-embed`): the model that makes those numbers. It is the only crate that uses `rten`, and has no network, no SQL and no async. `files.rs` alone says which
+  files the model is, by their checksums, and `mise run fetch:model` gets them into `models/`. What it gives is compared with the official implementation (`tests/reference.jsonl`, written by
+  `scripts/dev/meaning-reference.py`). A change to how the files are read that changes the numbers is a new `READING` (`model.rs`), and another `rten` a new `RUNTIME`.
+  A piece that is too long for the model is given back and divided, never cut. `crates/embed-mock` is a model without
+  files, behind the same trait `Embed`, for the tests of others, and never a dependency of an app crate but for those.
 - `crates/collab` (`zettel-collab`): an open page as a state machine (`Room`), the frames of its socket and what
-  is saved together. `crates/{text,find,doc,collab}` are pure: no I/O, no async and no clock of their own.
+  is saved together. `crates/{text,find,doc,collab,meaning}` are pure: no I/O, no async and no clock of their own.
 - `crates/import` (`zettel-import`): reads the exports of Trilium and of Zettel itself, and folders of notes, which are untrusted, and says what is in them.
   `Program::of` tells whose an archive is, `Archive` and `Limits` are the same for all, and each program has a reader of its own. That of Trilium
   knows no blocks. That of Zettel (`zettel/`) reads the sidecar types of `zettel-export`, a page in pieces (`read_back.rs` there), each as a `Metered`: whoever wants one says how much memory it may take, and there is no other way to its bytes
@@ -75,6 +83,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page or about words in its text: whoever reads the page reads them, by `readable_threads!`. One about words is there once its mark is stored, and until then it is `placing`: every statement that names `comment_threads`, `comments` or `notifications` says `there!` or `not_there!`, which `tests/db/comments/there.rs` holds), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now. A mention in the text of a page has a row in `page_mentions` for as long as the page is there, which holds that it tells once: `mentions.rs` stores it with the projection and finds who wrote it in the log, and `telling.rs` tells, a minute later, or within an hour of the page being shared. What one writer mentions somebody for on one page is told one by one, and is one entry where the inbox is read (`is_entry!`). Whatever stores a text without an entry of the log says with `Begins` whether its mentions are new), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag or a comment, calls
   `search::touch_search`, or `read_again_of_tag` for what very many pages have: that only writes down which ones (`search_again`), and the server has them read
   again later, a thousand at a time (`crates/server/src/search/again.rs`).
+  `meaning/` has the numbers of pages for search by meaning, and knows no rights: ask it for pages that somebody can read.
   `properties/`, `rows/` and `databases/` are for what pages have values of (`docs/databases.md` says it for people). `KnownProperties` (`properties/known.rs`) is the
   one place that says which properties somebody knows and which one a name means, and `change_values` the one that writes a value, but for tags: it takes a `Cell`, typed by the kind of the
   property. A filter is a `Test` (`databases/row_test.rs`), whose comparison goes with its operand, and a setup that was stored is read as `Resolved`, without whatever is gone or hidden. Which rows
@@ -140,7 +149,11 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   (`imports/memory.rs`). `previews/` has a worker as well, for the previews of links. What a page may have in a frame is in
   `http/frames.rs`. What becomes of one note of each kind is in
   `crates/server/tests/http/imports/everything.txt`, which `ZETTEL_ACCEPT=1` writes anew. `cpu.rs` runs what takes
-  the processor longer than a moment.
+  the processor longer than a moment. `meaning/` has a model read every page in the background: what waits is no table but a comparison of versions
+  (`Db::pages_without_meaning`), and its memory is set aside before the open pages get theirs (`room.rs`). `zettel` is compiled with the feature `mock-model` for journeys, never for people.
+  `search/similar.rs` alone asks for pages that are near, for `similar` in the answer of a search. It never touches `items`, which `tests/http/search/similar.rs` compares
+  with a server without it, and a search waits for it half a second at most in all
+  (`Patience`). What one search compares is what the cache keeps until the next (`Cache::room`), so the second one asks the database nothing.
   `content/share.rs` alone reads the stored text of a page or a version for a request, and has its share of the memory before it asks
   (`text_exits_tests.rs` has the list of files that ask). Versions of one page are kept one after the other: the store takes a
   `VersionTurn` (`collab/versions.rs`) and nothing else, because one that is taken back must have none that rests on it. A change of a
@@ -225,6 +238,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `gen:icons`                                                             | every file of the icon, from its one drawing    |
 | `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image     |
 | `build:find`                                                            | title search as WebAssembly, for `web/`         |
+| `test:meaning`                                                          | crates/embed with the real model                |
+| `fetch:model`                                                           | the model behind search by meaning, 230 MB      |
 | `build:desktop`                                                         | the desktop packages, one installed and started |
 | `pr:title`                                                              | PR title check                                  |
 | `ci`, `ci:parity`                                                       | the full gate / CI-list parity                  |
@@ -559,6 +574,12 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   (`web/src/editor/schema/copy.ts`): a copy has no comment on it, and each of its mentions is a new one. A paste or a drop goes through
   `asArrived` there: a mention keeps its id if the page does not have it any more, as after a cut, and is a new one otherwise.
   Dragged text is the same text only while it is still what is selected, and the clipboard gets no mark of a comment.
+- **The view moves only for a change that asks for it** (`tr.scrollIntoView()`): `editor/ui/viewStays.ts` holds ProseMirror to that, which scrolls by itself when a text gets
+  the focus from a press on a picture, and Safari, which goes to the caret whenever a text gets the focus back. What is read also stays when what is above it changes
+  its size, or a panel opens beside it (`lib/keep-place.ts`). The focus is given through one of two doors, which say what becomes of the view: `focusText` (`editor/focusText.ts`) for
+  the text of a page, and `focusStill` or `focusShown` (`lib/focus.ts`) for everything else, where `bringIntoView` and `leadThere` scroll. eslint refuses a bare `.focus()` or `scrollIntoView(…)`
+  (`web/tooling/view-rule.js`). `web/e2e/view-stays.ts` presses each kind of thing on a long page in all three engines, and `view-stays-deeds.ts` does there what
+  somebody does while the caret is out of sight, also in a random order (`ZETTEL_SEED` repeats one): a new thing to press, menu, panel or field is one line there.
 - **Text goes where its neighbours go.** Yjs cannot move text: an Enter, a join, a page link in a line and a program delete it and write
   it again. What somebody types into it meanwhile follows the letters that it was typed beside: `leftBehind.ts` and
   `beside.ts` in `web/src/editor/collab`, and the caret by the same (`caretKeeper.ts`). Whatever is about some letters of the page and
@@ -566,6 +587,10 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   looks for what they say. What it knows more than the guard of where text went (`rewritten.ts`) is for that alone: a wrong match there costs no text. On the server a paragraph becomes another one only if
   they say the same (`crates/doc/src/blocks/likeness.rs`, for blocks and for rows). The mix `sentences` of the editor's fuzz tests, and
   `crates/doc/tests/blocks/in_their_place.rs`, look at _where_ a text is, not only whether it is there.
+- **Similar pages** in the quick switcher are its last rows (`NearPages` in `features/switcher/near.ts`): they are asked for by a request of their own once everything else is there and the
+  typing has rested, so they move no row, and Enter opens none by itself. `web/e2e/search-order.spec.ts` holds it.
+- **What the switcher shows does not outlive the right to it.** A page need not be in the tree for that: a row of a database is in none. `lostWith` (`features/search/losses.ts`) says for every
+  event which pages can be lost, and whatever keeps hits hears it (`heard`): similar pages go at once, and what was found by words keeps its places until the server has said it anew.
 - **Comments on words:** the text and the comments beside it tell each other of threads and marked words by one object, `TextComments`
   (`web/src/editor/ui/comments/talk.ts`), which `usePageComments` makes and nothing else. The text stores the mark and asks `lookOf` how the
   words of a thread look: a highlight is a decoration of one thread that the server has listed for this person. What only draws over the

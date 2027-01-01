@@ -17,6 +17,8 @@ mod folding;
 mod identity;
 mod imports;
 mod inbox;
+#[cfg(test)]
+mod meaning;
 mod once;
 mod personal;
 mod plans;

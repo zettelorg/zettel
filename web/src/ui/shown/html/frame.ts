@@ -1,3 +1,4 @@
+import { focusStill } from "../../../lib/focus";
 import { readSaid } from "./said";
 
 /**
@@ -110,11 +111,11 @@ export class Frame {
   enter(): void {
     this.isIn = true;
     this.element.inert = false;
-    this.element.focus({ preventScroll: true });
+    focusStill(this.element);
     // Firefox lets go of it again when that button was pressed by a key, and goes while the key is down.
     requestAnimationFrame(() => {
       if (this.isIn && document.activeElement !== this.element) {
-        this.element.focus({ preventScroll: true });
+        focusStill(this.element);
       }
     });
   }

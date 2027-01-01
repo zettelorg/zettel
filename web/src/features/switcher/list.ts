@@ -5,6 +5,7 @@ import type { IndexState } from "@/lib/title-index";
 import { localAnswer, textRows } from "./answer";
 import type { Asked } from "./asked";
 import { placeIsFree, verdictOf, type Guesses } from "./guesses";
+import type { NearPages, NearRows } from "./near";
 import { inOrder, type Row } from "./rows";
 import type { Lists } from "./view";
 
@@ -18,10 +19,12 @@ export interface ListInput {
   /** `undefined` where there is no server to ask. */
   state: TextState | undefined;
   guesses: Guesses;
+  near: NearPages;
   /** The person asked for all pages found by title. */
   all: boolean;
   /** The pages that left the workspace's tree while the list was open. */
   gone: ReadonlySet<PageId>;
+  selected: Row["key"] | null;
 }
 
 export interface List {
@@ -30,6 +33,8 @@ export interface List {
   found: boolean;
   /** The server has not answered yet. */
   waiting: boolean;
+  /** What stands below all of these: pages that mean the same. */
+  near: NearRows;
 }
 
 /**
@@ -38,7 +43,7 @@ export interface List {
  * the pages in it with those that the quality gate of the search judges.
  */
 export function listOf(input: ListInput): List | null {
-  const { asked, lists, titles, question, state, all, gone } = input;
+  const { asked, lists, titles, question, state, all, gone, selected } = input;
   const guesses = input.guesses.now(verdictOf(question, state), placeIsFree(state));
   const local = localAnswer({
     typed: asked.typed(),
@@ -54,8 +59,10 @@ export function listOf(input: ListInput): List | null {
   if (local === null) return null;
   const listed = new Set<string>(local.rows.map(({ key }) => key));
   const text = textRows({ question, state, listed, gone, late: guesses === "shown" });
+  const rows = inOrder([...local.rows, ...text.rows]);
   return {
-    rows: inOrder([...local.rows, ...text.rows]),
+    rows,
+    near: input.near.now({ question, state, rows, gone, selected }),
     found: local.found || text.fresh > 0,
     waiting: text.waiting,
   };

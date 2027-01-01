@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 
 import { isFocusFree } from "@/lib/focus-free";
+import { focusStill } from "@/lib/focus";
 
 /** Marks the button that brings the older rows. */
 const OLDER = "[data-older]";
@@ -33,7 +34,7 @@ function nextFrom(place: HTMLElement, element: Element): Next {
 function goTo(place: HTMLElement, next: Next): void {
   const rows = rowsIn(place);
   const row = next.to === "top" ? undefined : (rows[next.at] ?? rows.at(-1));
-  (row ?? place).querySelector<HTMLElement>("a, button")?.focus();
+  focusStill((row ?? place).querySelector<HTMLElement>("a, button"));
 }
 
 /** What is held after the list has changed: the same, as the rows are now, or nothing once it is gone. */

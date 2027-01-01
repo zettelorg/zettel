@@ -2,6 +2,7 @@ import { type Editor, Extension } from "@tiptap/core";
 import { NodeSelection, Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorView, NodeViewConstructor } from "@tiptap/pm/view";
 
+import { focusShown } from "@/lib/focus";
 import type { Portals } from "../blocks/portals";
 import { blockIndexOf } from "../handle/held";
 import { parsePasted } from "../paste/depth";
@@ -79,7 +80,7 @@ function enterBlock(view: EditorView): boolean {
   const block = view.nodeDOM(selection.from);
   const first = block instanceof Element ? block.querySelector(CONTROLS) : null;
   if (!(first instanceof HTMLElement)) return false;
-  first.focus();
+  focusShown(first);
   return true;
 }
 

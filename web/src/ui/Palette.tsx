@@ -77,6 +77,8 @@ export interface PaletteProps<Row> {
   onKey?: (event: KeyboardEvent<HTMLInputElement>) => void;
   /** A line in the list's place or below it: why nothing is listed, or what is missing. */
   note?: ReactNode;
+  /** It is above the list: something in it can be pressed, and what is listed later must not move that. */
+  noteFirst?: boolean;
   /** Said to a screen reader when it changes, without moving focus. */
   announcement?: string;
   footer?: ReactNode;
@@ -149,10 +151,16 @@ export function Palette<Row>({
   onChoose,
   onKey,
   note,
+  noteFirst = false,
   announcement,
   footer,
 }: PaletteProps<Row>) {
   const id = useId();
+  const said = note != null && (
+    <div className="px-2 py-2.5 text-sm text-ink-muted" data-palette-part="note">
+      {note}
+    </div>
+  );
   const [takeFocus, giveFocusBack, toBox, caretTo] = usePaletteFocus(open);
   // After the text was drawn, which would leave the caret at its end.
   useLayoutEffect(() => {
@@ -273,6 +281,7 @@ export function Palette<Row>({
               tabIndex={-1}
               className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-1 shell:max-h-[min(27rem,56vh)] shell:flex-none"
             >
+              {noteFirst && said}
               <div
                 id={`${id}-list`}
                 role="listbox"
@@ -312,11 +321,7 @@ export function Palette<Row>({
                   </div>
                 ))}
               </div>
-              {note != null && (
-                <div className="px-2 py-2.5 text-sm text-ink-muted" data-palette-part="note">
-                  {note}
-                </div>
-              )}
+              {!noteFirst && said}
             </div>
             {footer != null && (
               <footer className="flex shrink-0 flex-wrap items-center gap-x-3.5 gap-y-1 border-t border-line px-3 py-2 text-xs text-ink-muted">

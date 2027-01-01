@@ -89,7 +89,12 @@ pub(crate) async fn furnish(db: &TestDb, workspace: &Fixture) -> Result<PageWorl
     AssistantWorld::talk(db, workspace, &workspace.member, pages.child).await?;
     let again = "INSERT INTO search_again (workspace_id, pages) VALUES ($1::uuid, ARRAY[$2::uuid])";
     let ids = [workspace.id.0.to_string(), pages.root.0.to_string()];
-    db.run(again, &ids.each_ref().map(String::as_str)).await?;
+    let meaning = "INSERT INTO page_meaning (workspace_id, page_id, search_version, made_by, of_text, of_comments)
+        VALUES ($1::uuid, $2::uuid, gen_random_uuid(), decode(repeat('00', 16), 'hex'), '\\x01', '\\x02')";
+    for statement in [again, meaning] {
+        db.run(statement, &ids.each_ref().map(String::as_str))
+            .await?;
+    }
     Ok(pages)
 }
 

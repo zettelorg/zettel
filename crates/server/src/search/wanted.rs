@@ -4,14 +4,18 @@ use std::ops::Range;
 
 use time::{Date, Month, OffsetDateTime, Time};
 use zettel_api::{
-    DaySpan, PageId, SearchCursor, SearchLimit, SearchPlace, SearchRank, SearchRequest, SearchSort,
-    TagId, Typing as Sent, UserId,
+    DaySpan, MeaningState, PageId, SearchCursor, SearchLimit, SearchPlace, SearchRank,
+    SearchRequest, SearchSort, TagId, Typing as Sent, UserId,
 };
 use zettel_db::search::PageFilters;
 use zettel_find::Typing;
 use zettel_index::{Filters, LookIn, Order, Tag};
+use zettel_text::{is_exact, is_unspaced};
 
 use crate::app_error::AppError;
+
+/// A word that is on no page has so many letters at least, or nobody knows what it means.
+const WORD: usize = 4;
 
 /// A search, read.
 #[derive(Debug, Clone)]
@@ -117,6 +121,34 @@ impl Wanted {
             && self.has_text()
             && self.after.is_none()
             && self.filters == PageFilters::default()
+    }
+
+    /// Why pages are not looked for that say the same in other words, if they are not: that is beside the first part of what
+    /// is found by words, once somebody has typed all of it. Not for who wants exactly these words, or none of some, or a
+    /// title, or an order by date.
+    pub(super) fn not_by_meaning(&self) -> Option<MeaningState> {
+        let is_everywhere = match self.look_in {
+            LookIn::Everything => true,
+            LookIn::Titles => false,
+        };
+        let is_first = self.after.is_none() && self.order == By::Rank;
+        if !is_everywhere || !is_first || is_exact(&self.text) {
+            return Some(MeaningState::Never);
+        }
+        match self.typing {
+            Typing::InProgress => Some(MeaningState::NotAsked),
+            Typing::Finished => None,
+        }
+    }
+
+    /// Whether this is a few letters and not more. If no page has them they are no word, and mean nothing. In a script without
+    /// spaces two signs are one.
+    pub(super) fn is_a_scrap(&self) -> bool {
+        let mut words = self.text.split_whitespace();
+        let (Some(word), None) = (words.next(), words.next()) else {
+            return false;
+        };
+        word.chars().count() < WORD && !is_unspaced(word)
     }
 
     /// The same filters for the index. `below` are the pages below those that a filter names.

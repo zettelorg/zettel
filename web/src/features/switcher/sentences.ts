@@ -7,6 +7,7 @@ import {
   type Unread,
 } from "@/features/search";
 
+import type { NearRows } from "./near";
 import { described, type Row } from "./rows";
 import type { Note, TextNote } from "./view";
 
@@ -56,8 +57,14 @@ export interface Said {
   pending: readonly PickerKind[];
   unread: readonly Unread[];
   readAs: readonly ReadAs[];
+  /** What is listed below everything else, for what it means. */
+  near: NearRows;
   /** What the server says of the words, or `null` while it has not answered. */
   query: QueryRead | null;
+  /** The server looked in titles alone: a word that it did not find can stand in a text. */
+  titlesOnly: boolean;
+  /** The server has not read all pages yet: one of those can have what it did not find. */
+  building: boolean;
 }
 
 /** Why a filter that is being typed offers nothing, or `null` when it offers something. */
@@ -76,10 +83,19 @@ function nothingOffered({ picking, words, note }: Said): string | null {
  * That nothing was found, in the words that are true of it. After a failure nobody looked, and
  * nothing is said here: the failure says it. While the server is still reading, "so far".
  */
-function nothingFound({ textNote, chips, words }: Said): string | null {
+function nothingFound({ textNote, chips, words, near }: Said): string | null {
   if (textNote !== null && textNote.note in failures) return null;
   if (textNote?.note === "building") return "Nothing found so far.";
-  return chips > 0 ? "Nothing found with these filters." : `Nothing found for “${words}”.`;
+  // The same before and after similar pages are there: what stands below it is a button.
+  if (chips > 0) {
+    return words === ""
+      ? "Nothing found with these filters."
+      : `No page with these filters has “${words}”.`;
+  }
+  // There is something to read all the same, and why it is there has to be said.
+  return near.rows.length > 0
+    ? `No page has the words “${words}”.`
+    : `Nothing found for “${words}”.`;
 }
 
 function aboutText(note: TextNote): string {
@@ -125,13 +141,16 @@ const quoted = (words: readonly string[]) => words.map((word) => `“${word}”`
  * What the server left out of the text, or did not find. A word that it read as another one is in
  * the line about that.
  */
-function aboutWords({ query, readAs, note }: Said): string[] {
+function aboutWords({ query, readAs, note, titlesOnly, building }: Said): string[] {
   if (query === null) return [];
   const read = new Set(readAs.map(({ typed }) => typed.toLowerCase()));
   const lacking = query.not_found.filter((word) => !read.has(word.toLowerCase()));
   const lines: string[] = [];
   // That nothing was found says this as well.
-  if (lacking.length > 0 && note !== "nothing") lines.push(`No page has ${quoted(lacking)}.`);
+  if (lacking.length > 0 && note !== "nothing") {
+    const where = titlesOnly ? "No title" : "No page";
+    lines.push(`${where} has ${quoted(lacking)}${building ? " so far" : ""}.`);
+  }
   if (query.excluded.length > 0) {
     lines.push(`Pages with ${quoted(query.excluded)} are left out, for the dash before it.`);
   }
@@ -150,6 +169,10 @@ export function linesOf(said: Said): string[] {
   if (readAs.length > 0) lines.push(`Read ${readAsWords(readAs)}.`);
   lines.push(...aboutWords(said));
   for (const one of unread) lines.push(notUnderstood(one));
+  // Last, because it comes last.
+  if (said.near.building) {
+    lines.push("The server is still learning what pages mean: similar ones may be missing.");
+  }
   return lines.flatMap((line) => (line === null ? [] : [line]));
 }
 

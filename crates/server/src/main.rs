@@ -24,6 +24,7 @@
 
 mod cleanup;
 mod cli;
+mod one_thread;
 mod open_files;
 mod serve;
 mod stall;
@@ -46,9 +47,9 @@ use zettel_server::auth::random_bytes;
 use zettel_server::collab::WriterDb;
 use zettel_server::sso::{SsoConfig, run_sso_questions};
 use zettel_server::{
-    AppState, Collab, Config, Cpu, PublicUrl, SealAgain, Search, VERSION, follow_the_list,
-    log_filter_from_env, read_pages_again, run_imports, run_previews, run_public_links,
-    run_sealing, settle_secret_keys, tell_of_mentions,
+    AppState, Collab, Config, Cpu, Meaning, MeaningPlan, ModelSource, PublicUrl, SealAgain, Search,
+    VERSION, follow_the_list, log_filter_from_env, read_pages_again, run_imports, run_previews,
+    run_public_links, run_sealing, settle_secret_keys, tell_of_mentions,
 };
 
 use crate::serve::Patience;
@@ -112,6 +113,7 @@ impl Command {
 }
 
 fn main() -> anyhow::Result<ExitCode> {
+    one_thread::begin_again_with_one()?;
     let runtime = tokio::runtime::Runtime::new()?;
     let done = runtime.block_on(run());
     runtime.shutdown_timeout(WORK_LIMIT);
@@ -247,15 +249,22 @@ async fn run_server() -> anyhow::Result<()> {
     } = started;
     let mib = config.memory.bytes() >> 20;
     tracing::info!(mib, "memory that this server may use");
+    // Before the open pages get theirs.
+    let plan = MeaningPlan::of(&config);
     let store = WriterDb::new(db.clone(), writer.clone());
     let cpu = Cpu::default();
-    let collab = Collab::new(store, cpu.clone(), config.memory);
+    let collab = Collab::beside_meaning(store, cpu.clone(), config.memory, &plan);
     open_files::allow_many();
     let search = Search::new(db.clone(), cpu.clone(), config.cache_dir.clone(), &collab);
     search.begin();
+    let meaning = begin_meaning(&db, &cpu, plan);
     let state = AppState::new(db.clone(), config)
         .with_collab(collab.clone())
         .with_search(search.clone());
+    let state = match &meaning {
+        Some(meaning) => state.with_meaning(meaning.clone()),
+        None => state,
+    };
     let app = zettel_server::router(state.clone());
     let mut jobs = JoinSet::new();
     jobs.spawn(cleanup::run(db.clone(), state.shutdown().clone()));
@@ -299,6 +308,9 @@ async fn run_server() -> anyhow::Result<()> {
         {
             tracing::debug!("the search index is left as it was stored last");
         }
+        if let Some(meaning) = meaning {
+            meaning.stop().await;
+        }
         while jobs.join_next().await.is_some() {}
         state.store_token_reads().await;
         db.close().await;
@@ -309,6 +321,18 @@ async fn run_server() -> anyhow::Result<()> {
     }
     ensure!(!is_replaced, "another server has taken over");
     Ok(())
+}
+
+/// Has a model read what is on the pages, if the settings say so.
+fn begin_meaning(db: &Db, cpu: &Cpu, plan: MeaningPlan) -> Option<Meaning> {
+    match plan {
+        MeaningPlan::Off => None,
+        MeaningPlan::On { room, folder } => {
+            let meaning = Meaning::new(db.clone(), cpu.clone(), &room);
+            meaning.begin(ModelSource::Folder(folder));
+            Some(meaning)
+        }
+    }
 }
 
 /// What there is before the first request.

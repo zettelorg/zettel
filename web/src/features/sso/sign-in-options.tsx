@@ -8,6 +8,7 @@ import { desktopApp } from "@/lib/desktop";
 import { choseToStay, signedOutHere } from "@/lib/signed-out";
 import { Button, FormError, Spinner } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { useSignInAddress, type Place, type SignInAddress } from "./address";
 import { useAutomaticStart } from "./automatic";
 import { FailureNotice, failureWords } from "./failures";
@@ -252,7 +253,7 @@ export function SignInOptions({
   // The button that had focus is gone. What takes its place says what the choice is now.
   const stopped = sso.inBrowser.state === "stopped";
   useEffect(() => {
-    if (stayed || stopped) group.current?.focus();
+    if (stayed || stopped) focusStill(group.current);
   }, [stayed, stopped]);
 
   if (automatic.going !== null) {

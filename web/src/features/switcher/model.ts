@@ -5,15 +5,18 @@ import type { Typed } from "./actions";
 import { canBeChosen, canBeSelected, firstByItself, movedBy, selectedAfterMore } from "./answer";
 import { Asked } from "./asked";
 import { announcementFor, viewOf, type Shown } from "./draw";
+import { EarlyKeys } from "./early-keys";
 import { Guesses } from "./guesses";
-import { initialRows, lastRows, type LastRows, type RowsEvent } from "./last-rows";
 import { listOf } from "./list";
+import { NearPages, nothingNear } from "./near";
 import type { Row } from "./rows";
+import { RowsMemory } from "./rows-memory";
 import {
   noLists,
   wallClock,
   type Clock,
   type Lists,
+  type NearSource,
   type SwitcherView,
   type Target,
   type TextSource,
@@ -55,7 +58,9 @@ export class SwitcherModel {
   #none = false;
   /** The pages that left the workspace's tree while the list was open. */
   #gone = new Set<PageId>();
-  #memory: LastRows<Row> = initialRows();
+  readonly #memory: RowsMemory;
+  readonly #nearPages: NearPages;
+  #near = nothingNear;
   #announcement = "";
   /** The typing has rested since the last key: from now on the rows are said as they change. */
   #rested = false;
@@ -65,23 +70,34 @@ export class SwitcherModel {
   #pending = false;
   /** The server has not answered what is typed yet. */
   #waiting = false;
-  /** An Enter that came before the answer to what was typed, and waits for it. */
-  #held: Target | null = null;
+  /** An Enter and arrow keys that came before the answer to what was typed, and wait for it. */
+  readonly #early = new EarlyKeys();
   #chosen: (row: Row, target: Target) => void = () => undefined;
   #view: SwitcherView | null = null;
-  #stopWake: (() => void) | null = null;
   #stopAnnounce: (() => void) | null = null;
 
-  constructor(titles: TitleSource, clock: Clock = wallClock, texts: TextSource | null = null) {
+  constructor(
+    titles: TitleSource,
+    clock: Clock = wallClock,
+    texts: TextSource | null = null,
+    near: NearSource | null = null,
+  ) {
     this.#titles = titles;
     this.#clock = clock;
     this.#texts = texts;
     this.#guesses = new Guesses(clock, this.#refresh);
+    this.#nearPages = new NearPages(clock, near, this.#refresh);
+    // That nothing was found is said now, if the typing had rested before the list knew it.
+    this.#memory = new RowsMemory(clock, () => {
+      this.#say();
+      this.#changed();
+    });
   }
 
   /** Follows the index and the server's answers until the result is called. */
   connect = (): (() => void) => {
-    const stops = [this.#titles.subscribe(this.#refresh), this.#texts?.subscribe(this.#refresh)];
+    const sources = [this.#titles, this.#texts, this.#nearPages];
+    const stops = sources.map((source) => source?.subscribe(this.#refresh));
     return () => {
       for (const stop of stops) stop?.();
       this.#stopTimers();
@@ -130,33 +146,38 @@ export class SwitcherModel {
    * Enter. It opens the selected row. Pressed before the answer to what was typed is there, it
    * waits for it and opens its first row: the rows on screen until then belong to another text.
    * That holds for the server's answer too, while no row is selected. The wait ends where a
-   * written filter was not understood (`#refresh`): what comes then is not what was asked for,
-   * and a line says why. With no row selected and nothing to wait for it does nothing.
+   * written filter was not understood (`#refresh`), which a line says.
    */
   enter(target: Target): void {
     const { rows, selected } = this.view();
     const row = this.#pending ? undefined : rows.find(({ key }) => key === selected);
     const waits = this.#pending || (row === undefined && this.#waiting);
-    if (waits) this.#held = target;
+    if (waits) this.#early.enter(target);
     // A row that is busy fetching what it was chosen for is not chosen twice.
     else if (row !== undefined && canBeChosen(row)) this.#chosen(row, target);
   }
 
-  /** The arrow keys: one step goes around the ends, a longer one stops at them. */
+  /** The arrow keys: one step goes around the ends, a longer one stops. See `EarlyKeys`. */
   move(by: number): void {
-    const to = movedBy(this.#choosable(), this.view().selected, by);
+    const away = this.#near.place.is === "away";
+    const to = away ? null : movedBy(this.#choosable(), this.view().selected, by);
+    if (to === null && this.#awaitsRows()) this.#early.move(by);
     if (to === null) return;
     this.#selected = to;
-    // Whoever chooses a row is not waiting for another one.
-    this.#held = null;
+    this.#early.forgetEnter();
     this.#changed();
+  }
+
+  /** Rows for what was typed are still to come: from this browser, the server or the workspace. */
+  #awaitsRows(): boolean {
+    return this.#pending || this.#waiting || this.#lists.sources === null;
   }
 
   /** The pointer is on a row. */
   select(key: Row["key"]): void {
     if (key === this.#selected || !this.#choosable().some((row) => row.key === key)) return;
     this.#selected = key;
-    this.#held = null;
+    this.#early.forgetEnter();
     this.#changed();
   }
 
@@ -199,13 +220,14 @@ export class SwitcherModel {
   #edit(change: (asked: Asked) => void): void {
     change(this.#asked);
     this.#selected = null;
-    this.#held = null;
+    this.#early.forget();
     this.#rested = false;
     this.#allTitles = false;
     this.#growing = null;
     this.#none = false;
     this.#guesses.asked();
-    this.#apply({ type: "typed", at: this.#clock.now() });
+    this.#nearPages.typed();
+    this.#memory.apply({ type: "typed", at: this.#clock.now() });
     this.#stopAnnounce?.();
     this.#stopAnnounce = this.#clock.after(ANNOUNCE_MS, this.#announce);
     this.#ask();
@@ -267,19 +289,19 @@ export class SwitcherModel {
     this.#announcement = "";
     this.#rested = false;
     this.#selected = null;
-    this.#held = null;
+    this.#early.forget();
     this.#titles.ask("");
     this.#texts?.ask(null);
     this.#texts?.forget();
-    this.#apply({ type: "closed" });
+    this.#memory.apply({ type: "closed" });
     this.#refresh();
   }
 
   #stopTimers(): void {
     this.#guesses.forget();
-    this.#stopWake?.();
+    this.#nearPages.forget();
+    this.#memory.forget();
     this.#stopAnnounce?.();
-    this.#stopWake = null;
     this.#stopAnnounce = null;
   }
 
@@ -299,23 +321,22 @@ export class SwitcherModel {
       question: this.#question(),
       state: this.#texts?.state(),
       guesses: this.#guesses,
+      near: this.#nearPages,
       all: this.#allTitles,
       gone: this.#gone,
+      selected: this.#selected,
     });
     this.#pending = list === null;
+    this.#near = list?.near ?? nothingNear;
     // An Enter that waits ends where a written filter turns out not to be one.
-    if (this.#asked.unread.length > 0) this.#held = null;
+    if (this.#asked.unread.length > 0) this.#early.forgetEnter();
     // While a list that a filter names is on its way nothing was looked for, or found.
-    if (this.#asked.waits()) this.#apply({ type: "waiting" });
+    if (this.#asked.waits()) this.#memory.apply({ type: "waiting" });
     if (list !== null) {
-      const { rows, found, waiting } = list;
-      this.#waiting = waiting;
-      if (found) this.#apply({ type: "found", rows });
-      // While the server still looks, it is too early to say that nothing was found.
-      else if (waiting) this.#apply({ type: "waiting" });
-      else this.#apply({ type: "none", at: this.#clock.now() });
-      this.#grown(rows);
-      this.#settle(rows, this.#asked.typed());
+      this.#waiting = list.waiting || list.near.place.is === "away";
+      this.#memory.listed(list);
+      this.#grown(list.rows);
+      this.#settle([...list.rows, ...list.near.rows], this.#asked.typed());
     }
     this.#say();
     this.#changed();
@@ -325,31 +346,21 @@ export class SwitcherModel {
    * The rows are the answer to what is typed, or the part of it that is there. The selection
    * stays on its row when that is still there, whoever changed the rows. After a key, and when
    * its page is gone, it goes to the first row that may be selected by itself (`firstByItself`).
-   * An Enter that waited opens that row now, or waits on while the server may still find one.
+   * Then come the keys that waited. An Enter waits on while the server may still find a row.
    */
   #settle(rows: readonly Row[], typed: Typed): void {
+    const { place } = this.#near;
+    if (place.is !== "elsewhere") this.#selected = place.key;
+    if (place.is === "away") return;
+    if (place.is === "gone") this.#early.forget();
     const kept = rows.some((row) => row.key === this.#selected && canBeSelected(row));
     if (!kept && !this.#none) this.#selected = firstByItself(rows, typed)?.key ?? null;
+    const there = this.#memory.now.dimmed ? [] : rows;
+    this.#selected = this.#early.walk(there, this.#selected, this.#awaitsRows());
     const row = rows.find(({ key }) => key === this.#selected);
     if (row === undefined && this.#waiting) return;
-    const held = this.#held;
-    this.#held = null;
-    if (held !== null && row !== undefined) this.#chosen(row, held);
-  }
-
-  #apply(event: RowsEvent<Row>): void {
-    this.#memory = lastRows(this.#memory, event);
-    this.#stopWake?.();
-    this.#stopWake = null;
-    const { wakeAt } = this.#memory;
-    if (wakeAt === null) return;
-    const wait = Math.max(0, wakeAt - this.#clock.now());
-    this.#stopWake = this.#clock.after(wait, () => {
-      this.#apply({ type: "tick", at: this.#clock.now() });
-      // That nothing was found is said now, if the typing had rested before the list knew it.
-      this.#say();
-      this.#changed();
-    });
+    const target = this.#early.takeEnter(row);
+    if (target !== null && row !== undefined) this.#chosen(row, target);
   }
 
   #changed(): void {
@@ -365,7 +376,8 @@ export class SwitcherModel {
       titles: this.#titles.state(),
       texts: this.#texts?.state() ?? null,
       question: this.#question(),
-      memory: this.#memory,
+      memory: this.#memory.now,
+      near: this.#near,
       gone: this.#gone,
       selected: this.#selected,
       pending: this.#pending,
@@ -373,9 +385,8 @@ export class SwitcherModel {
   }
 
   /**
-   * Nothing is said about rows that are not the answer to what is typed: while the titles are
-   * still read, or the server still looks, "nothing found" would be false, and nobody would hear
-   * the rows that follow. So there is one thing to hear, when everything is there.
+   * While the titles are still read, or the server still looks, "nothing found" would be false,
+   * and nobody would hear the rows that follow. So there is one thing to hear, at the end.
    */
   #say(): void {
     if (!this.#rested || this.#pending || this.#waiting) return;

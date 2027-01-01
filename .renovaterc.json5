@@ -237,6 +237,16 @@
       automerge: false,
     },
     {
+      // It computes what pages mean, and that is stored. Another release can give other numbers, so all pages are read
+      // anew then, which takes hours: `RUNTIME` in crates/embed says which one it is. All of its crates have one version.
+      // The refresh of the lockfile leaves them alone, because each is pinned exactly.
+      description: "The runtime of the model behind search by meaning: always reviewed by a human",
+      matchManagers: ["cargo"],
+      matchPackageNames: ["rten", "rten-*"],
+      groupName: "rten",
+      automerge: false,
+    },
+    {
       // desktop/package.json. Electron is the browser and the Node that the desktop app ships, and a new
       // one can change what a page may do there. electron-builder and the fuses decide what is in a
       // package and how it is signed. No `matchUpdateTypes`, so this wins over every automerge rule in

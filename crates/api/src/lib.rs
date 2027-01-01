@@ -301,9 +301,9 @@ pub use scim::{
     ScimHeld, ScimHeldAccount, ScimSettings, ScimSilent, ScimWaiting, ScimWaitingFor,
 };
 pub use search::{
-    DaySpan, Edge, Emphasis, FoundBy, FoundIn, FoundSpace, IndexProgress, IndexState, PathStep,
-    QueryRead, ReadAs, SearchCertainty, SearchCount, SearchCoverage, SearchCursor, SearchHit,
-    SearchIndexInfo, SearchLimit, SearchPlace, SearchRank, SearchReason, SearchRequest,
+    DaySpan, Edge, Emphasis, FoundBy, FoundIn, FoundSpace, IndexProgress, IndexState, MeaningState,
+    PathStep, QueryRead, ReadAs, SearchCertainty, SearchCount, SearchCoverage, SearchCursor,
+    SearchHit, SearchIndexInfo, SearchLimit, SearchPlace, SearchRank, SearchReason, SearchRequest,
     SearchResponse, SearchSnippet, SearchSort, SearchText, TextPart, Typing,
 };
 pub use secret::{

@@ -12,7 +12,7 @@ import { Kbd, Palette } from "@/ui";
 import { readText } from "./actions";
 import { FilterBar } from "./FilterBar";
 import type { SwitcherModel, Target } from "./model";
-import { notesFor } from "./notes";
+import { notesFirst, notesFor } from "./notes";
 import { takeTypedEarly } from "./open-store";
 import { RowView } from "./row-view";
 import { described, groupsOf, type Row } from "./rows";
@@ -60,7 +60,7 @@ export function SwitcherDialog({ model, here, open, since, onClose }: SwitcherDi
   const router = useRouter();
   /** The page of a row that is one, however it was found. */
   const pageOf = (row: Row) =>
-    row.kind === "page" ? row.page : row.kind === "text" ? row.hit : null;
+    row.kind === "page" ? row.page : row.kind === "text" || row.kind === "near" ? row.hit : null;
   const hrefOf = (row: Row) => {
     const page = pageOf(row);
     return page === null ? undefined : pagePath(slug, page);
@@ -165,6 +165,7 @@ export function SwitcherDialog({ model, here, open, since, onClose }: SwitcherDi
       onChoose={(row) => choose(row, "here")}
       onKey={key}
       note={notesFor({ view, onDropFilter: (chip) => model.removeChip(chip) })}
+      noteFirst={notesFirst(view)}
       announcement={view.announcement}
       footer={<Footer rows={view.dimmed ? [] : view.rows} />}
     />

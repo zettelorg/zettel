@@ -73,6 +73,12 @@ deny = [
   { name = "tantivy", wrappers = [
     "zettel-index",
   ], reason = "only zettel-index reads and writes the search index; call it instead" },
+  # What a text means is computed in one place, on one thread, by files whose checksums were compared.
+  { name = "rten", wrappers = [
+    "zettel-embed",
+  ], reason = "only zettel-embed runs the model behind search by meaning; call it instead" },
+  # It does what crates/embed/src/words.rs does, with a regular expression engine in C and ten times the memory.
+  { name = "tokenizers", reason = "zettel-embed cuts a text into the words of the model by itself" },
   # sqlx's own parts, so nobody goes around the rule above by naming one. The wrappers are the
   # crates inside sqlx that use each part; a sqlx release that rearranges them fails here.
   { name = "sqlx-core", wrappers = [

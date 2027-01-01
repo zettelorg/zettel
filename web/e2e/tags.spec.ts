@@ -36,6 +36,13 @@ const field = (page: Page) => page.getByRole("combobox", { name: "Add a tag" });
 /** The names on the chips of the open page, in the order they are drawn. */
 const chips = (page: Page): Locator => tags(page).getByRole("listitem");
 
+/**
+ * Waits until the row of tags says this of a change, which it does once the server has it. The chip is there before that,
+ * and a browser that is closed or loads the page anew takes the request with it.
+ */
+const stored = (page: Page, words: string) =>
+  expect(tags(page).getByRole("status").filter({ hasText: words })).toHaveCount(1);
+
 /** The names of every tag that the person of `page` is told of. */
 async function tagNames(page: Page): Promise<string[]> {
   const { body } = await call(page, `GET ${W}/tags`, { path: { workspace_id: known.workspace } });
@@ -131,12 +138,15 @@ test("2. a tag that is there is found by a part of its name, and a key that is h
   await page.keyboard.type("work");
   await page.keyboard.press("Enter");
   await expect(chips(page)).toHaveText(["Garden", "work"]);
+  // So that what is said of the next change is not what was said of the same one before.
+  await stored(page, "Added the tag work.");
   await page.clock.fastForward(NEW_PRESS_MS);
   await tags(page).getByRole("button", { name: "Remove the tag work" }).focus();
   for (let n = 0; n < 8; n += 1) await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");
   await expect(chips(page)).toHaveText(["Garden"]);
   await expect(tags(page).getByRole("button", { name: "Remove the tag Garden" })).toBeFocused();
+  await stored(page, "Removed the tag work.");
   // After a reload it is what the server has.
   await page.reload();
   await expect(chips(page)).toHaveText(["Garden"]);
@@ -159,6 +169,7 @@ test("3. nothing moves when a tag is added: the title and the text stay where th
   await page.keyboard.press("Enter");
   await expect(chips(page)).toHaveText(["Garden", "ideas"]);
   expect({ title: await top(), row: await rowTop() }).toEqual(before);
+  await stored(page, "Made the tag ideas and added it.");
 });
 
 test("4. a tag over the limit of a page is shown, taken back, and the reason is said", async ({
@@ -225,6 +236,7 @@ test("5. a guest is offered the tags of the pages they can read, and cannot make
   await guests.keyboard.press("Enter");
   await expect(chips(guests)).toHaveText(["Garden"]);
   await expectFits(guests);
+  await stored(guests, "Added the tag Garden.");
   await guests.context().close();
 });
 

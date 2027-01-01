@@ -117,12 +117,13 @@ export function RowView({ row, now }: { row: Row; now: string }) {
     case "page":
       return (
         <>
-          <PageGlyph icon={row.page.icon} />
+          <PageGlyph icon={row.page.icon} kind={row.page.kind} />
           <Title title={row.page.title} marks={row.marks} also={row.also} />
           <Place row={row} now={now} />
         </>
       );
     case "text":
+    case "near":
       return <HitRow hit={row.hit} />;
     case "action":
       return (

@@ -132,6 +132,7 @@ export function installDom(): void {
   define(globalThis, "ResizeObserver", ResizeObserverStub);
   define(globalThis, "BroadcastChannel", BroadcastChannelStub);
   define(Element.prototype, "scrollTo", scrollTo);
+  define(Element.prototype, "scrollIntoView", () => undefined);
   // The router scrolls to the top after a navigation.
   define(window, "scrollTo", () => undefined);
   define(Element.prototype, "setPointerCapture", () => undefined);

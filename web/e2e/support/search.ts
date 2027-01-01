@@ -9,7 +9,7 @@ export const SEARCH = "**/api/workspaces/*/search";
 const W = "/api/workspaces/{workspace_id}";
 
 export const box = (page: Page) => page.getByRole("combobox", { name: "Find a page" });
-export const group = (page: Page, name: string) => page.getByRole("group", { name });
+export const group = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
 /** The pages that were found, by this browser and by the server: one list. */
 export const pagesFound = (page: Page) => group(page, "Pages").getByRole("option");
 /** What the server found after everything else was on screen. */
@@ -79,6 +79,7 @@ export const found = (items: Hit[], next: string | null = null): Plain<SearchRes
   query: { ignored: [], excluded: [], not_found: [] },
   complete: { counted: "all", pages: items.length },
   index: { index: "ready" },
+  meaning: "off",
   next,
 });
 
@@ -121,6 +122,37 @@ export async function holdAnswer(page: Page, hits: () => Hit[]): Promise<() => v
     await route.fulfill({ json: found(hits()) });
   });
   return release;
+}
+
+/**
+ * Answers searches with `items`, and with the pages that mean the same as `similar` once the result
+ * is called: they are asked for by a search of its own, for whole words.
+ */
+export async function holdSimilar(page: Page, items: () => Hit[], similar: () => Hit[]) {
+  const { opened, open } = door();
+  await page.unroute(SEARCH);
+  await page.route(SEARCH, async (route) => {
+    const answer = found(items());
+    const isWhole = at(route.request().postDataJSON(), "typing") === "complete";
+    if (isWhole) await opened;
+    const json = isWhole
+      ? { ...answer, meaning: "ready", similar: similar() }
+      : { ...answer, meaning: "not_asked" };
+    await route.fulfill({ json });
+  });
+  return open;
+}
+
+/** What the server says of pages that mean the same as `asked`. */
+export async function similarTo(
+  page: Page,
+  workspace_id: string,
+  asked: ReturnType<typeof searchFor>,
+) {
+  const { body } = await call(page, `POST ${W}/search`, { path: { workspace_id }, body: asked });
+  const similar = at(body, "similar");
+  const pages: unknown[] = Array.isArray(similar) ? similar : [];
+  return { meaning: read(body, "meaning"), similar: pages.map((found) => read(found, "id")) };
 }
 
 /** A search for some words, as the app sends one that nobody has narrowed by anything but tags. */

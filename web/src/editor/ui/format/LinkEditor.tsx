@@ -12,6 +12,7 @@ import {
 
 import { Button, IconButton, TextField, Tooltip } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { floating, useFloating, type Where } from "../floating";
 import { rangeOf } from "../kept";
 import type { LinkShows } from "../shown/link/links";
@@ -67,7 +68,7 @@ function LinkField({ editor, link, onClose }: FieldProps) {
   };
   const field = useRef<HTMLInputElement>(null);
   // The field is why the editor opened: typing goes on in it at once.
-  useEffect(() => field.current?.focus(), []);
+  useEffect(() => focusStill(field.current), []);
   // Whatever else closes the field, the focus that was in it goes back to the text, and is not lost.
   // Nobody chose that moment, so nothing is left marked for the next letter to replace.
   useLayoutEffect(() => {

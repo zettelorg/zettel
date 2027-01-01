@@ -11,6 +11,7 @@ import {
 import type { PropertyValue } from "@/api/types";
 import { cx } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import type { Onward } from "./editing";
 import { plainText } from "./format";
 import type { Read } from "./read";
@@ -126,7 +127,7 @@ export function TextEditor({
         // It is there because somebody has opened it.
         ref={(field) => {
           if (field === null || document.activeElement === field || isOver.current) return;
-          field.focus({ preventScroll: true });
+          focusStill(field);
           field.setSelectionRange(field.value.length, field.value.length);
         }}
         rows={1}

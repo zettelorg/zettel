@@ -270,7 +270,8 @@ afterwards:
 docker compose up --detach --wait
 ```
 
-**Memory.** The server finds out by itself how much its container may use, and stays below that. 1 GiB is enough for a small team. This gives
+**Memory.** The server finds out by itself how much its container may use, and stays below that. 1 GiB is enough for a small team. With
+less than 640 MiB there is no [search by meaning](configuration.md#search-by-meaning), which is on otherwise, and reads all pages once after the first start. This gives
 it 2 GiB:
 
 ```sh

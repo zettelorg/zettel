@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import type { Thread, ThreadId, ThreadState } from "@/api/types";
 
+import { focusShown } from "@/lib/focus";
 import type { Reader } from "./reader";
 import { CLOSED, Ghost, type Opened, ThreadCard } from "./thread";
 
@@ -65,7 +66,7 @@ function threadKey(event: KeyboardEvent, list: HTMLElement, open: (id: string) =
   const next = all[here === null ? 0 : all.indexOf(here) + step];
   if (next === undefined) return;
   event.preventDefault();
-  next.focus();
+  focusShown(next);
 }
 
 /** Listens for those keys on the list for as long as it is there. */

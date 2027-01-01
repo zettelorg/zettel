@@ -4,6 +4,7 @@ import { errorCode } from "@/api/errors";
 import type { AiConversationId, AiTurn, AiTurnId } from "@/api/types";
 import { Button, Skeleton, VisuallyHidden } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { useAsk, useStop, type Heard, type Question } from "./ask";
 import { Field } from "./field";
 import { isRunning, useLiveTurn, useTurns } from "./queries";
@@ -99,7 +100,7 @@ function Turns({ talk, pending, isAsking, ask, running: asking, onNew }: OpenPro
   useLayoutEffect(() => {
     // With the last of them the button is gone, and whoever pressed it by keyboard is still here.
     if (hadOlder.current && !hasOlder && document.activeElement === document.body)
-      box.current?.focus();
+      focusStill(box.current);
     hadOlder.current = hasOlder;
   }, [hasOlder, box]);
 

@@ -223,7 +223,7 @@ pub(super) fn as_typed(text: &str, folded: &str) -> String {
     piece.unwrap_or(folded).to_owned()
 }
 
-fn parts(segments: Vec<Segment>) -> Vec<TextPart> {
+pub(super) fn parts(segments: Vec<Segment>) -> Vec<TextPart> {
     let part = |segment: Segment| TextPart {
         text: segment.text,
         emphasis: match segment.emphasis {
@@ -234,7 +234,7 @@ fn parts(segments: Vec<Segment>) -> Vec<TextPart> {
     segments.into_iter().map(part).collect()
 }
 
-fn edge(edge: zettel_text::Edge) -> Edge {
+pub(super) fn edge(edge: zettel_text::Edge) -> Edge {
     match edge {
         zettel_text::Edge::Complete => Edge::Whole,
         zettel_text::Edge::Elided => Edge::Cut,

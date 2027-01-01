@@ -24,7 +24,7 @@ pg_tag=$(postgres_tag)
 run="zettel-image-smoke-$$"
 server="${run}-server"
 cleanup() {
-  docker rm --force --volumes "$server" "${run}-volume" "${run}-nowhere" "${run}-pg" >/dev/null 2>&1 || true
+  docker rm --force --volumes "$server" "${run}-volume" "${run}-nowhere" "${run}-files" "${run}-pg" >/dev/null 2>&1 || true
   docker network rm "$run" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -34,6 +34,22 @@ fail() {
   container_logs "${run}-pg" "${2:-$server}"
   exit 1
 }
+
+# What the image has of its base, which the Dockerfile lays on top of the model: who the server is, whom it trusts and
+# what time it is elsewhere. And the model, with its licence.
+[[ "$(docker inspect --format '{{.Config.User}}' "$image")" == 65532:65532 ]] || fail "the image runs as somebody else"
+docker create --name "${run}-files" "$image" >/dev/null
+files=$(docker export "${run}-files" | tar --list --verbose --numeric-owner)
+has() {
+  grep --quiet --extended-regexp "$1" <<<"$files" || fail "the image does not have it as it should be: $1"
+}
+has '^-r..r..r.. 0/0 .* etc/passwd$'
+has '^-r..r..r.. 0/0 .* etc/ssl/certs/ca-certificates\.crt$'
+has '^drwx------ 65532/65532 .* home/nonroot/$'
+has '^drwxrwxrwt 0/0 .* tmp/$'
+has ' usr/share/zoneinfo/Europe/Berlin'
+has '^-r..r..r.. 0/0 .* model/onnx/model\.onnx$'
+has '^-r..r..r.. 0/0 .* model/LICENSE$'
 
 docker network create "$run" >/dev/null
 start_postgres "$run" "$pg_tag" || fail "Postgres did not become ready"

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Thread, ThreadId, ThreadState } from "@/api/types";
 import { EmptyState, IconButton, Tab, TabList, TabPanel, Tabs } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { useDesk } from "./desk";
 import { LoadFailure } from "./entry";
 import { ThreadList } from "./list";
@@ -170,7 +171,7 @@ export function Panel(props: PanelProps) {
         </h2>
         <IconButton size="sm" icon={X} label="Close the comments" onClick={close} />
       </header>
-      <Shown {...props} onAllShown={() => heading.current?.focus()} />
+      <Shown {...props} onAllShown={() => focusStill(heading.current)} />
     </div>
   );
 }

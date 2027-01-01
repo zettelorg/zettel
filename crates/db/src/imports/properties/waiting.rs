@@ -1,6 +1,6 @@
 //! What names something that is still to come: it waits in the item of its page until every page is made.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -9,8 +9,8 @@ use zettel_api::{
     AccessListId, ImportWarning, ItemOrdinal, PageId, PropertyId, WarningCount, WorkspaceId,
 };
 
-use super::values::{Pending, made_by, put_values};
-use super::{ImportedCell, Told};
+use super::values::{Pending, Stored, made_by, put_values};
+use super::{ImportedCell, Told, new_options};
 use crate::codec::decode;
 use crate::imports::{ImportJob, ImportStage};
 use crate::{DbError, KnownTo, WorkspaceSignal};
@@ -185,7 +185,7 @@ pub(in crate::imports) async fn put_waiting(
     let targets: Vec<Uuid> = targets.collect();
     let open = made_by(&mut *conn, job, &values).await?;
     let stored = put_values((&mut *conn, job.workspace), (values, &open), &mut told).await?;
-    let signals = changed(&mut *conn, job, (&stored.pages, &targets)).await?;
+    let signals = changed(&mut *conn, job, (&stored, &targets)).await?;
     let mut still = stored.waiting;
     still.extend(point((&mut *conn, job.workspace), points, &mut told).await?);
     let goes_on = matches!(job.stage, ImportStage::Linking { .. });
@@ -225,9 +225,9 @@ pub(in crate::imports) async fn put_waiting(
 async fn changed(
     conn: &mut PgConnection,
     job: &ImportJob,
-    (pages, relations): (&BTreeSet<Uuid>, &[Uuid]),
+    (stored, relations): (&Stored, &[Uuid]),
 ) -> Result<Vec<WorkspaceSignal>, DbError> {
-    let pages: Vec<Uuid> = pages.iter().copied().collect();
+    let pages: Vec<Uuid> = stored.pages.iter().copied().collect();
     let lists: Vec<(Uuid, Vec<Uuid>)> = sqlx::query_as(
         "SELECT access_list_id, array_agg(id) FROM pages WHERE workspace_id = $1 AND id = ANY($2) GROUP BY access_list_id",
     )
@@ -242,6 +242,10 @@ async fn changed(
             page_ids: pages.into_iter().map(PageId).collect(),
         });
     let mut signals: Vec<_> = values.collect();
+    if !stored.added.is_empty() {
+        let at = (&mut *conn, job.workspace);
+        signals.push(new_options(at, &stored.added, KnownTo::Readers).await?);
+    }
     if relations.is_empty() {
         return Ok(signals);
     }

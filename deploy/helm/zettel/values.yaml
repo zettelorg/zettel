@@ -94,6 +94,12 @@ controllers:
           #   valueFrom: { secretKeyRef: { name: zettel, key: secret-key-before } }
           # ZETTEL_SECRET_KEY_BEFORE_FILE: /run/secrets/zettel-key-before
           #
+          # Whether a small model on this server reads the pages, so that search can find what somebody means: on
+          # (default) or off. Nothing leaves the server. It takes 640 MiB of memory at least, and is off with less.
+          # ZETTEL_MEANING: "off"
+          # Another folder with the model than the one in the image:
+          # ZETTEL_MEANING_MODEL: /opt/zettel/model
+          #
           # Not needed: the server finds the memory limit below by itself, and stays under it.
           # ZETTEL_MEMORY: 1GiB
           #

@@ -1,6 +1,6 @@
 //! The options that an import names, found by their names in their property, or added after those that are there.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use sqlx::PgConnection;
 use sqlx::types::Uuid;
@@ -125,14 +125,14 @@ impl Selects {
         Ok(Placed::Added(id))
     }
 
-    /// Stores those that were added.
+    /// Stores those that were added. Says which properties have got one.
     pub(super) async fn store(
         self,
         conn: &mut PgConnection,
         workspace: WorkspaceId,
-    ) -> Result<(), DbError> {
+    ) -> Result<BTreeSet<PropertyId>, DbError> {
         if self.new.is_empty() {
-            return Ok(());
+            return Ok(BTreeSet::new());
         }
         let new = &self.new;
         sqlx::query(
@@ -159,6 +159,6 @@ impl Selects {
         .bind(new.iter().map(|(.., at)| at.as_str()).collect::<Vec<_>>())
         .execute(&mut *conn)
         .await?;
-        Ok(())
+        Ok(new.iter().map(|(property, ..)| *property).collect())
     }
 }

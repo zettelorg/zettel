@@ -7,6 +7,7 @@ import { request } from "@/api/request";
 import { sayFilters, type SearchFilter } from "@/api/search";
 import type {
   IndexState,
+  MeaningState,
   PageId,
   QueryRead,
   ReadAs,
@@ -14,8 +15,11 @@ import type {
   SearchHit,
   SearchRequest,
   SearchSort,
+  WorkspaceEvent,
   WorkspaceId,
 } from "@/api/types";
+
+import { lostWith } from "./losses";
 
 /**
  * The pages whose text holds what somebody typed, asked of the server. It lives outside React,
@@ -54,7 +58,10 @@ export function questionKey({ text, filters }: TextQuestion): string {
   return JSON.stringify([text, filters]);
 }
 
-function asRequest({ text, filters }: TextQuestion, after: SearchCursor | null): SearchRequest {
+export function asRequest(
+  { text, filters }: TextQuestion,
+  after: SearchCursor | null,
+): SearchRequest {
   return {
     text: Array.from(text).slice(0, limits.search_text_chars).join(""),
     // The last word may be the beginning of one: somebody is typing.
@@ -74,6 +81,8 @@ export interface TextAnswer {
   /** What of the text was left out, or is on no page. */
   query: QueryRead;
   index: IndexState;
+  /** Whether this server knows what pages mean: see `SimilarPages`. */
+  meaning: MeaningState;
   /** Where the next part begins, or `null` when this was all. */
   next: SearchCursor | null;
 }
@@ -105,6 +114,20 @@ export interface TextState {
   moreFailed: boolean;
 }
 
+/**
+ * `now` in the order of `before`, and what is new below that: of an answer that somebody looks at, only
+ * what is gone may move a row.
+ */
+function inPlace(before: readonly SearchHit[], now: readonly SearchHit[]): SearchHit[] {
+  const left = new Map(now.map((hit) => [hit.id, hit]));
+  const stay = before.flatMap(({ id }) => {
+    const hit = left.get(id);
+    left.delete(id);
+    return hit === undefined ? [] : [hit];
+  });
+  return [...stay, ...left.values()];
+}
+
 const idle: TextState = {
   status: "idle",
   answer: null,
@@ -124,6 +147,8 @@ export class TextHits {
   /** Counts the questions, so that an answer knows whether it is still wanted. */
   #turn = 0;
   #flying: readonly unknown[] | null = null;
+  /** The answer on screen is asked for once more: soon, now, or now and then again. */
+  #check: "none" | "soon" | "now" | "again" = "none";
 
   constructor(client: QueryClient, workspace: WorkspaceId) {
     this.#client = client;
@@ -170,6 +195,7 @@ export class TextHits {
   #drop(): void {
     clearTimeout(this.#timer);
     this.#turn += 1;
+    this.#check = "none";
     if (this.#flying !== null) void this.#client.cancelQueries({ queryKey: this.#flying });
     this.#flying = null;
   }
@@ -214,6 +240,7 @@ export class TextHits {
           readAs: found.read_as,
           query: found.query,
           index: found.index,
+          meaning: found.meaning,
           next: found.next,
         };
       },
@@ -259,6 +286,77 @@ export class TextHits {
       if (turn === this.#turn) this.#set({ ...this.#state, more: false, moreFailed: true });
     }
   }
+
+  /**
+   * Something has changed in the workspace. A page that is known to be gone is gone at once. If it can be
+   * any page, the answer is asked for anew, and its rows hold their places until that is there. An
+   * answer that is not on screen is forgotten: nobody types its question to see what was true before.
+   */
+  heard(event: WorkspaceEvent): void {
+    const lost = lostWith(event);
+    if (lost === null || this.#wanted === null) return;
+    const { status, more } = this.#state;
+    // It is asked for once more after this, so its answer may be shown.
+    if (lost === "any" && this.#check !== "none") {
+      if (this.#check === "now") this.#check = "again";
+      return;
+    }
+    const isSettled = status === "answered" && !more && this.#check === "none";
+    this.#drop();
+    this.forget();
+    if (lost !== "any") this.#without(lost);
+    if (status === "waiting") this.#begin();
+    // What was on its way can have been found before the page was taken away.
+    else if (status === "answered" && (lost === "any" || !isSettled)) this.#checkSoon();
+  }
+
+  #without(lost: ReadonlySet<PageId>): void {
+    const { answer } = this.#state;
+    if (answer === null) return;
+    const hits = answer.hits.filter(({ id }) => !lost.has(id));
+    this.#set({ ...this.#state, answer: { ...answer, hits }, more: false });
+  }
+
+  #checkSoon(): void {
+    this.#check = "soon";
+    const turn = this.#turn;
+    // Changes come in bursts.
+    this.#timer = setTimeout(() => void this.#checkNow(turn), ASK_AFTER_MS);
+  }
+
+  /** Asks for as much as is listed. Without an answer nobody knows what may be shown, so nothing is. */
+  async #checkNow(turn: number): Promise<void> {
+    const [question, { answer }] = [this.#wanted, this.#state];
+    if (turn !== this.#turn || question === null || answer === null) return;
+    // A word is being put together, and these rows are of the text before it: nobody asks about those.
+    if (answer.question !== questionKey(question)) {
+      this.#set(idle);
+      return;
+    }
+    this.#check = "now";
+    try {
+      let now = await this.#fetch(question, null);
+      while (turn === this.#turn && now.next !== null && now.hits.length < answer.hits.length) {
+        const part = await this.#fetch(question, now.next);
+        now = { ...part, hits: [...now.hits, ...part.hits] };
+      }
+      if (turn !== this.#turn) return;
+      const isOld = this.#isToCheckAgain();
+      const hits = inPlace(this.#state.answer?.hits ?? [], now.hits);
+      this.#drop();
+      this.#set({ ...idle, status: "answered", answer: { ...now, hits } });
+      if (!isOld) return;
+      this.forget();
+      this.#checkSoon();
+    } catch (error) {
+      if (turn !== this.#turn) return;
+      this.#drop();
+      this.#set({ ...idle, status: "failed", failure: failureOf(error) });
+    }
+  }
+
+  // Read anew: it can be another one after every wait.
+  #isToCheckAgain = () => this.#check === "again";
 
   /**
    * The pages of every answer that is kept, on screen or not: an answer is shown again to whoever

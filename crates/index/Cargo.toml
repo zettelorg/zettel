@@ -24,6 +24,7 @@ time = { workspace = true }
 uuid = { workspace = true }
 zettel-api = { workspace = true }
 zettel-find = { workspace = true }
+zettel-meaning = { workspace = true }
 zettel-text = { workspace = true }
 
 [dev-dependencies]

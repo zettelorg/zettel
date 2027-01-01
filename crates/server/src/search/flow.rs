@@ -4,10 +4,11 @@
 //!
 //! 1. What this person can read, and what they opened and marked, is read from the database.
 //! 2. The index says what fits, and the database which of that they may see (`look.rs`).
+//!    Beside that, pages that say the same in other words are looked for (`similar.rs`).
 //! 3. What is shown is read once more for this person, in one statement: whoever has lost a page by now does not
 //!    get it. Then the texts are cut (`hits.rs`).
 //!
-//! Nothing here gives up after a time. How long a search takes depends a little on pages that its reader cannot
+//! Nothing here gives up after a time, but for what is similar. How long a search takes depends a little on pages that its reader cannot
 //! see, so that would tell something about them. A search ends early when nobody waits for it any more, and when
 //! the index has counted too much work on pages that this person can read.
 //!
@@ -22,8 +23,8 @@ use std::time::{Duration, Instant};
 
 use time::OffsetDateTime;
 use zettel_api::{
-    ApiErrorCode, IndexState, PageId, QueryRead, SearchCount, SearchCursor, SearchPlace,
-    SearchRequest, SearchResponse,
+    ApiErrorCode, IndexState, MeaningState, PageId, QueryRead, SearchCount, SearchCursor,
+    SearchPlace, SearchRequest, SearchResponse,
 };
 use zettel_db::search::{FoundPage, Searcher};
 use zettel_db::{DbError, Scope};
@@ -34,6 +35,7 @@ use super::desk::{Desk, Open};
 use super::hits::{self, Page};
 use super::look::{Look, Results, Stop, days_since, look};
 use super::own::OwnChanges;
+use super::similar::{self, InView, Meant};
 use super::spaces;
 use super::wanted::{Called, Wanted};
 use crate::app_error::AppError;
@@ -68,9 +70,10 @@ pub(super) async fn search(
     let called = Called { tags, people };
     let wanted = Wanted::read(request, called, OffsetDateTime::now_utc())?;
     let wanted = Arc::new(wanted);
+    let mut meant = similar::read(state, scope.user_id(), &wanted).await;
     let line = &state.search().shared.line;
     let _turn = line.turn(scope.user_id(), PATIENCE).await?;
-    let pages = pages(state, scope, &wanted, own);
+    let pages = pages(state, scope, (&wanted, &mut meant), own);
     let (answer, spaces) = tokio::try_join!(pages, spaces::named(state, scope, &wanted))?;
     Ok(SearchResponse { spaces, ..answer })
 }
@@ -79,12 +82,12 @@ pub(super) async fn search(
 async fn pages(
     state: &AppState,
     scope: &Scope,
-    wanted: &Arc<Wanted>,
+    (wanted, meant): (&Arc<Wanted>, &mut Meant),
     own: OwnChanges,
 ) -> Result<SearchResponse, AppError> {
     let mut broken = None;
     for _ in 0..TRIES {
-        match once(state, scope, wanted, own).await? {
+        match once(state, scope, (wanted, meant), own).await? {
             Ok(answer) => return Ok(answer),
             Err(Again::Index(cause)) => broken = Some(cause),
             Err(Again::NothingLeft) => {}
@@ -100,6 +103,8 @@ async fn pages(
             query: QueryRead::default(),
             complete: SearchCount::All { pages: 0 },
             index: own.on(IndexState::Ready),
+            similar: Vec::new(),
+            meaning: MeaningState::NotAsked,
             next: None,
         }),
     }
@@ -108,7 +113,7 @@ async fn pages(
 async fn once(
     state: &AppState,
     scope: &Scope,
-    wanted: &Arc<Wanted>,
+    (wanted, meant): (&Arc<Wanted>, &mut Meant),
     own: OwnChanges,
 ) -> Result<Result<SearchResponse, Again>, AppError> {
     let began = Instant::now();
@@ -146,6 +151,8 @@ async fn once(
         asker: asker(scope, &searcher, wanted.now),
     };
     let looked_in = Arc::clone(&index);
+    let in_view = InView::of(&index, &asked);
+    let nearby = similar::nearby(state, scope.workspace_id(), meant.query(), in_view);
     let results = search.shared.cpu.converse(
         Lane::Search,
         move |database| look(&looked_in, &asked, database),
@@ -157,12 +164,17 @@ async fn once(
             }
         },
     );
-    let results: Result<Results, Stop> = results.await?;
+    let (results, nearby) = meant.left.beside(results, nearby).await;
+    let mut nearby = nearby.unwrap_or_else(|| MeaningState::Busy.into());
+    let results: Result<Results, Stop> = results?;
     let results = match results {
         Ok(results) => results,
         Err(Stop::Index(broken)) => return failed(broken, &desk, &index),
         Err(Stop::InVain) => return Err(gone()),
     };
+    if wanted.is_a_scrap() && !results.query.not_found.is_empty() {
+        nearby.is_nothing_said();
+    }
     let took = began.elapsed();
     if took > SLOW {
         // Without the text: what somebody looks for is nobody's business.
@@ -170,8 +182,17 @@ async fn once(
         let (files, effort) = (results.files, results.effort);
         tracing::info!(?took, lists, files, words, effort, "a slow search");
     }
-    let answer = show(state, scope, wanted, results).await?;
-    let Some(shown) = answer else {
+    let sure = results.sure.clone();
+    let similar = similar::show(state, scope, wanted, (&nearby, &sure));
+    let (answer, similar) = meant
+        .left
+        .beside(show(state, scope, wanted, results), similar)
+        .await;
+    let (similar, meaning) = match similar.flatten() {
+        Some(similar) => (similar, nearby.state),
+        None => (Vec::new(), MeaningState::Busy),
+    };
+    let Some(shown) = answer? else {
         return Ok(Err(Again::NothingLeft));
     };
     Ok(Ok(SearchResponse {
@@ -181,6 +202,8 @@ async fn once(
         query: shown.query,
         complete: shown.complete,
         index: own.on(index_state),
+        similar,
+        meaning,
         next: shown.next,
     }))
 }
@@ -268,7 +291,7 @@ impl Shown {
 }
 
 /// What people say about those of the pages that were found by a comment.
-async fn said_about(
+pub(super) async fn said_about(
     state: &AppState,
     scope: &Scope,
     pages: &[PageId],

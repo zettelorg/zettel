@@ -11,6 +11,7 @@
 //! | what a user typed                    | [`parse_query`]                  |
 //! | its terms, one by one                | [`SearchQuery::terms`]           |
 //! | the text shown under a result        | [`build_snippet`]                |
+//! | the beginning of a part of a page    | [`beginning`]                    |
 //! | a title with highlights              | [`highlight_title`]              |
 //!
 //! # Words
@@ -120,9 +121,13 @@ pub use block::{Block, BlockKind, SEARCHED_TEXT};
 pub use initials::{INITIALS, first_letters, initials};
 pub use kin::kin;
 pub use name::FoldedName;
-pub use query::{LastWord, NothingToSearch, ParsedQuery, SearchQuery, is_filler, parse_query};
+pub use query::{
+    LastWord, NothingToSearch, ParsedQuery, SearchQuery, is_exact, is_filler, parse_query,
+};
 pub use runs::is_unspaced;
-pub use snippet::{Edge, Emphasis, Segment, Snippet, SnippetWidth, build_snippet, highlight_title};
+pub use snippet::{
+    Edge, Emphasis, Segment, Snippet, SnippetWidth, beginning, build_snippet, highlight_title,
+};
 pub use stem::{inflected, stem};
 pub use symbol::is_symbol;
 pub use terms::{Need, Pattern, PhraseWord, QueryTerm, Quoting, WordEnd};

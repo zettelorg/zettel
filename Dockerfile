@@ -78,9 +78,41 @@ RUN cargo build --release --locked -p zettel-server --bin zettel --features embe
 # The runtime image has no shell that could make a folder.
 RUN install --directory --mode 0700 --owner 65532 --group 65532 /cache/zettel
 
-# --- runtime: distroless/cc = glibc + CA certificates, no shell, no package
-# manager, runs as uid 65532.
-FROM gcr.io/distroless/cc-debian13:nonroot AS runtime
+# --- model-files: what search by meaning reads pages with, from its author. These are the files and the revision of
+# crates/embed/src/files.rs, which a test there compares. If they are in models/, scripts/ci/image-build.sh gives that
+# folder in the place of this stage, and nobody is asked: no release may fail because another server is away.
+FROM scratch AS model-files
+ARG MODEL=https://huggingface.co/hotchpotch/bekko-embedding-v1-a25m/resolve/44f0b8af0f487acd0ccf1a7cb7ae7a29a6dfc09c
+ADD --checksum=sha256:d676a3d4f769e63de4bf6778068761eced1721f29b1b6909e94b3f9544e2edd3 \
+    ${MODEL}/onnx/model.onnx /onnx/model.onnx
+ADD --checksum=sha256:8bd47075711f75a143d1b78e01a41cc65c1c591b00d3cfeffc23db07adce1392 \
+    ${MODEL}/tokenizer.json /tokenizer.json
+
+# --- model: those files, wherever they are from, with their licence. All of it is dated to the beginning of time, so that
+# the layer has the same bytes in each build: nobody gets 230 MB again for a new version.
+FROM rust:${RUST_VERSION}-slim-trixie AS model
+COPY --from=model-files /onnx/model.onnx /layer/model/onnx/model.onnx
+COPY --from=model-files /tokenizer.json /layer/model/tokenizer.json
+COPY deploy/model/LICENSE /layer/model/LICENSE
+COPY crates/embed/src/files.rs /files.rs
+RUN sed -n 's/^    path: "\(.*\)",$/\1/p' /files.rs >/paths && \
+    sed -n 's/^    sha256: "\(.*\)",$/\1/p' /files.rs | paste -d ' ' - /paths | sed 's/ /  /' >/sums && \
+    test "$(wc -l </sums)" = 2 && cd /layer/model && sha256sum --check --strict /sums && \
+    find /layer -type d -exec chmod 0755 {} + && find /layer -type f -exec chmod 0644 {} + && \
+    find /layer -exec touch --date=@0 {} +
+
+# --- base: distroless/cc = glibc + CA certificates, no shell, no package manager, runs as uid 65532.
+FROM gcr.io/distroless/cc-debian13:nonroot AS base
+
+# --- runtime: the model is below everything else, also below the base. A layer is stored once for all that is under it, so on
+# top of another base Docker would load the same 230 MB again. What follows from the settings of the base is said again here.
+FROM scratch AS runtime
+COPY --from=model /layer/ /
+COPY --from=base / /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+WORKDIR /home/nonroot
+ENV ZETTEL_MEANING_MODEL=/model
 COPY --from=builder /src/target/release/zettel /usr/local/bin/zettel
 # For the search indexes, which the server makes from the database. They are the only thing that it writes to a
 # disk. A named volume here gets the owner and the rights of this folder.

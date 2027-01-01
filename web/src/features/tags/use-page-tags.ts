@@ -8,6 +8,7 @@ import { itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import type { PageId, Tag, TagId, TagsOfPage, WorkspaceId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
+import { holdWork } from "@/editor";
 import { refusals, useChange, type Added } from "@/features/changes";
 import { randomUuid } from "@/lib/random-uuid";
 
@@ -66,6 +67,8 @@ interface Adding {
   offer: Offer;
   /** What is shown at once: the tag itself, or a stand-in for one that is being made. */
   tag: Tag;
+  /** What the tab calls it while it is not stored: closing the tab asks first. */
+  work: string;
 }
 
 interface Removing {
@@ -154,8 +157,9 @@ export function usePageTags(
     notDone: ({ tag }) => `“${tag.name}” was not added.`,
     unknown: ({ tag }) => `We don't know if “${tag.name}” was added.`,
     known: () => known,
-    early: ({ key, offer, tag }) => {
+    early: ({ key, offer, tag, work }) => {
       begun();
+      holdWork(work, { page, text: tag.name });
       step({ type: "add", key, tag, provisional: offer.kind === "new" });
       return Promise.resolve(() => step({ type: "over", key }));
     },
@@ -172,7 +176,8 @@ export function usePageTags(
       await confirm(key, (now) => (now.some(({ id }) => id === tag.id) ? now : [...now, tag]));
       setSaid(isNew ? `Made the tag ${tag.name} and added it.` : `Added the tag ${tag.name}.`);
     },
-    settled: (_made, error, { offer }) => {
+    settled: (_made, error, { offer, work }) => {
+      holdWork(work, null);
       if (offer.kind === "new") ended(offer.name, error === null ? "added" : "not_added");
       return settled();
     },
@@ -213,7 +218,7 @@ export function usePageTags(
     add: (offer) => {
       const tag =
         offer.kind === "tag" ? offer.tag : { id: draftId(), name: offer.name, color: offer.color };
-      adding.mutate({ key: nextKey(), offer, tag });
+      adding.mutate({ key: nextKey(), offer, tag, work: `tag:${randomUuid()}` });
     },
     remove: (tag) => removing.mutate({ key: nextKey(), tag }),
     failures: [...adding.failures, ...removing.failures],

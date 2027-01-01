@@ -7,6 +7,7 @@ import type { CompareWith, KeptVersion, PageNode } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { Button, Dialog, Icon } from "@/ui";
 
+import { focusShown } from "@/lib/focus";
 import { type Chosen, VersionList } from "./list";
 import { NowPreview, VersionPreview } from "./preview";
 import { versionsQuery, type Where } from "./queries";
@@ -66,7 +67,7 @@ export function HistoryDialog({ node, onClose }: HistoryDialogProps) {
     if (stepped.current === step) return;
     stepped.current = step;
     const target = step === "text" ? "#history-shown" : "input[type=radio]:checked";
-    frame.current?.querySelector<HTMLElement>(target)?.focus();
+    focusShown(frame.current?.querySelector<HTMLElement>(target));
   }, [step]);
 
   const back = () => setStep("list");

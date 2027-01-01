@@ -234,5 +234,7 @@ pub(super) async fn insert(
             let _placed = selects.find_or_add(property.id, option)?;
         }
     }
-    selects.store(tx.conn(), workspace).await
+    // No database shows one of these yet.
+    selects.store(tx.conn(), workspace).await?;
+    Ok(())
 }

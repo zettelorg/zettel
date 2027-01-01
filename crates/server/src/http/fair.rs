@@ -125,6 +125,23 @@ impl<K: Key> FairLine<K> {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn running(&self) -> usize {
+        let people = self.people();
+        people
+            .by_key
+            .values()
+            .map(|person| person.running.len())
+            .sum()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn waiting(&self) -> usize {
+        let people = self.people();
+        let waiting = people.by_key.values().map(|person| person.waiting.len());
+        waiting.sum()
+    }
+
     /// Waits for a turn.
     ///
     /// Refuses as `rate_limited` after `patience`, and at once, or while they wait, if it is `key` that has most

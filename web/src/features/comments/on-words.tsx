@@ -5,6 +5,7 @@ import type { Opening } from "@/editor";
 import { isFocusFree } from "@/lib/focus-free";
 import { Button } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { type OnWords, useDesk, type Written } from "./desk";
 import { BackToAll } from "./one";
 import { useReader, type Who } from "./reader";
@@ -24,7 +25,7 @@ function problemOf(refused: string | null, opening: Opening): string | null {
 
 /** Takes the focus from the field that has gone, if nobody has gone on to something else. */
 const focused = (place: HTMLElement | null): void => {
-  if (isFocusFree()) place?.focus();
+  if (isFocusFree()) focusStill(place);
 };
 
 export interface OnWordsProps {

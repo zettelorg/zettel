@@ -17,7 +17,7 @@ diagrams, HTML, pictures and files. Markdown works too.
 ![A heading, a callout and a table are made with the keyboard alone](docs/images/writing.gif)
 
 **Find it again.** `Ctrl K` looks in titles and in the text of pages, in spite of typos, and shows the words around each
-hit. You only ever find what you may open.
+hit. Below those it lists pages that say the same in other words: a small model on your own server reads them, and nothing leaves it. You only ever find what you may open.
 
 ![A misspelled word finds a recipe by its text, and three words find a birthday](docs/images/finding.gif)
 
@@ -125,3 +125,6 @@ mise run ci                  # everything that has to pass before a change goes 
 ## License
 
 [MIT](LICENSE).
+
+The model behind search by meaning is [bekko-embedding-v1-a25m](https://huggingface.co/hotchpotch/bekko-embedding-v1-a25m) by Yuichi Tateno, under the MIT
+License as well. It is in the container image, with its licence, and not in this repository: `mise run fetch:model` gets it.

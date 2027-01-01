@@ -4,6 +4,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import type { BlockId } from "@/api/types";
 import { showToast } from "@/ui";
 
+import { focusText } from "./focusText";
 import { type Left, leftAt } from "./caretLeft";
 import { leadTo } from "./mentionShown";
 import type { Body } from "./session/session";
@@ -50,7 +51,7 @@ export function useLed(
       shown: (line) => {
         led.current = mention;
         if (!takesKeys.current) setSaid(`You are mentioned here: ${line}`);
-        else if (now.isEditable) now.view.focus();
+        else if (now.isEditable) focusText(now);
         else left.current = leftAt(now);
       },
       gone: () => {

@@ -24,7 +24,7 @@ const TABLES: [&str; 6] = [
 /// with its mark or take it away without one (`place.rs`), say which threads stand on words of their page
 /// (`standing.rs`), look through everything for `zettel verify`, leave what is told of a thread that is not
 /// there out of an inbox that is thinned (`inbox/`), have Postgres count the rows after an import (`imports/pages.rs`),
-/// give the index of search what is there (`search/feed.rs`), or
+/// give the index of search what is there (`search/feed.rs`), and the model that reads for it (`meaning/read.rs`), or
 /// remove a workspace.
 #[test]
 fn the_tables_of_comments_are_named_in_these_files_alone() -> Result<()> {
@@ -44,6 +44,7 @@ fn the_tables_of_comments_are_named_in_these_files_alone() -> Result<()> {
         "comments/write.rs",
         "imports/pages.rs",
         "inbox/notify.rs",
+        "meaning/read.rs",
         "removal.rs",
         "search/feed.rs",
     ];

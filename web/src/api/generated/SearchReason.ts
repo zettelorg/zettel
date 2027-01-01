@@ -3,4 +3,4 @@
 /**
  * Why a page is in the results.
  */
-export type SearchReason = { "why": "as_typed" } | { "why": "respelled" } | { "why": "without", words: Array<string>, };
+export type SearchReason = { "why": "as_typed" } | { "why": "respelled" } | { "why": "without", words: Array<string>, } | { "why": "by_meaning" };

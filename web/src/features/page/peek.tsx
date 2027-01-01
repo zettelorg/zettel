@@ -15,6 +15,7 @@ import { pageRef, useInTree, useTree } from "@/features/tree";
 import { headingLook } from "@/lib/page-heading";
 import { Icon, IconButton, Skeleton } from "@/ui";
 
+import { focusShown } from "@/lib/focus";
 import { usePageDirectory } from "./directory";
 import { usePageLinks } from "./links";
 import { shownName } from "./names";
@@ -132,7 +133,7 @@ function Arrival({ box }: { box: { current: HTMLElement | null } }) {
   useEffect(() => {
     // A row without a name is there to be named.
     const title = box.current?.querySelector("textarea");
-    (title?.value === "" ? title : box.current)?.focus();
+    focusShown(title?.value === "" ? title : box.current);
   }, [box]);
   return null;
 }

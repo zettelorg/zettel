@@ -46,6 +46,8 @@ export function selectedByItself(row: Row, typed: Typed): boolean {
       return true;
     case "text":
       return !row.stale;
+    // None of the words may be on it: whoever opens it has looked at it.
+    case "near":
     case "more":
       return false;
     case "action":

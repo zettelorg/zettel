@@ -14,6 +14,7 @@ import { useRowWindow } from "@/lib/rowWindow";
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { cx } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import type { RowList } from "./drop-target";
 import type { ItemRow, Row } from "./rows";
 import { clickPick, isSelectable, selectIntent } from "./selection";
@@ -112,7 +113,7 @@ function rowElement(tree: HTMLElement | null, key: string): HTMLElement | null {
 /** Puts focus on a row, wherever it is in the document, and says whether the row was there. */
 export function focusRow(key: string): boolean {
   const row = rowElement(document.body, key);
-  row?.focus({ preventScroll: true });
+  focusStill(row);
   return row !== null;
 }
 
@@ -212,7 +213,7 @@ export function TreeList(props: TreeListProps) {
     taken.current = take;
     const lost = within.current && document.activeElement === document.body;
     if (follow.current || lost || asked) {
-      rowElement(tree.current, focused)?.focus({ preventScroll: true });
+      focusStill(rowElement(tree.current, focused));
     }
     if (lost || asked) scrollToIndex(at);
     follow.current = false;

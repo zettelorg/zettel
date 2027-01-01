@@ -1,6 +1,7 @@
 import { FileText, Inbox, Plus, Search, Settings, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { focusStill } from "../lib/focus";
 import { AppShell, AvatarGroup, Badge, Button, cx, Icon, IconButton, Kbd, TextField } from "../ui";
 import { galleryParam } from "./parts";
 
@@ -54,7 +55,7 @@ export function ShellDemo() {
   const [drawer, setDrawer] = useState(galleryParam("open") === "drawer");
   const lastField = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (galleryParam("focus") === "last") lastField.current?.focus();
+    if (galleryParam("focus") === "last") focusStill(lastField.current);
   }, []);
   return (
     <AppShell
