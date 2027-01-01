@@ -186,6 +186,15 @@ class World {
   }
 }
 
+async function step(world: World): Promise<void> {
+  const dice = world.next();
+  if (dice < 0.25) await world.opens();
+  else if (dice < 0.5) await world.chooses();
+  else if (dice < 0.7) await world.makes();
+  else if (dice < 0.85) await world.isMade(world.next() < 0.8);
+  else world.answers();
+}
+
 /** Many more of them: `VITE_ROUNDS=300`, and then others with `VITE_FROM=300`. */
 const rounds = Number(import.meta.env["VITE_ROUNDS"] ?? 20);
 const from = Number(import.meta.env["VITE_FROM"] ?? 0);
@@ -195,14 +204,7 @@ it.each(Array.from({ length: rounds }, (_, n) => from + n))(
   async (seed) => {
     const world = new World(seed);
     await world.begin();
-    for (let n = 0; n < 30; n += 1) {
-      const dice = world.next();
-      if (dice < 0.25) await world.opens();
-      else if (dice < 0.5) await world.chooses();
-      else if (dice < 0.7) await world.makes();
-      else if (dice < 0.85) await world.isMade(world.next() < 0.8);
-      else world.answers();
-    }
+    for (let n = 0; n < 30; n += 1) await step(world);
     await world.rests();
     expect(screen.queryByRole("list", { name: "Values that are not saved" })).toBeNull();
   },

@@ -108,10 +108,7 @@ export class Cells<Group> {
     const isTyped = held?.standing.is === "typed";
     const before = isTyped ? undefined : held;
     // What has landed since the field was opened is what the text in it replaces.
-    const now = isTyped && typed === null ? { ...asked, base: held.change.base } : asked;
-    // A list can have been opened before the last thing came into the cell: nothing that it does not show is taken away.
-    const isJoined = before !== undefined && holdsSeveral[now.kind];
-    const change = isJoined ? { ...now, next: onto(before.change.next, now) } : now;
+    const change = isTyped && typed === null ? { ...asked, base: held.change.base } : asked;
     if (before === undefined && change.row === undefined && sameValue(change.base, change.next)) {
       if (held !== undefined) this.#all.set(cell, { ...held, typed });
       this.free(cell);
