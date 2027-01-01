@@ -74,7 +74,7 @@ export function HitRow({ hit }: { hit: SearchHit }) {
   const hints = hintsOf(hit);
   return (
     <>
-      <PageGlyph icon={hit.icon} />
+      <PageGlyph icon={hit.icon} kind={hit.kind} />
       <span dir="auto" className="min-w-0 truncate text-left font-medium">
         {title === "" ? (
           <span className="text-ink-faint">{UNTITLED}</span>

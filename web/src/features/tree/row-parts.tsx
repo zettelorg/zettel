@@ -55,7 +55,7 @@ export function Twisty({ twist, onToggle }: TwistyProps) {
 }
 
 /** The emoji of a page, or the sheet of paper that every page without one gets, and a database its table. */
-export function PageGlyph({ icon, kind }: { icon: PageIcon | null; kind?: PageKind }) {
+export function PageGlyph({ icon, kind }: { icon: PageIcon | null; kind: PageKind }) {
   if (icon === null) {
     const sheet = kind === "database" ? Table2 : FileText;
     return <Icon icon={sheet} className="text-ink-faint in-aria-[current=page]:text-current" />;

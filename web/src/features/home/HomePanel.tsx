@@ -40,7 +40,7 @@ function Row({
         params={{ slug, pageRef: pageRef(page) }}
         className="grid min-h-10 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 rounded-sm px-2 py-1.5 text-base text-ink hover:bg-hover active:bg-pressed"
       >
-        <PageGlyph icon={page.icon} />
+        <PageGlyph icon={page.icon} kind={page.kind} />
         <span className="flex min-w-0 font-medium">
           <RowTitle title={page.title} />
         </span>

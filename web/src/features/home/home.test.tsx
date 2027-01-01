@@ -5,7 +5,7 @@ import type { Favorite, PageNode, RecentPage } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { daysFromNow } from "@/test/ids";
 import { listOf } from "@/test/lists";
-import { aChild, aNode, testPosition } from "@/test/pages";
+import { aChild, aNode, aPart, testPosition } from "@/test/pages";
 import { addressOf, openApp, P, W, type Opening } from "@/test/workspace";
 import { settle } from "@/test/rest";
 
@@ -64,6 +64,29 @@ const names = async () =>
   within(await section())
     .getAllByRole("link")
     .map((link) => link.textContent);
+
+describe("a database among pages", () => {
+  const tasks = aNode(4, { title: "Tasks", kind: "database" });
+
+  it("has the sign of a table wherever it is listed, and a page that of a sheet", async () => {
+    await open([favourite(tasks, 0), favourite(notes, 1)], {
+      [`GET ${W}/tree`]: () => aPart([...pages, tasks]),
+      [`GET ${W}/recent`]: () => listOf([visit(tasks, 1), visit(notes, 2)]),
+    });
+    const signs = (name: string) =>
+      screen.getAllByRole("link", { name: new RegExp(`^${name}`) }).map(
+        (link) =>
+          link
+            .querySelector("svg")
+            ?.getAttribute("class")
+            ?.match(/lucide-\S+/)?.[0],
+      );
+    // In both lists of the sidebar, and in both beside it.
+    await waitFor(() => expect(signs("Tasks")).toHaveLength(4));
+    expect(new Set(signs("Tasks"))).toEqual(new Set(["lucide-table-2"]));
+    expect(new Set(signs("Notes"))).toEqual(new Set(["lucide-file-text"]));
+  });
+});
 
 describe("the favourites in the sidebar", () => {
   it("lists them in the person's order, as links to their pages", async () => {
