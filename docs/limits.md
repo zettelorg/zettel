@@ -22,7 +22,7 @@ The files are in the database, so it grows with them, and so does every backup.
 
 ## Search by meaning
 
-Where [`ZETTEL_MEANING`](configuration.md#zettel_meaning) is on:
+Unless [`ZETTEL_MEANING`](configuration.md#zettel_meaning) is `off`, and where there is a model, as in the container image:
 
 - Of each page the first 64 pieces are read, about 55,000 characters, and then what people say about it, the newest first, as far as there is room among the 64. Words are found
   in all of a page as ever.

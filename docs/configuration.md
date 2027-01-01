@@ -1125,7 +1125,7 @@ background, and says so in its log. Outside of the image there is no model unles
 
 Whether the model reads the pages.
 
-- **Default:** `on` where there is a model and enough memory. Where not, search finds words only. If you write `on` yourself, the log says it as an error
+- **Default:** `on` where there is a model and enough memory. Where not, search finds words only. If you write `on` yourself, the log says that as an error
 - **Values:** `on` or `off`, or `true` or `false`. With `off` nothing is read, and what the model has made of pages before is kept.
 - **Example:** `ZETTEL_MEANING=off`
 - **Depends on:** [`ZETTEL_MEANING_MODEL`](#zettel_meaning_model), and [`ZETTEL_MEMORY`](#zettel_memory) of 640 MiB at least
@@ -1135,7 +1135,8 @@ ZETTEL_MEANING=never
 Error: ZETTEL_MEANING="never" must be on or off, or true or false
 ```
 
-If the model cannot be used, the server starts all the same, and search finds words as ever. The log says why, for example:
+If the model cannot be used, the server starts all the same, and search finds words as ever. The log says why: as an error if you have set `on`, and as a warning if the image has the model and
+you have set nothing. For example:
 
 ```text
 ERROR zettel_server::meaning::room: ZETTEL_MEANING is on, and this server has too little memory for it: it has 256 MiB, and 640 MiB are needed. Search finds words only

@@ -17,7 +17,7 @@ diagrams, HTML, pictures and files. Markdown works too.
 ![A heading, a callout and a table are made with the keyboard alone](docs/images/writing.gif)
 
 **Find it again.** `Ctrl K` looks in titles and in the text of pages, in spite of typos, and shows the words around each
-hit. You only ever find what you may open.
+hit. Below those it lists pages that say the same in other words: a small model on your own server reads them, and nothing leaves it. You only ever find what you may open.
 
 ![A misspelled word finds a recipe by its text, and three words find a birthday](docs/images/finding.gif)
 

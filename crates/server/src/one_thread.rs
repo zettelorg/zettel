@@ -14,8 +14,8 @@ mod unix {
 
     use anyhow::Context as _;
 
-    const AGAIN: &str = "the server could not begin once more with RTEN_NUM_THREADS=1, which it needs while ZETTEL_MEANING \
-                         is on. Set that variable yourself, and it need not";
+    const AGAIN: &str = "the server could not begin once more with RTEN_NUM_THREADS=1, which it needs for search by \
+                         meaning. Set that variable yourself, or ZETTEL_MEANING=off, and it need not";
 
     /// For a server that is to use the model, unless somebody has said how many threads there should be.
     ///

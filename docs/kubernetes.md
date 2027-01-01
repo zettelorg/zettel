@@ -162,6 +162,7 @@ Give Helm the file again, as in [Update](#update). [configuration.md](configurat
 - **For your monitoring there is `/api/ready`.** It answers 503 while people cannot work because the database is away. Do not make it the
   readiness probe.
 - **1 GiB of memory.** That is enough for a small team. The server finds out by itself what `resources.limits.memory` is, and stays below.
+  With less than 640 MiB there is no [search by meaning](configuration.md#search-by-meaning), which is on otherwise.
 - **No rights.** It is not root, has no token for the cluster, and can write to one place only: the volume for the search indexes.
 - **The search indexes are in an `emptyDir`**, at `/var/cache/zettel`. The server makes them from the database, so they need no storage of their own and
   no backup. Every update begins with an empty one: see [below](#the-search-indexes).
