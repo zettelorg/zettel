@@ -220,6 +220,13 @@ fn by_hand(
             break;
         };
         texts = left;
+        if comments == Comments::Told {
+            let size = read.as_ref().map_or(128, |read| read.comments.memory());
+            said = said.and_then(|left| left.checked_sub(size));
+            if said.is_none() {
+                nearest.coverage = Coverage::InPart;
+            }
+        }
         let Some(read) = read else {
             nearest.unread += 1;
             continue;
@@ -228,12 +235,6 @@ fn by_hand(
         let mut all: Vec<(NearPiece, &PassageVector)> = text
             .map(|it| (NearPiece::Text(it.hash), &it.vector))
             .collect();
-        if comments == Comments::Told {
-            said = said.and_then(|left| left.checked_sub(read.comments.memory()));
-            if said.is_none() {
-                nearest.coverage = Coverage::InPart;
-            }
-        }
         if comments == Comments::Told && said.is_some() {
             let said = read.comments.0.iter();
             all.extend(said.map(|it| (NearPiece::Comment(it.hash), &it.vector)));

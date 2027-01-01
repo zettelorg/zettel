@@ -88,6 +88,19 @@ it("says nothing when it fails", async () => {
   expect(changes).not.toHaveBeenCalled();
 });
 
+it("asks again when the cache is emptied while its answer is on the way", async () => {
+  const { client, similar, sent, answer } = setUp();
+  // As the switcher does, which asks for what it shows whenever something has changed.
+  similar.subscribe(() => similar.ask(asking("warm meal")));
+  similar.ask(asking("warm meal"));
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  new TextHits(client, family).forget();
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  answer("warm meal");
+  await vi.waitFor(() => expect(similar.answer()).not.toBeNull());
+  expect(sent).toHaveLength(2);
+});
+
 describe("what is shown does not outlive the right to it", () => {
   async function shown() {
     const all = setUp();

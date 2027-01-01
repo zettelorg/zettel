@@ -21,7 +21,7 @@ use uuid::Uuid;
 use zettel_api::{
     ApiErrorBody, ApiErrorCode, Database, MarkdownBody, PageId, PagePropertyList, PageTitle,
     PathStep, Property, PropertyKind, PropertyValue, RelatedPage, Row, RowList, SearchCertainty,
-    SearchHit, SearchResponse, Subpage, WorkspaceId,
+    SearchHit, SearchReason, SearchResponse, Subpage, WorkspaceId,
 };
 use zettel_db::Channel;
 
@@ -107,21 +107,24 @@ impl<T> Read<T> {
 }
 
 impl Read<SearchResponse> {
-    /// Each page once: those that have all that was asked for, then those that say the same in other words, then those that lack
+    /// Each page once: those that have all that was asked for, in this spelling or in another one, then those that say the same in other words, then those that lack
     /// something. One that lacks something and says the same has the place of the latter, and what is said of it is what it
     /// lacks.
     pub(super) fn hits(&self) -> impl Iterator<Item = (ReadPage, &SearchHit)> {
         let SearchResponse { items, similar, .. } = &self.0;
-        let is_sure = |hit: &&SearchHit| hit.certainty == SearchCertainty::Complete;
+        let has_all = |hit: &&SearchHit| {
+            hit.certainty == SearchCertainty::Complete || hit.reason == SearchReason::Respelled
+        };
         let is_similar = |hit: &&SearchHit| similar.iter().any(|it| it.id == hit.id);
-        let sure = items.iter().filter(is_sure);
+        let sure = items.iter().filter(has_all);
         let others = items
             .iter()
-            .filter(move |hit| !is_sure(hit) && !is_similar(hit));
+            .filter(move |hit| !has_all(hit) && !is_similar(hit));
         let similar = similar.iter().map(|hit| {
             let by_words = items.iter().find(|it| it.id == hit.id);
             by_words.unwrap_or(hit)
         });
+        let similar = similar.filter(move |hit| !has_all(hit));
         let hits = sure.chain(similar).chain(others);
         hits.map(|hit| (ReadPage(hit.id), hit))
     }

@@ -119,14 +119,16 @@ fn a_page_is_told_once_with_the_most_that_is_known() {
         })
     };
     let near = || json!({ "why": "by_meaning" });
+    let respelled = || json!({ "why": "respelled" });
     let without = || json!({ "why": "without", "words": ["Anna"] });
     let answer = json!({
         "items": [
             hit(1, "complete", json!({ "why": "as_typed" })),
             hit(2, "guessed", without()),
             hit(3, "guessed", without()),
+            hit(5, "guessed", respelled()),
         ],
-        "similar": [hit(4, "guessed", near()), hit(3, "guessed", near())],
+        "similar": [hit(4, "guessed", near()), hit(5, "guessed", near()), hit(3, "guessed", near())],
         "read_as": [], "query": { "ignored": [], "excluded": [], "not_found": [] },
         "complete": { "counted": "all", "pages": 1 }, "index": { "index": "ready" }, "meaning": "ready", "next": null,
     });
@@ -143,7 +145,13 @@ fn a_page_is_told_once_with_the_most_that_is_known() {
     let first = json!({ "why": "as_typed" });
     assert_eq!(
         told,
-        [(1, first), (4, near()), (3, without()), (2, without())]
+        [
+            (1, first),
+            (5, respelled()),
+            (4, near()),
+            (3, without()),
+            (2, without())
+        ]
     );
 }
 

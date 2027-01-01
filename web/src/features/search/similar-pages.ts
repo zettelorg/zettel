@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { CancelledError, type QueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
@@ -108,7 +108,9 @@ export class SimilarPages {
       if (wanted !== this.#wanted) return;
       this.#answer = answer;
       for (const listener of this.#listeners) listener();
-    } catch {
+    } catch (error) {
+      // Somebody has emptied the cache while it was on its way, and nobody has answered: it is asked for again.
+      if (error instanceof CancelledError && this.#flying === queryKey) this.#anew();
       // Whoever searches has what the words found. That there could be more is not worth a line.
     } finally {
       if (this.#flying === queryKey) this.#flying = null;

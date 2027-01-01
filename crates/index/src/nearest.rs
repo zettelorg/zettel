@@ -121,16 +121,18 @@ impl ReadableView {
             let some = ids.as_slice();
             let texts = passages.of_texts(some)?;
             let some = some.get(..texts.len()).unwrap_or(some);
-            let comments = match self.comments {
-                Comments::Told if found.has_all_comments => passages.of_comments(some)?,
-                Comments::Told | Comments::Withheld => vec![None; some.len()],
+            let (said, comments) = match self.comments {
+                Comments::Told if found.has_all_comments => {
+                    (Said::AskedFor, passages.of_comments(some)?)
+                }
+                Comments::Told | Comments::Withheld => (Said::NotAskedFor, vec![None; some.len()]),
             };
             let some = some.get(..comments.len()).unwrap_or(some);
             left = left.get(some.len()..).unwrap_or_default();
             let before = found.compared + found.looked_at;
             let read = texts.iter().zip(&comments);
             let goes_on = part.iter().zip(read).all(|(page, (text, comments))| {
-                found.compare(*page, text.as_deref(), comments.as_deref())
+                found.compare(*page, text.as_deref(), (said, comments.as_deref()))
             });
             reading(|| self.effort_of(found.compared + found.looked_at - before))?;
             if !goes_on || some.is_empty() {
@@ -179,6 +181,13 @@ fn nearer(best: Near, next: Near) -> Near {
     }
 }
 
+/// Whether somebody was asked for what people say about a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Said {
+    AskedFor,
+    NotAskedFor,
+}
+
 struct Found<'a> {
     query: &'a QueryVector,
     wanted: Nearness,
@@ -200,14 +209,17 @@ impl Found<'_> {
         &mut self,
         page: (PageId, u32),
         text: Option<&Of<OfText>>,
-        comments: Option<&Of<OfComments>>,
+        (said, comments): (Said, Option<&Of<OfComments>>),
     ) -> bool {
         self.looked_at += 1;
         self.texts += text.map_or(Of::<OfText>::NONE, Of::memory);
         if self.texts > self.wanted.texts {
             return false;
         }
-        let comments = comments.filter(|comments| self.has_room_for(comments));
+        let comments = match said {
+            Said::AskedFor if self.has_room_for(comments) => comments,
+            Said::AskedFor | Said::NotAskedFor => None,
+        };
         let Some(text) = text else {
             self.nearest.unread += 1;
             return true;
@@ -221,9 +233,10 @@ impl Found<'_> {
         true
     }
 
-    fn has_room_for(&mut self, comments: &Of<OfComments>) -> bool {
+    /// That nothing is known of a page is kept as well, so it takes its room here too.
+    fn has_room_for(&mut self, comments: Option<&Of<OfComments>>) -> bool {
         if self.has_all_comments {
-            self.comments += comments.memory();
+            self.comments += comments.map_or(Of::<OfComments>::NONE, Of::memory);
             self.has_all_comments = self.comments <= self.wanted.comments;
         }
         if !self.has_all_comments {

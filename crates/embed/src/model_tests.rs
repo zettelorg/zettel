@@ -223,10 +223,10 @@ fn most(taken: AllocationInfo) -> usize {
 
 #[test]
 fn it_takes_no_more_memory_than_it_says() {
-    // The counter counts for one thread, and the network runs on another. So all of this is on that one.
-    let thread = rten::ThreadPool::with_num_threads(1);
+    // The counter counts for one thread. While the model is opened, `rten` computes on a pool of its own, which has one thread
+    // here (`RTEN_NUM_THREADS`). So all of the opening is on that one.
     let mut opened = None;
-    let opening = thread.run(|| allocation_counter::measure(|| opened = model()));
+    let opening = rten::thread_pool().run(|| allocation_counter::measure(|| opened = model()));
     let Some(model) = opened else { return };
     let open = usize::try_from(opening.bytes_current).unwrap();
     let longest = "a b c d ".repeat(1_000);
