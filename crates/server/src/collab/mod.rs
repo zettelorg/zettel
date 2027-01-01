@@ -65,6 +65,7 @@ use zettel_doc::schema::engine_config;
 use crate::{AppState, Cpu, CpuPanic, Lane, MeaningPlan, Memory};
 use budgets::Budgets;
 use course::{Helm, Phase};
+pub use memory::Beside;
 use memory::Pools;
 use registry::Registry;
 use saver::Saver;
@@ -128,6 +129,7 @@ struct Rooms {
     saver: Arc<Saver>,
     budgets: Budgets,
     pools: Pools,
+    beside: Beside,
     watchers: Watchers,
     versions: VersionTurns,
     /// A room had to go before everything was made of its page.
@@ -184,6 +186,7 @@ impl Collab {
             registry: Registry::default(),
             saver: Arc::default(),
             budgets: Budgets::new(pools.moving.clone(), sockets),
+            beside: pools.beside(memory),
             pools,
             watchers: Watchers::default(),
             versions: VersionTurns::default(),
@@ -204,6 +207,13 @@ impl Collab {
             rooms: Some(rooms),
             cpu,
         }
+    }
+
+    /// What search by meaning takes of the memory, for whoever changes that.
+    #[must_use]
+    pub fn beside(&self) -> Beside {
+        let rooms = self.rooms.as_ref();
+        rooms.map_or_else(Beside::nothing, |rooms| rooms.beside.clone())
     }
 
     /// No rooms at all.

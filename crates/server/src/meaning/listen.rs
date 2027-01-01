@@ -25,8 +25,7 @@ pub(super) async fn listen(shared: &Shared, mut commits: Receiver<Arc<Committed>
 }
 
 pub(super) fn begin_anew(shared: &Shared) {
-    shared.texts.clear();
-    shared.comments.clear();
+    shared.forget_all();
     shared.queue().find_all();
 }
 
@@ -39,6 +38,8 @@ fn hear(shared: &Shared, commit: &Committed) {
                 shared.texts.forget(*id);
                 shared.comments.forget(*id);
                 shared.queue().forget(*id);
+                // A model that has answered nowhere else any more need not stay.
+                shared.queue().find_all();
                 return;
             }
             signals.iter().for_each(|it| hear_one(shared, *id, it));

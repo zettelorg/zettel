@@ -166,6 +166,8 @@ fn secret_of(action: AuditAction) -> Secret {
         | A::AiConnectionAdded
         | A::AiConnectionChanged
         | A::AiConnectionKeyChanged
+        | A::MeaningModelChosen
+        | A::MeaningModelBuiltIn
         | A::AiConnectionDeleted
         | A::AssistantSwitchedOn
         | A::AssistantSwitchedOff

@@ -11,7 +11,7 @@
 //!   them.
 //! - What is left is for everything else, such as connections.
 //!
-//! Where search by meaning is on, its model has memory of its own ([`MeaningRoom`](crate::MeaningRoom)), which the open
+//! Where search by meaning is on, its model has memory of its own ([`MeaningPlan`](crate::MeaningPlan)), which the open
 //! pages do without.
 //!
 //! For pages, and for what is on its way, nobody gets more than what is left for everybody else: see `ledger.rs`. If
@@ -40,6 +40,44 @@ use looking::Looking;
 /// What a room takes without its document: the task, its queues, and small things that are allocated for it.
 pub(super) const ROOM: usize = 48 << 10;
 
+/// The memory that search by meaning has beside the open pages. It changes with the model that an admin of the server has chosen.
+#[derive(Debug, Clone)]
+pub struct Beside {
+    memory: Memory,
+    /// `None` where there are no pages.
+    open: Option<Ledger>,
+}
+
+impl Beside {
+    /// For a server without open pages.
+    #[must_use]
+    pub fn nothing() -> Self {
+        Self {
+            memory: Memory::from_mib(0),
+            open: None,
+        }
+    }
+
+    /// Takes so many bytes from now on, in place of what it had. Ask for more before it is used, and for less once it is
+    /// given back: pages that are open stay, and make way when somebody opens another one.
+    pub(crate) fn take(&self, bytes: usize) {
+        if let Some(open) = &self.open {
+            open.resize(for_open_pages(self.memory, bytes));
+        }
+    }
+}
+
+/// `beside` comes off the part for open pages alone: those make way for each other, and a page that is closed is only loaded
+/// again. The part for jobs says how large a page can be, and has to be enough for whoever writes a search index, so nobody
+/// notices a model there.
+fn for_open_pages(memory: Memory, beside: usize) -> usize {
+    (usable(memory) / 2).saturating_sub(beside / 5 * 3)
+}
+
+fn usable(memory: Memory) -> usize {
+    memory.bytes() / 5 * 3
+}
+
 #[derive(Debug)]
 pub(super) struct Pools {
     pub(super) open: Ledger,
@@ -50,18 +88,21 @@ pub(super) struct Pools {
 }
 
 impl Pools {
-    /// `beside` is what the model behind search by meaning takes. It comes off the part for open pages alone: those make way for
-    /// each other, and a page that is closed is only loaded again. The part for jobs says how large a page can be, and has to
-    /// be enough for whoever writes a search index, so nobody notices the model there.
+    /// `beside` is what the model behind search by meaning takes: see [`Beside`].
     pub(super) fn new(memory: Memory, beside: usize) -> Self {
-        let all = memory.bytes() / 5 * 3;
+        let all = usable(memory);
         Self {
-            open: Ledger::with_reserve((all / 2).saturating_sub(beside / 5 * 3)),
+            open: Ledger::with_reserve(for_open_pages(memory, beside)),
             moving: Ledger::new(all / 10),
             slow: SlowReaders::default(),
             looking: Looking::default(),
             jobs: Jobs::new(all / 4),
         }
+    }
+
+    pub(super) fn beside(&self, memory: Memory) -> Beside {
+        let open = Some(self.open.clone());
+        Beside { memory, open }
     }
 
     /// The memory that one document may take. A larger one could not be settled, so it cannot grow any more.
@@ -86,6 +127,14 @@ mod tests {
             assert_eq!(with.moving.size(), without.moving.size());
             assert!(with.open.size() * 2 >= without.open.size(), "{all}");
             assert!(with.open.size() < without.open.size());
+
+            // The model is exchanged for one of somebody else while the server runs.
+            let beside = with.beside(memory);
+            beside.take(0);
+            assert_eq!(with.open.size(), without.open.size());
+            assert_eq!(with.open.most(), without.open.most());
+            without.beside(memory).take(all * mib / 4);
+            assert!(without.open.size() < with.open.size());
         }
     }
 }

@@ -16,7 +16,7 @@ mod only_a_bug;
 mod sealed;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
-const GLOBAL: [&str; 29] = [
+const GLOBAL: [&str; 30] = [
     "_sqlx_migrations",
     "ai_connections",
     "ai_models",
@@ -27,6 +27,7 @@ const GLOBAL: [&str; 29] = [
     "identities",
     "instance_audit_log",
     "instance_settings",
+    "meaning_models",
     "password_resets",
     // What the sign-in provider says by itself about people, who are in any workspace or none.
     "scim_access",

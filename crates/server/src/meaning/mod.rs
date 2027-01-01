@@ -1,15 +1,26 @@
-//! Search by meaning: a model on this server reads every page in the background, and what it makes of them is stored.
+//! Search by meaning: a model reads every page in the background, and what it makes of them is stored.
 //!
 //! | File          | What it does                                                               |
 //! | ------------- | -------------------------------------------------------------------------- |
-//! | `room.rs`     | sets memory aside, before the open pages get theirs                         |
-//! | `opening.rs`  | opens the model                                                            |
+//! | `room.rs`     | sets memory aside, before the open pages get theirs                        |
+//! | `chosen.rs`   | has the model read that an admin of the server has chosen                  |
+//! | `readers.rs`  | which model answers for a workspace while another one reads it anew        |
+//! | `reader.rs`   | a model that reads, wherever it is                                         |
+//! | `opening.rs`  | opens the one that comes with the server                                   |
+//! | `remote.rs`   | asks one that somebody else runs                                           |
+//! | `trial.rs`    | finds out whether such a one is of use, and how near is near for it        |
+//! | `known.rs`    | what well-known models want in front of a text                             |
+//! | `sample.rs`   | a fixed text, by which another model under the same name is noticed        |
 //! | `queue.rs`    | which page is next: no clock and no database, only the rules               |
 //! | `listen.rs`   | hears what is committed                                                    |
 //! | `worker.rs`   | reads one page after the other                                             |
 //! | `cache.rs`    | the numbers of pages that somebody has searched among                      |
+//! | `scan.rs`     | gets them for one search                                                   |
 //!
-//! **Nothing leaves the server**, so this has nothing to do with `ZETTEL_AI` and the providers of language models.
+//! **With the model that comes with the server nothing leaves it**, so that one has nothing to do with `ZETTEL_AI` and the
+//! providers of language models. An admin of the server can choose another one, over a connection of the assistant. Then the
+//! text of all pages goes to that address, but for those in spaces that are closed to the assistant, and so does whatever
+//! somebody searches for.
 //!
 //! There is no list in the database of what waits. A page is stored with the version of it that was read, and whatever
 //! has another version by now, or was read by another model, is read again. So a server can be killed at any moment: it
@@ -19,37 +30,55 @@
 //! and compares them by `ReadableView::nearest` alone.
 
 mod cache;
+mod chosen;
+#[cfg(test)]
+mod chosen_tests;
+mod known;
 mod listen;
 mod opening;
 mod queue;
+mod reader;
+mod readers;
+mod remote;
 mod room;
+mod sample;
+mod scan;
 #[cfg(test)]
 mod tests;
+mod trial;
 mod worker;
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::{Notify, Semaphore};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use zettel_api::{PageId, UserId, WorkspaceId};
-use zettel_db::meaning::Meanings;
+use zettel_api::{UserId, WorkspaceId};
+use zettel_db::meaning::ReadSpaces;
 use zettel_db::{Db, DbError};
 use zettel_embed::{Embed, NoVector};
-use zettel_index::Kept;
-use zettel_meaning::{Kind, MadeBy, OfComments, OfText, Passages, QueryVector};
+use zettel_meaning::{MadeBy, OfComments, OfText, QueryVector};
 
+use crate::assistant::way::WaysForPages;
+use crate::collab::Beside;
 use crate::http::fair::{FairLine, Size};
 use crate::http::turns::Room;
-use crate::{Cpu, CpuPanic, Lane};
-use cache::{Cache, Moment, Place};
+use crate::{Config, Cpu, CpuPanic};
+use cache::Cache;
+use chosen::Sources;
+use opening::ModelSource;
 use queue::{PATIENCE, Patience, Queue};
+use reader::{Here, Reader};
+use readers::{Answering, Readers, State};
+use room::MeaningMemory;
+use trial::Trials;
 
-pub use opening::ModelSource;
-pub use room::{MeaningPlan, MeaningRoom};
+pub use remote::Stuck;
+pub use room::MeaningPlan;
+pub use scan::Scan;
+pub use trial::{Fit, Outcome, Trial, Unfit, Wish};
 
 /// Whoever asks gives up long before.
 const LONGEST_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -85,6 +114,11 @@ pub enum NotUnderstood {
     NotReady,
     #[error("this person asks for too much at once")]
     TooMany,
+    /// It did not answer a moment ago, and is left alone for a while.
+    #[error("the model of somebody else does not answer")]
+    Away,
+    #[error(transparent)]
+    Stuck(#[from] Stuck),
     #[error(transparent)]
     Model(#[from] NoVector),
     #[error(transparent)]
@@ -93,14 +127,27 @@ pub enum NotUnderstood {
     Database(#[from] DbError),
 }
 
+/// What somebody looks for, as the model that answers for their workspace understands it.
+#[derive(Debug)]
+pub struct Asked {
+    pub vector: QueryVector,
+    /// Only what was made by the same model can be compared with it.
+    pub made_by: MadeBy,
+    /// The least cosine of a page that says something similar.
+    pub least: f32,
+    /// Which pages this model has read.
+    pub spaces: ReadSpaces,
+    /// Another model is reading everything anew, and this one knows the pages as they were.
+    pub is_of_before: bool,
+}
+
 #[derive(Debug)]
 struct Shared {
     db: Db,
     cpu: Cpu,
-    /// There once it is open.
-    model: OnceLock<Arc<dyn Embed>>,
-    /// Set if it cannot be opened.
-    is_off: OnceLock<()>,
+    sources: Sources,
+    readers: Readers,
+    trials: Trials,
     texts: Cache<OfText>,
     comments: Cache<OfComments>,
     asking: FairLine<UserId>,
@@ -124,73 +171,122 @@ impl Shared {
     }
 }
 
-impl Meaning {
-    /// Nothing happens before [`Meaning::begin`].
-    #[must_use]
-    pub fn new(db: Db, cpu: Cpu, room: &MeaningRoom) -> Self {
-        let rests = std::thread::available_parallelism().is_ok_and(|cores| cores.get() < 4);
-        Self::with(db, cpu, room, (PATIENCE, rests))
-    }
-
-    fn with(db: Db, cpu: Cpu, room: &MeaningRoom, (patience, rests): (Patience, bool)) -> Self {
-        // As it comes from the database, and once more as it is read.
-        let kept = room.cache().saturating_sub(READINGS * READ_AT_ONCE * 2);
+impl Shared {
+    fn new(db: Db, cpu: Cpu, sources: Sources, (patience, rests): (Patience, bool)) -> Self {
         Self {
-            shared: Arc::new(Shared {
-                db,
-                cpu,
-                model: OnceLock::new(),
-                is_off: OnceLock::new(),
-                texts: Cache::new(kept / 8 * 7),
-                comments: Cache::new(kept / 8),
-                asking: FairLine::new(ASKING),
-                searches: AtomicU64::new(0),
-                reading: Semaphore::new(READINGS),
-                queue: Mutex::new(Queue::new(patience)),
-                more: Notify::new(),
-                rests,
-                tasks: TaskTracker::new(),
-                stop: CancellationToken::new(),
-            }),
+            db,
+            cpu,
+            sources,
+            readers: Readers::default(),
+            trials: Trials::default(),
+            texts: Cache::new(0),
+            comments: Cache::new(0),
+            asking: FairLine::new(ASKING),
+            searches: AtomicU64::new(0),
+            reading: Semaphore::new(READINGS),
+            queue: Mutex::new(Queue::new(patience)),
+            more: Notify::new(),
+            rests,
+            tasks: TaskTracker::new(),
+            stop: CancellationToken::new(),
         }
     }
 
-    /// Opens the model, and then has it read whatever it has not read. Call it once, when no other server writes any more.
-    pub fn begin(&self, source: ModelSource) {
-        let shared = Arc::clone(&self.shared);
+    /// There is so much for the numbers of pages from now on, in bytes.
+    fn make_room(&self, cache: usize) {
+        // As it comes from the database, and once more as it is read.
+        let kept = cache.saturating_sub(READINGS * READ_AT_ONCE * 2);
+        self.texts.resize(kept / 8 * 7);
+        self.comments.resize(kept / 8);
+    }
+
+    fn forget_all(&self) {
+        self.texts.clear();
+        self.comments.clear();
+    }
+}
+
+impl Meaning {
+    /// Has a model read whatever it has not read, as the settings and an admin of the server say. `None` if it is turned off.
+    /// Call it once, when no other server writes any more.
+    #[must_use]
+    pub fn begin(
+        (db, cpu): (&Db, &Cpu),
+        config: &Config,
+        plan: MeaningPlan,
+        beside: Beside,
+    ) -> Option<Self> {
+        let MeaningPlan::On { memory, folder } = plan else {
+            return None;
+        };
+        let sources = Sources {
+            built_in: folder.map_or(ModelSource::Nowhere, ModelSource::Folder),
+            ways: WaysForPages::of(config),
+            memory: MeaningMemory::Of(memory),
+            beside,
+        };
+        let rests = std::thread::available_parallelism().is_ok_and(|cores| cores.get() < 4);
+        let shared = Shared::new(db.clone(), cpu.clone(), sources, (PATIENCE, rests));
+        Some(Self::run(shared))
+    }
+
+    fn run(shared: Shared) -> Self {
+        let shared = Arc::new(shared);
+        let meaning = Self {
+            shared: Arc::clone(&shared),
+        };
         // From now on, so that nothing is missed between this and the first look at the database.
         let commits = shared.db.signals();
         let stop = shared.stop.clone();
-        let read = async move {
-            let model = opening::open(&shared.cpu, source).await;
-            let Some(model) = model else {
-                shared.is_off.get_or_init(|| ());
-                return;
+        let tasks = shared.tasks.clone();
+        tasks.spawn(async move {
+            let read = async {
+                tokio::join!(listen::listen(&shared, commits), chosen::follow(&shared));
             };
-            let model = Arc::clone(shared.model.get_or_init(|| model));
-            tokio::join!(
-                listen::listen(&shared, commits),
-                worker::work(&shared, &model)
-            );
-        };
-        self.shared.tasks.spawn(async move {
             // What it computes at the moment is lost, and nothing else.
             let _: Option<()> = stop.run_until_cancelled(read).await;
         });
+        meaning
     }
 
-    /// With a model that a test has made, and which has nothing to wait for. It reads from now on.
+    /// With a model that a test has made in the place of the one that comes with the server, and which has nothing to wait for.
     #[must_use]
     pub fn for_tests(db: Db, cpu: Cpu, model: Arc<dyn Embed>) -> Self {
+        Self::for_tests_with(db, cpu, model, &Config::for_tests())
+    }
+
+    /// The same where an admin of the server can choose another one, if `config` allows that.
+    #[must_use]
+    pub fn for_tests_with(db: Db, cpu: Cpu, model: Arc<dyn Embed>, config: &Config) -> Self {
         let patience = Patience {
             quiet: std::time::Duration::ZERO,
             ..PATIENCE
         };
-        let room = MeaningRoom::for_tests(64 << 20);
-        let meaning = Self::with(db, cpu, &room, (patience, false));
-        meaning.shared.model.get_or_init(|| Arc::clone(&model));
-        meaning.begin(ModelSource::Ready(model));
-        meaning
+        let sources = Sources {
+            built_in: ModelSource::Ready(Arc::clone(&model)),
+            ways: WaysForPages::of(config),
+            memory: MeaningMemory::Fixed(64 << 20),
+            beside: Beside::nothing(),
+        };
+        let shared = Shared::new(db, cpu.clone(), sources, (patience, false));
+        // Nobody has to wait until it is open.
+        let rests = false;
+        let now = Reader::Here(Here { model, cpu, rests });
+        shared.readers.set(State::Reads { now, before: None });
+        Self::run(shared)
+    }
+
+    /// An admin of the server has chosen another model, or the way to it is another one: reads anew what was chosen.
+    pub(crate) fn choose_again(&self) {
+        self.shared.readers.again.notify_one();
+    }
+
+    /// Somebody is about to search in this workspace: has a model in memory that is taken out of it when nobody uses it.
+    pub fn wake(&self, workspace: WorkspaceId) {
+        let answering = self.shared.readers.answering(workspace);
+        if let Ok(Reader::Theirs(theirs)) = answering.map(|it| it.reader) {
+            theirs.wake();
+        }
     }
 
     /// Compares a workspace with the database now, and not some time in the next hour: for whoever has changed something behind the
@@ -207,10 +303,10 @@ impl Meaning {
         self.shared.tasks.wait().await;
     }
 
-    /// Whether there never will be a model: it cannot be opened, and the log says why.
+    /// Whether there is no model: that of the server cannot be opened, as the log says, and nobody has chosen another one.
     #[must_use]
     pub fn is_off(&self) -> bool {
-        self.shared.is_off.get().is_some()
+        self.shared.readers.is_off()
     }
 
     /// How much of the texts of pages one search compares, and of what people say about them, in bytes as
@@ -220,72 +316,45 @@ impl Meaning {
         (self.shared.texts.room(), self.shared.comments.room())
     }
 
-    /// One search in a workspace, which goes through the pages that somebody can read.
+    /// One search in a workspace, which goes through the pages that somebody can read. `made_by` is that of the question.
     #[must_use]
-    pub fn scan(&self, workspace: WorkspaceId) -> Scan<'_> {
+    pub fn scan(&self, workspace: WorkspaceId, made_by: MadeBy) -> Scan<'_> {
         Scan {
             meaning: self,
             workspace,
+            made_by,
             number: self.shared.searches.fetch_add(1, Ordering::Relaxed),
             texts: AtomicUsize::new(0),
             comments: AtomicUsize::new(0),
         }
     }
 
-    /// What somebody looks for, for `ReadableView::nearest`. It waits for the piece of a page that is being read, and
-    /// for whoever asked before, and goes before the next piece.
+    /// What somebody looks for in a workspace, for `ReadableView::nearest`. It waits for the piece of a page that is being
+    /// read, and for whoever asked before, and goes before the next piece.
     ///
     /// # Errors
     ///
     /// Fails if there is no model, or it cannot read this, or if `asker` has too many questions.
-    pub async fn query(&self, asker: UserId, asked: String) -> Result<QueryVector, NotUnderstood> {
-        let model = self.shared.model.get().ok_or(NotUnderstood::NotReady)?;
-        let model = Arc::clone(model);
+    pub async fn query(
+        &self,
+        asker: UserId,
+        workspace: WorkspaceId,
+        asked: String,
+    ) -> Result<Asked, NotUnderstood> {
+        let answering = self.shared.readers.answering(workspace)?;
+        let Answering { reader, is_before } = answering;
         let place = self.shared.asking.turn(asker, LONGEST_WAIT).await;
         let place = place.map_err(|refused| {
             tracing::debug!(?refused, "somebody asks for much at once");
             NotUnderstood::TooMany
         })?;
-        // Until it is computed, also if nobody waits for it any more.
-        let read = move || {
-            let read = model.query(&asked);
-            drop(place);
-            read
-        };
-        Ok(self.shared.cpu.run(Lane::Meaning, read).await??)
-    }
-
-    fn made_by(&self) -> Result<MadeBy, NotUnderstood> {
-        let model = self.shared.model.get();
-        Ok(model.ok_or(NotUnderstood::NotReady)?.made_by())
-    }
-
-    async fn decode<K: Kind>(
-        &self,
-        workspace: WorkspaceId,
-        stored: Meanings<K>,
-        made_by: MadeBy,
-    ) -> Result<Decoded<K>, NotUnderstood> {
-        let decode = move || Decoded::of(&stored, made_by);
-        let decoded = self.shared.cpu.run(Lane::Search, decode).await?;
-        if !decoded.damaged.is_empty() {
-            self.make_anew(workspace, &decoded.damaged).await;
-        }
-        Ok(decoded)
-    }
-
-    /// What is stored of these is not what was written. Whoever searches gets the others, also if Postgres cannot take it away:
-    /// what the model makes of the page is written over it.
-    async fn make_anew(&self, workspace: WorkspaceId, pages: &[PageId]) {
-        tracing::warn!(
-            count = pages.len(),
-            "what is stored of the meaning of some pages is damaged, and is made anew"
-        );
-        if let Err(error) = self.shared.db.forget_meanings(workspace, pages).await {
-            tracing::warn!(?error, "what is damaged cannot be taken away");
-        }
-        self.shared.queue().edited(workspace, pages, now());
-        self.shared.more.notify_one();
+        Ok(Asked {
+            vector: reader.query(asked, place).await?,
+            made_by: reader.made_by(),
+            least: reader.least(),
+            spaces: reader.spaces(),
+            is_of_before: is_before,
+        })
     }
 
     /// Whether every workspace was compared with the database, and nothing waits. The page that is being read at this moment
@@ -293,158 +362,6 @@ impl Meaning {
     #[must_use]
     pub fn is_settled(&self) -> bool {
         self.shared.queue().is_settled(now())
-    }
-}
-
-/// One search: what it asks for first is kept the longest.
-#[derive(Debug)]
-pub struct Scan<'a> {
-    meaning: &'a Meaning,
-    workspace: WorkspaceId,
-    number: u64,
-    /// How many pages it was told of.
-    texts: AtomicUsize,
-    comments: AtomicUsize,
-}
-
-impl Scan<'_> {
-    fn place(&self, told: &AtomicUsize) -> Place {
-        Place {
-            search: self.number,
-            at: told.load(Ordering::Relaxed),
-        }
-    }
-
-    /// What is known of the texts of the first of these pages, in this order: of as many as there is room for, and of one at
-    /// least. `None` for one that was not read yet.
-    ///
-    /// **Only for pages that somebody can read**, as `ReadableView::nearest` asks for them.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the database does.
-    pub async fn texts(&self, pages: &[PageId]) -> Result<Vec<Kept<OfText>>, NotUnderstood> {
-        let shared = &*self.meaning.shared;
-        let made_by = self.meaning.made_by()?;
-        let first = self.place(&self.texts);
-        let sought = Sought::of(&shared.texts, self.workspace, (pages, first));
-        let known = if sought.missing.is_empty() {
-            sought.known()
-        } else {
-            let _reading = shared.reading.acquire().await.ok();
-            // Before the database is asked: what changes meanwhile is not kept as it was.
-            let since = shared.texts.now();
-            let asked = sought.pages();
-            let stored = shared
-                .db
-                .text_meanings(self.workspace, &asked, made_by, READ_AT_ONCE);
-            let decoded = self.meaning.decode(self.workspace, stored.await?, made_by);
-            sought.fill(&shared.texts, decoded.await?, since)
-        };
-        self.texts.fetch_add(known.len(), Ordering::Relaxed);
-        Ok(known)
-    }
-
-    /// The same of what people say about them. **Only for somebody who is told that**: these numbers have a cache and a
-    /// statement of their own, so that nobody else is slower for them.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the database does.
-    pub async fn comments(&self, pages: &[PageId]) -> Result<Vec<Kept<OfComments>>, NotUnderstood> {
-        let shared = &*self.meaning.shared;
-        let made_by = self.meaning.made_by()?;
-        let first = self.place(&self.comments);
-        let sought = Sought::of(&shared.comments, self.workspace, (pages, first));
-        let known = if sought.missing.is_empty() {
-            sought.known()
-        } else {
-            let _reading = shared.reading.acquire().await.ok();
-            // Before the database is asked: what changes meanwhile is not kept as it was.
-            let since = shared.comments.now();
-            let asked = sought.pages();
-            let stored = shared
-                .db
-                .comment_meanings(self.workspace, &asked, made_by, READ_AT_ONCE);
-            let decoded = self.meaning.decode(self.workspace, stored.await?, made_by);
-            sought.fill(&shared.comments, decoded.await?, since)
-        };
-        self.comments.fetch_add(known.len(), Ordering::Relaxed);
-        Ok(known)
-    }
-}
-
-/// Pages, with what is known of them. `None`: the database has to be asked.
-struct Sought<K> {
-    workspace: WorkspaceId,
-    first: Place,
-    known: Vec<Option<Kept<K>>>,
-    /// Those of which it has to be asked, each with its place in `known`.
-    missing: Vec<(usize, PageId)>,
-}
-
-impl<K: Kind> Sought<K> {
-    fn of(cache: &Cache<K>, workspace: WorkspaceId, (pages, first): (&[PageId], Place)) -> Self {
-        let known = cache.get(workspace, pages, first);
-        let missing = pages.iter().zip(&known).enumerate();
-        let missing = missing.filter(|(_, (_, known))| known.is_none());
-        Self {
-            workspace,
-            first,
-            missing: missing.map(|(at, (page, _))| (at, *page)).collect(),
-            known,
-        }
-    }
-
-    fn pages(&self) -> Vec<PageId> {
-        self.missing.iter().map(|(_, page)| *page).collect()
-    }
-
-    fn known(self) -> Vec<Kept<K>> {
-        self.known.into_iter().map(Option::flatten).collect()
-    }
-
-    /// What is known now, up to the first page that there was no room for.
-    fn fill(mut self, cache: &Cache<K>, mut read: Decoded<K>, since: Moment) -> Vec<Kept<K>> {
-        if let Some((first_left, _)) = self.missing.get(read.asked) {
-            self.known.truncate(*first_left);
-        }
-        let mut new = Vec::new();
-        for (at, page) in self.missing.iter().take(read.asked) {
-            let passages = read.pages.remove(page);
-            if let Some(known) = self.known.get_mut(*at) {
-                *known = Some(passages.clone());
-            }
-            new.push((*page, self.first.after(*at), passages));
-        }
-        cache.keep(self.workspace, new, since);
-        self.known()
-    }
-}
-
-/// What the database has said.
-struct Decoded<K> {
-    /// Of how many pages.
-    asked: usize,
-    pages: HashMap<PageId, Arc<Passages<K>>>,
-    /// What is stored of these is not what was written.
-    damaged: Vec<PageId>,
-}
-
-impl<K: Kind> Decoded<K> {
-    fn of(stored: &Meanings<K>, made_by: MadeBy) -> Self {
-        let (mut pages, mut damaged) = (HashMap::new(), Vec::new());
-        for (page, stored) in &stored.pages {
-            match stored.read(made_by) {
-                Ok(passages) => pages.extend(passages.map(|it| (*page, Arc::new(it)))),
-                Err(_damaged) => damaged.push(*page),
-            }
-        }
-        Self {
-            asked: stored.asked,
-            pages,
-            damaged,
-        }
     }
 }
 

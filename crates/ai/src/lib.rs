@@ -5,7 +5,8 @@
 //! another one, and never twice. See `network.rs` for which addresses that can be, and `claude.rs` for what the
 //! SDK would tell by itself.
 //!
-//! A connection is [checked](check), and a question is asked over it with [`Endpoint::chat`].
+//! A connection is [checked](check), and a question is asked over it with [`Endpoint::chat`]. [`Endpoint::vectors`] asks another
+//! kind of model what texts mean.
 
 mod address;
 mod answer;
@@ -20,6 +21,8 @@ mod fewer;
 mod key;
 mod network;
 pub mod took;
+#[cfg(test)]
+mod vectors_tests;
 
 pub use address::{Address, BadAddress};
 pub use broken::{Broken, Trouble};

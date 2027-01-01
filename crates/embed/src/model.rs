@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::Path;
 
-use zettel_meaning::{MadeBy, PassageVector, QueryVector, Said};
+use zettel_meaning::{MadeBy, PassageVector, QueryVector, Said, Size};
 
 use super::files::{NETWORK, REPOSITORY, REVISION, WORDS};
 use super::graph::take_apart;
@@ -125,22 +125,28 @@ impl Embed for Model {
     fn made_by(&self) -> MadeBy {
         let most = MOST_WORDS.to_string();
         let files = [NETWORK.sha256, WORDS.sha256];
-        MadeBy::model(&[
-            REPOSITORY, REVISION, files[0], files[1], &most, READING, RUNTIME,
-        ])
+        MadeBy::model(
+            Size::BUILT_IN,
+            &[
+                REPOSITORY, REVISION, files[0], files[1], &most, READING, RUNTIME,
+            ],
+        )
     }
 
     fn passage(&self, said: &Said) -> Result<Read, NoVector> {
         let Some(words) = self.all_words(said) else {
             return Ok(Read::TooLong);
         };
-        let passage = PassageVector::of(&self.numbers_of(&words)?)?;
+        let passage = PassageVector::of(self.made_by(), &self.numbers_of(&words)?)?;
         Ok(Read::Whole(Box::new(passage)))
     }
 
     fn query(&self, asked: &str) -> Result<QueryVector, NoVector> {
         // A space at the end would change the numbers, and says nothing. A piece has none.
-        Ok(QueryVector::of(&self.numbers(asked.trim())?)?)
+        Ok(QueryVector::of(
+            self.made_by(),
+            &self.numbers(asked.trim())?,
+        )?)
     }
 }
 

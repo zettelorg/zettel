@@ -95,7 +95,7 @@ fn there_is_one_way_to_a_provider_and_one_to_a_source() {
     assert!(found.len() > 100, "too few sources");
     for (making, only) in [
         ("Endpoint::new(", "way.rs"),
-        ("Ok(AiOn(()))", "way.rs"),
+        ("Some(AiOn(()))", "way.rs"),
         ("turn.give(", "look.rs"),
         ("turn.give_aside(", "look.rs"),
     ] {

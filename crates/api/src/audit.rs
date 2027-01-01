@@ -34,6 +34,10 @@ pub enum AuditAction {
     AiConnectionChanged,
     /// Another key was entered, or it was taken out.
     AiConnectionKeyChanged,
+    /// Another model than the one that comes with the server reads the pages for search by meaning.
+    MeaningModelChosen,
+    /// The one that comes with the server reads them again.
+    MeaningModelBuiltIn,
     AiConnectionDeleted,
     /// The provider's group makes the account an admin, in sessions that begin there.
     SsoAdminGranted,
@@ -161,6 +165,8 @@ words! {
         AiConnectionAdded = "ai_connection_added",
         AiConnectionChanged = "ai_connection_changed",
         AiConnectionKeyChanged = "ai_connection_key_changed",
+        MeaningModelChosen = "meaning_model_chosen",
+        MeaningModelBuiltIn = "meaning_model_built_in",
         AiConnectionDeleted = "ai_connection_deleted",
         SsoAdminGranted = "sso_admin_granted",
         SsoAdminRevoked = "sso_admin_revoked",

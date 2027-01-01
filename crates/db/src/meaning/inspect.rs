@@ -24,7 +24,7 @@ struct Row {
 }
 
 impl Db {
-    /// The next pages on this way, up to `limit` of them. `None` at the end of the way. For `zettel verify`, whoever may
+    /// The next pages on this way, about `limit` of them. A page has one row for each model that has read it. `None` at the end of the way. For `zettel verify`, whoever may
     /// read them.
     ///
     /// # Errors
@@ -38,7 +38,7 @@ impl Db {
         let rows: Vec<Row> = sqlx::query_as(
             "SELECT workspace_id, page_id, made_by, of_text, of_comments FROM page_meaning
               WHERE (workspace_id, page_id) > ($1, $2) AND workspace_id <= $3
-              ORDER BY workspace_id, page_id LIMIT $4",
+              ORDER BY workspace_id, page_id FETCH FIRST $4 ROWS WITH TIES",
         )
         .bind(walk.after.0)
         .bind(walk.after.1)
@@ -51,9 +51,12 @@ impl Db {
         };
         walk.after = (last.workspace_id, last.page_id);
         let damaged = rows.iter().filter(|row| row.stored.inspect().is_err());
+        let mut damaged: Vec<PageId> = damaged.map(|row| PageId(row.page_id)).collect();
+        damaged.dedup();
+        let looked_at = rows.chunk_by(|a, b| a.page_id == b.page_id).count();
         Ok(Some(InspectedMeanings {
-            looked_at: rows.len() as u64,
-            damaged: damaged.map(|row| PageId(row.page_id)).collect(),
+            looked_at: looked_at as u64,
+            damaged,
         }))
     }
 }

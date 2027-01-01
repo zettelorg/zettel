@@ -30,7 +30,7 @@ mod totals;
 mod turns;
 mod values;
 pub(crate) mod vault;
-mod way;
+pub(crate) mod way;
 mod wording;
 mod workspace;
 

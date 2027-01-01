@@ -2,8 +2,8 @@
 
 use sqlx::PgConnection;
 use zettel_api::{
-    AiAddress, AiConnectionId, AiConnectionName, AuditAction, AuditEntryId, ScimDecision, SsoRule,
-    SsoRuleId, UserId, WorkspaceId, WorkspaceName,
+    AiAddress, AiConnectionId, AiConnectionName, AiModelName, AuditAction, AuditEntryId,
+    ScimDecision, SsoRule, SsoRuleId, UserId, WorkspaceId, WorkspaceName,
 };
 
 use super::{Actor, Line, at, detailed, plain};
@@ -121,6 +121,15 @@ pub enum InstanceAudit<'a> {
         id: AiConnectionId,
         name: &'a AiConnectionName,
     },
+    /// The text of pages goes there from now on.
+    MeaningModelChosen {
+        connection: AiConnectionId,
+        model: &'a AiModelName,
+        origin: &'a AiAddress,
+    },
+    MeaningModelBuiltIn {
+        by: UserId,
+    },
 }
 
 /// Such as `1 page` and `2 pages`.
@@ -216,6 +225,15 @@ impl InstanceAudit<'_> {
             Self::AiConnectionDeleted { id, name } => {
                 detailed(A::AiConnectionDeleted, id.0, name.as_str())
             }
+            Self::MeaningModelChosen {
+                connection,
+                model,
+                origin,
+            } => {
+                let detail = at(model.as_str(), origin);
+                detailed(A::MeaningModelChosen, connection.0, &detail)
+            }
+            Self::MeaningModelBuiltIn { by } => plain(A::MeaningModelBuiltIn, by.0),
         }
     }
 }

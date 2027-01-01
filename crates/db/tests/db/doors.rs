@@ -292,6 +292,10 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         // The same for what one writer told somebody, once a thread about words is there.
         "inbox/notify.rs: thin_told_of",
         "inbox/thin.rs: thin_by",
+        // What the model before has made, once another one has read everything: the second time there is nothing left of it.
+        "meaning/models.rs: end_page_reader_before",
+        "meaning/models.rs: forget_other_page_readers",
+        "meaning/models.rs: forget_page_reader",
         // What a model of the server has made of a page: the second time stores the same, or takes away what is gone.
         "meaning/stored.rs: forget_meanings",
         "meaning/stored.rs: keep_meaning",

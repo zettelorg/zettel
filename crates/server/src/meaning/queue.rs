@@ -58,6 +58,25 @@ pub(super) enum Step {
     Wait(Option<Instant>),
 }
 
+/// What a comparison has found.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Found {
+    /// There are pages to read that did not wait already.
+    is_new: bool,
+    /// So many could not be read, and are tried again later.
+    failed: usize,
+}
+
+/// A page that cannot be read at all keeps nobody waiting. If it is more than these, it is not because of the pages.
+const MOST_FAILED: usize = 20;
+
+impl Found {
+    /// Whether everything was read, but for what somebody is writing at this moment.
+    pub(super) fn is_all_read(self) -> bool {
+        !self.is_new && self.failed <= MOST_FAILED
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct Queue {
     patience: Patience,
@@ -222,7 +241,12 @@ impl Queue {
 
     /// What a comparison has found, the last edited first. If it is as many as were [`wanted`](Self::wanted), there can be
     /// more.
-    pub(super) fn found(&mut self, workspace: WorkspaceId, pages: Vec<PageId>, now: Instant) {
+    pub(super) fn found(
+        &mut self,
+        workspace: WorkspaceId,
+        pages: Vec<PageId>,
+        now: Instant,
+    ) -> Found {
         let Patience {
             compared, quiet, ..
         } = self.patience;
@@ -239,8 +263,13 @@ impl Queue {
             (true, true) => now + quiet,
             (false, _) => now + compared,
         };
+        let what = Found {
+            is_new: is_more || !found.is_empty(),
+            failed: waiting.failed.len(),
+        };
         waiting.found = found;
         waiting.compare(again);
+        what
     }
 
     /// The workspace could not be compared, and that is not because everything is away.
@@ -268,10 +297,13 @@ impl Queue {
         failed.again = Some(now + patience.after(failed.times));
     }
 
-    pub(super) fn done(&mut self, workspace: WorkspaceId, page: PageId) {
-        if let Some(waiting) = self.workspaces.get_mut(&workspace) {
-            waiting.failed.remove(&page);
-        }
+    /// It was read. Says whether all that the last comparison of its workspace has found was tried by now.
+    pub(super) fn done(&mut self, workspace: WorkspaceId, page: PageId) -> bool {
+        let Some(waiting) = self.workspaces.get_mut(&workspace) else {
+            return false;
+        };
+        waiting.failed.remove(&page);
+        waiting.found.is_empty()
     }
 
     /// Takes the next step out of the queue. The one before is done, or was given up.
@@ -473,7 +505,10 @@ mod tests {
             let due = now + Duration::from_secs_f64(minutes * 60.0);
             let step = loop {
                 match queue.next(due) {
-                    Step::Compare(_) => queue.found(a, vec![page(1)], due),
+                    Step::Compare(_) => {
+                        let found = queue.found(a, vec![page(1)], due);
+                        assert!(found.is_all_read(), "one page keeps nobody waiting");
+                    }
                     step @ (Step::Read(..) | Step::Wait(_) | Step::Find) => break step,
                 }
             };

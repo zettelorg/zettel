@@ -133,8 +133,16 @@ pub(crate) async fn change_assistant_connection(
     let ready = Ready::new(state.assistant(), id, &input)?;
     let wanted = ready.wanted(&input);
     let changed = state.db().change_ai_connection(&admin, id, wanted).await?;
-    state.assistant().checks.forget(id);
+    forget(&state, id);
     Ok(Json(shown(state.assistant(), changed)))
+}
+
+/// Nothing that was made of the connection as it was goes on: no check, and no model that reads pages over it.
+fn forget(state: &AppState, id: AiConnectionId) {
+    state.assistant().checks.forget(id);
+    if let Some(meaning) = state.meaning() {
+        meaning.choose_again();
+    }
 }
 
 /// Deletes a connection with its key.
@@ -163,7 +171,7 @@ pub(crate) async fn delete_assistant_connection(
     PathParams(ConnectionPath { connection_id: id }): PathParams<ConnectionPath>,
 ) -> Result<StatusCode, AppError> {
     state.db().delete_ai_connection(&admin, id).await?;
-    state.assistant().checks.forget(id);
+    forget(&state, id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -200,7 +208,7 @@ pub(crate) async fn start_assistant_check(
 ) -> Result<StatusCode, AppError> {
     let on = on(&state)?;
     let stored = state.db().ai_connection(&admin, id).await?;
-    let endpoint = to_provider(state.assistant(), on, Reason::Check(&stored));
+    let endpoint = to_provider(state.assistant().vault.as_ref(), on, Reason::Check(&stored));
     let endpoint = endpoint.map_err(|why| match why {
         NoWay::KeyClosed => UNREADABLE.into(),
         NoWay::NoAddress(why) => about("address", why),

@@ -1,4 +1,5 @@
-//! What pages mean: the numbers that a model of the server has made of them. See `zettel-meaning` for what they are.
+//! What pages mean: the numbers that a model has made of them, the one that comes with the server or one that its
+//! admin has chosen (`models.rs`). See `zettel-meaning` for what they are.
 //!
 //! They are made of a page as an index of words is, in the background and by nobody's request: the server asks which pages no
 //! model has read as they are now, reads one, and stores what came of it. What is stored with it is the version of the page
@@ -8,10 +9,13 @@
 //! reader can open, and that is one place: `ReadableView::nearest` in `zettel-index`.
 
 mod inspect;
+mod models;
 mod read;
 mod stored;
 mod walk;
 
 pub use inspect::InspectedMeanings;
+pub(crate) use models::forget_models_of;
+pub use models::{ModelOfPages, PageReader, PageReaders, ReadSpaces, TriedModel};
 pub use read::PageToRead;
 pub use stored::{Meanings, NewMeaning, StoredMeaning};

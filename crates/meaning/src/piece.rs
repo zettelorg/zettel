@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 
 use sha2::{Digest as _, Sha256};
 
-use super::split::split_in_half;
+use super::split::{split_in_half, weight};
 
 /// What a piece is taken from: [`OfText`] or [`OfComments`]. Some readers get no comments, so the two are types of their
 /// own from the cut to the column of the database, and nothing that is made of the one can be put with the other.
@@ -97,6 +97,14 @@ pub struct Said {
 }
 
 impl Said {
+    /// About how much a model has to read for it, in the units in which pages are cut: a letter of most alphabets is one, and
+    /// what takes a model about as many steps as a short word is two.
+    #[must_use]
+    pub fn weight(&self) -> usize {
+        let lines = self.above.lines().chain(self.text.lines());
+        lines.map(weight).sum()
+    }
+
     /// Two that say the same together, for a model that cannot read all of this at once. `None` if there is nothing left to
     /// divide.
     #[must_use]

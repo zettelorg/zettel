@@ -5,6 +5,7 @@
 //! much as any of them has. A fixed share for each account would be too little for one and too much for a hundred.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::Notify;
@@ -150,8 +151,9 @@ type Taken = HashMap<Owner, usize>;
 /// Adds up what is taken. Clones share it, and whoever has nothing is forgotten.
 #[derive(Debug, Clone)]
 pub(in crate::collab) struct Ledger {
-    size: usize,
-    for_writers: usize,
+    /// It can change, and then less can be there than is taken: whoever comes next waits until enough was given back.
+    size: Arc<AtomicUsize>,
+    has_reserve: bool,
     taken: Arc<Mutex<Taken>>,
     freed: Arc<Notify>,
 }
@@ -159,8 +161,8 @@ pub(in crate::collab) struct Ledger {
 impl Ledger {
     pub(in crate::collab) fn new(size: usize) -> Self {
         Self {
-            size,
-            for_writers: 0,
+            size: Arc::new(size.into()),
+            has_reserve: false,
             taken: Arc::default(),
             freed: Arc::default(),
         }
@@ -169,9 +171,21 @@ impl Ledger {
     /// One that keeps a part for [`Purpose::Write`].
     pub(in crate::collab) fn with_reserve(size: usize) -> Self {
         Self {
-            for_writers: size / 8,
+            has_reserve: true,
             ..Self::new(size)
         }
+    }
+
+    /// There is so much from now on.
+    pub(super) fn resize(&self, size: usize) {
+        let before = self.size.swap(size, Ordering::Relaxed);
+        if size > before {
+            self.freed.notify_waiters();
+        }
+    }
+
+    fn for_writers(&self) -> usize {
+        if self.has_reserve { self.size() / 8 } else { 0 }
     }
 
     /// Takes so much, or nothing at all.
@@ -228,14 +242,14 @@ impl Ledger {
 
     /// The most that there is at once if nobody has anything else, however many share it.
     pub(in crate::collab) fn most(&self) -> usize {
-        3 * (self.size - self.for_writers) / 4
+        3 * self.size().saturating_sub(self.for_writers()) / 4
     }
 
     fn check(&self, taken: &Taken, need: Need, going: Amounts) -> Result<(), Shortage> {
         let of = |owner| taken.get(&owner).copied().unwrap_or_default();
         let Need { payer, purpose, .. } = need;
         let reserve = match purpose {
-            Purpose::Have => self.for_writers,
+            Purpose::Have => self.for_writers(),
             Purpose::Write => 0,
         };
         let all = of(Owner::All).saturating_sub(going.all);
@@ -244,7 +258,7 @@ impl Ledger {
         let of_others = need.amount - need.part();
         let left = |given_back: usize| {
             let left = self
-                .size
+                .size()
                 .saturating_sub(all.saturating_sub(given_back) + reserve);
             let left = if payer.account.is_none() {
                 left
@@ -286,7 +300,7 @@ impl Ledger {
     }
 
     pub(super) fn size(&self) -> usize {
-        self.size
+        self.size.load(Ordering::Relaxed)
     }
 
     /// What every account has, for whatever purpose.

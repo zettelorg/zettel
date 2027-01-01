@@ -9,7 +9,10 @@ use uuid::Uuid;
 use zettel_api::{PageId, WorkspaceId};
 use zettel_meaning::MadeBy;
 
+use super::models::ReadSpaces;
 use super::stored::StoredRow;
+use crate::assistant::is_open;
+use crate::codec::decode;
 use crate::inspect::is_unreadable;
 use crate::tree::part;
 use crate::{Db, DbError};
@@ -77,34 +80,64 @@ impl Db {
     pub async fn pages_without_meaning(
         &self,
         workspace: WorkspaceId,
-        made_by: MadeBy,
+        reader: (MadeBy, ReadSpaces),
         limit: usize,
     ) -> Result<Vec<PageId>, DbError> {
-        match self.unread_at_once(workspace, made_by, limit).await {
+        match self.unread_at_once(workspace, reader, limit).await {
             Err(error) if is_unreadable(&error) => {
-                self.unread_part_by_part(workspace, made_by, limit).await
+                self.unread_part_by_part(workspace, reader, limit).await
             }
             unread => unread,
         }
     }
 
+    /// How many pages of this server this model has read as they are now, and how many there are for it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn pages_with_meaning(
+        &self,
+        (made_by, spaces): (MadeBy, ReadSpaces),
+    ) -> Result<(u64, u64), DbError> {
+        let (read, all): (i64, i64) = sqlx::query_as(concat!(
+            "SELECT count(*) FILTER (WHERE m.search_version = p.search_version), count(*) FROM pages p
+               JOIN workspaces w ON w.id = p.workspace_id AND w.deleted_at IS NULL
+               JOIN spaces s ON s.workspace_id = p.workspace_id AND s.id = p.space_id
+               LEFT JOIN page_meaning m
+                 ON m.workspace_id = p.workspace_id AND m.page_id = p.id AND m.made_by = $1
+              WHERE p.trashed_at IS NULL AND ($2 OR ",
+            is_open!("s"),
+            ")"
+        ))
+        .bind(&made_by.to_stored()[..])
+        .bind(spaces.are_all())
+        .fetch_one(&self.pool)
+        .await?;
+        Ok((decode(read)?, decode(all)?))
+    }
+
     async fn unread_at_once(
         &self,
         workspace: WorkspaceId,
-        made_by: MadeBy,
+        (made_by, spaces): (MadeBy, ReadSpaces),
         limit: usize,
     ) -> Result<Vec<PageId>, DbError> {
-        let pages: Vec<Uuid> = sqlx::query_scalar(
+        let pages: Vec<Uuid> = sqlx::query_scalar(concat!(
             "SELECT p.id FROM pages p
-               LEFT JOIN page_meaning m ON m.workspace_id = $1 AND m.page_id = p.id
+               JOIN spaces s ON s.workspace_id = $1 AND s.id = p.space_id
+               LEFT JOIN page_meaning m ON m.workspace_id = $1 AND m.page_id = p.id AND m.made_by = $2
               WHERE p.workspace_id = (SELECT id FROM workspaces WHERE id = $1 AND deleted_at IS NULL)
                 AND p.trashed_at IS NULL
-                AND (m.page_id IS NULL OR m.search_version <> p.search_version OR m.made_by <> $2)
-              ORDER BY p.updated_at DESC, p.id DESC LIMIT $3",
-        )
+                AND (m.page_id IS NULL OR m.search_version <> p.search_version)
+                AND ($4 OR ",
+            is_open!("s"),
+            ") ORDER BY p.updated_at DESC, p.id DESC LIMIT $3"
+        ))
         .bind(workspace.0)
         .bind(&made_by.to_stored()[..])
         .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+        .bind(spaces.are_all())
         .fetch_all(&self.pool)
         .await?;
         Ok(pages.into_iter().map(PageId).collect())
@@ -113,15 +146,18 @@ impl Db {
     async fn unread_part_by_part(
         &self,
         workspace: WorkspaceId,
-        made_by: MadeBy,
+        (made_by, spaces): (MadeBy, ReadSpaces),
         limit: usize,
     ) -> Result<Vec<PageId>, DbError> {
-        let live: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM pages
-              WHERE workspace_id = (SELECT id FROM workspaces WHERE id = $1 AND deleted_at IS NULL)
-                AND trashed_at IS NULL ORDER BY updated_at DESC, id DESC",
-        )
+        let live: Vec<Uuid> = sqlx::query_scalar(concat!(
+            "SELECT p.id FROM pages p JOIN spaces s ON s.workspace_id = $1 AND s.id = p.space_id
+              WHERE p.workspace_id = (SELECT id FROM workspaces WHERE id = $1 AND deleted_at IS NULL)
+                AND p.trashed_at IS NULL AND ($2 OR ",
+            is_open!("s"),
+            ") ORDER BY p.updated_at DESC, p.id DESC"
+        ))
         .bind(workspace.0)
+        .bind(spaces.are_all())
         .fetch_all(&self.pool)
         .await?;
         let live: Vec<PageId> = live.into_iter().map(PageId).collect();
@@ -155,9 +191,9 @@ impl Db {
             "SELECT p.id FROM unnest($2::uuid[]) WITH ORDINALITY AS asked (id, place)
                JOIN pages p ON p.workspace_id = $1 AND p.id = asked.id
                LEFT JOIN LATERAL (
-                 SELECT search_version, made_by FROM page_meaning
-                  WHERE workspace_id = $1 AND page_id = asked.id OFFSET 0) m ON TRUE
-              WHERE m.search_version IS DISTINCT FROM p.search_version OR m.made_by IS DISTINCT FROM $3
+                 SELECT search_version FROM page_meaning
+                  WHERE workspace_id = $1 AND page_id = asked.id AND made_by = $3 OFFSET 0) m ON TRUE
+              WHERE m.search_version IS DISTINCT FROM p.search_version
               ORDER BY asked.place",
         )
         .bind(workspace.0)

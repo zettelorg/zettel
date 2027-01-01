@@ -2,7 +2,7 @@ Made-up pages, with questions that one of them answers and questions that none d
 near for a model. They were written for that alone, and no page or question of a test or a measurement is among them.
 
 A page begins with "= " and its language and title, a heading with "# ". "? " is a question that the page answers, mostly
-without its words. After "= nothing" come the questions that no page answers.
+without its words. After "= nothing" come the questions that no page answers, first the English ones.
 
 = en The boiler in the cellar
 The boiler is a gas condensing model from 2016. It stands behind the shelves in the cellar, and the manual hangs beside it in a plastic sleeve.
@@ -264,6 +264,7 @@ Apteczka wisi w kuchni obok lodówki. Plastry kończą się zawsze pierwsze, kto
 ? solar eclipse dates
 ? blue elephants negotiate with the calendar
 ? seven spoons of thunder under the carpet
+= nothing in other languages
 ? Trompete lernen mit Zahnspange
 ? wer hat den Nobelpreis für Chemie bekommen
 ? Fahrplan der Seilbahn

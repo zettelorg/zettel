@@ -109,6 +109,10 @@ export const sentences = {
   ai_connection_key_changed: ({ actor, detail }) =>
     `${actor} changed the key of the connection ${detail}.`,
   ai_connection_deleted: ({ actor, detail }) => `${actor} deleted the connection ${detail}.`,
+  meaning_model_chosen: ({ actor, detail }) =>
+    `${actor} chose ${detail} for search by meaning: the text of pages goes there.`,
+  meaning_model_built_in: ({ actor }) =>
+    `${actor} chose the model of this server for search by meaning: nothing leaves it.`,
   assistant_switched_on: ({ actor, detail }) =>
     `${actor} switched the assistant on. It uses ${detail}.`,
   assistant_switched_off: ({ actor }) => `${actor} switched the assistant off.`,

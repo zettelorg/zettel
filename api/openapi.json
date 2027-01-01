@@ -2778,6 +2778,8 @@
           "ai_connection_added",
           "ai_connection_changed",
           "ai_connection_key_changed",
+          "meaning_model_chosen",
+          "meaning_model_built_in",
           "ai_connection_deleted",
           "sso_admin_granted",
           "sso_admin_revoked",
