@@ -311,6 +311,7 @@ fn changed_as(what: Changed) -> ImportWarning {
         Changed::PictureAsLink => ImportWarning::PictureAsLink,
         Changed::PictureMoved => ImportWarning::PictureMoved,
         Changed::CommentRemoved => ImportWarning::CommentRemoved,
+        Changed::PictureVersion => ImportWarning::PictureVersionLeftOut,
         Changed::CommentUnclear => ImportWarning::CommentUnclear,
         Changed::TaskState => ImportWarning::CustomTaskState,
         Changed::UnknownCallout => ImportWarning::UnknownCallout,
