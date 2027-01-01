@@ -1,6 +1,5 @@
 import { expect, type Page } from "@playwright/test";
 
-import { paste } from "./blocks-page.ts";
 import { upload } from "./public-links-page.ts";
 import { call, workspaceId } from "./support/app.ts";
 import { pageIdOf } from "./support/pages.ts";
@@ -76,7 +75,12 @@ export const OTHERS: Deed[] = [
     await page.keyboard.press("ControlOrMeta+z");
   }),
   thenOthersWrite("something is pasted", "b23", async (page) => {
-    await paste(page, "<p>pasted</p>", "pasted");
-    await expect(text(page)).toContainText("pasted");
+    const before = (await text(page).innerText()).length;
+    await page.keyboard.press("Shift+ArrowLeft");
+    await page.keyboard.press("ControlOrMeta+c");
+    await page.keyboard.press("ArrowRight");
+    // By the keys: Firefox gives nothing to a paste that a script makes.
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect.poll(async () => (await text(page).innerText()).length).toBeGreaterThan(before);
   }),
 ];
