@@ -224,6 +224,24 @@ impl Db {
     pub async fn settle_ai_usage(&self, sent: MaySend, used: Tokens) -> Result<(), DbError> {
         let reserved = sent.reserved;
         let counted = i64::try_from(used.counted()).unwrap_or(i64::MAX);
+        if used == Tokens::default() {
+            // A day with nothing else in it has no row, as before the call. If there is more in it by now, it stays.
+            let gone = sqlx::query(
+                "DELETE FROM ai_usage
+                  WHERE workspace_id = $1 AND user_id = $2 AND connection_id = $3 AND day = $4
+                    AND counted = $5 AND input_tokens = 0 AND cached_tokens = 0 AND output_tokens = 0",
+            )
+            .bind(reserved.workspace.0)
+            .bind(reserved.person.0)
+            .bind(reserved.connection.0)
+            .bind(reserved.day)
+            .bind(reserved.counted)
+            .execute(&self.pool)
+            .await?;
+            if gone.rows_affected() > 0 {
+                return Ok(());
+            }
+        }
         sqlx::query(
             "UPDATE ai_usage
                 SET counted = greatest(0, counted - $5 + $6), input_tokens = input_tokens + $7,

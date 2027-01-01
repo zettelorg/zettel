@@ -5,7 +5,7 @@ use zettel_api::{
     AiConversationId, AiConversationTitle, ApiErrorCode, ChangeKey, Made, NewAiConversation,
     PartOf, TokenScope, WorkspaceRole,
 };
-use zettel_db::assistant::MOST_CONVERSATIONS;
+use zettel_db::assistant::{MOST_CONVERSATIONS, TurnEnd};
 use zettel_db::{Db, DoneAlready, NamedChange, Refusal, Scope};
 
 use super::asked::{Asking, talk};
@@ -42,6 +42,9 @@ async fn a_conversation_is_there_for_its_person_and_for_nobody_else() -> Result<
     let t = Asking::begin().await?;
     let (db, a) = (&t.db, &t.world.a);
     t.answered("On the third [[s1]].", &[t.pages.root]).await?;
+    let asked = t.ask("And the deposit?").await?;
+    t.has_used_something(&asked).await?;
+    t.end(asked, TurnEnd::Stopped, "").await?;
     let before = t.kept().await?;
 
     // Whatever their role, and also who is a member of this workspace and of another.
@@ -142,7 +145,7 @@ async fn conversations_go_with_the_membership_and_stay_while_somebody_is_a_guest
     let (db, a) = (&t.db, &t.world.a);
     t.answered("On the third [[s1]].", &[t.pages.root]).await?;
     let asked = t.ask("And the deposit?").await?;
-    t.may_send(&asked).await?;
+    t.has_used_something(&asked).await?;
     let of_owner = talk(db, &t.owner, "Mine").await?;
     let member = a.member.id;
 

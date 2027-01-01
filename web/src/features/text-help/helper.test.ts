@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AiStanding, TextHelpNow } from "@/api/types";
 import type { Suggestion } from "@/editor";
@@ -8,6 +8,19 @@ import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
 
 import { Helper } from "./helper";
+
+const lost = vi.hoisted(() => ({ times: 0 }));
+/** The code that is fetched with the first help, which a lost connection keeps away as often as a test says. */
+vi.mock("@/lib/fetched-code", async (importActual) => ({
+  ...(await importActual<object>()),
+  fetched:
+    <Code>(fetch: () => Promise<Code>) =>
+    () =>
+      lost.times-- > 0 ? Promise.reject(new Error("the connection is lost")) : fetch(),
+}));
+afterEach(() => {
+  lost.times = 0;
+});
 
 const HELP = "/api/workspaces/{workspace_id}/pages/{page_id}/text-help";
 const ONE = `${HELP}/{help_id}` as const;
@@ -76,6 +89,36 @@ describe("whether there is help", () => {
     expect(await help.agree()).toBeNull();
     await waitFor(() => expect(help.standing()).toEqual({ is: "ready" }));
     expect(api.calls(AGREE)[0]?.body).toEqual({ origin: "https://api.example.org" });
+    help.end();
+  });
+
+  it.each([
+    ["it is wanted again", (help: Helper) => help.want()],
+    ["the connection is back", () => window.dispatchEvent(new Event("online"))],
+  ])("is fetched once more when %s", async (_when, again) => {
+    const { api, help } = helped({ [STANDING]: () => on({ state: "missing" }) });
+    lost.times = 1;
+    help.want();
+    await waitFor(() => expect(lost.times).toBe(0));
+    await waitFor(() => expect(api.calls(STANDING)).toHaveLength(1));
+    expect(help.standing()).toEqual({ is: "off" });
+    again(help);
+    await waitFor(() => expect(help.standing()).toMatchObject({ is: "asks" }));
+    help.end();
+  });
+
+  it("asks the server once more when that did not answer", async () => {
+    let isAway = true;
+    const { help, api } = helped({
+      [STANDING]: () => (isAway ? apiFailure("unavailable") : given),
+    });
+    help.want();
+    await waitFor(() => expect(api.calls(STANDING).length).toBeGreaterThan(0));
+    isAway = false;
+    await waitFor(() => {
+      help.want();
+      expect(help.standing()).toEqual({ is: "ready" });
+    });
     help.end();
   });
 
