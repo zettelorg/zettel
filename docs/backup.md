@@ -54,7 +54,7 @@ The search index needs no backup. It is in a volume of its own, `search-index`, 
 
 **Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there. If it has a `ZETTEL_SECRET_KEY`, keep that copy in
 another place than the backup: whoever has both can read the keys of your providers, gets the address of every public link, which opens its page, and can ask your sign-in
-provider about people as this server does. Without a `ZETTEL_SECRET_KEY` the addresses of public links are in the backup as they are. Setting a key later does
+provider about people as this server does. A copy of the file from before you [changed that key](configuration.md#zettel_secret_key_before) belongs to the backups from then. Without a `ZETTEL_SECRET_KEY` the addresses of public links are in the backup as they are. Setting a key later does
 not change those that are there already: each stays readable in every new backup until its link gets a [new address](configuration.md#zettel_secret_key) or ends.
 
 ## Try a backup out
@@ -79,7 +79,7 @@ For a page that somebody has deleted, for example. Leave the second database the
 
 ```sh
 sh scripts/try-backup.sh --keep backups/zettel-2026-12-26-150700.dump
-docker compose run --rm --publish 127.0.0.1:8081:8080 -e DATABASE_URL=postgres://zettel@db:5432/zettel_check -e ZETTEL_PUBLIC_URL=http://127.0.0.1:8081 -e ZETTEL_SECRET_KEY= -e ZETTEL_SECRET_KEY_FILE= zettel
+docker compose run --rm --publish 127.0.0.1:8081:8080 -e DATABASE_URL=postgres://zettel@db:5432/zettel_check -e ZETTEL_PUBLIC_URL=http://127.0.0.1:8081 -e ZETTEL_SECRET_KEY= -e ZETTEL_SECRET_KEY_FILE= -e ZETTEL_SECRET_KEY_BEFORE= -e ZETTEL_SECRET_KEY_BEFORE_FILE= zettel
 ```
 
 Open `http://127.0.0.1:8081` on the same machine, sign in as always, and copy what you need. Nothing that you do there changes the real one. It has no secret key, so it
@@ -138,6 +138,13 @@ people by itself, start a full synchronisation there: the list in the backup is 
 whom it has deleted since the backup,** and their accounts are open. Compare with the provider, and disable them under **Server admin → Users**. A day later the page above also lists them under
 _People from_ your provider, as people whom it has not sent for long. An account that the list had made after the backup is made again.
 
+### A backup from before another secret key
+
+What is sealed in it opens with the `ZETTEL_SECRET_KEY` that the server had then. So before you put it back, set that one as
+[`ZETTEL_SECRET_KEY_BEFORE`](configuration.md#zettel_secret_key_before) in `.env`, beside the one that the server has now. Zettel then seals all of it with the present key, and
+says in its log when the old one can go again. If you have lost that key, no page and no file is lost: the keys of the providers have to be entered again, addresses of public links
+cannot be copied again, and people sign in once more through the provider.
+
 ### The way back
 
 What was there before is kept, in a database called `zettel_before_` and the date. `restore.sh` says how to delete it when all is well. This shows what there is:
@@ -161,15 +168,15 @@ docker compose up --detach --wait
 docker compose run --rm zettel verify
 ```
 
-It reads every table, opens every page as the server does, and compares every file with the checksum from its upload. If the server keeps keys of providers of
+It reads every table, opens every page and every view of a database as the server does, and compares every file with the checksum from its upload. If the server keeps keys of providers of
 language models, it opens each with `ZETTEL_SECRET_KEY`, which the command above has from `.env` as the server does, and so it does with the address of each
 public link that is sealed with it. An address that is stored as it is needs no key. It changes nothing, and people can go on working. 100,000 pages take about a minute.
 
-| It ends with | which means                                                                        |
-| ------------ | ---------------------------------------------------------------------------------- |
-| 0            | Everything is whole.                                                               |
-| 1            | Something is damaged. It names each table, page, file, connection and public link. |
-| 2            | It could not look, or nobody has ever used this database. The last line says why.  |
+| It ends with | which means                                                                              |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| 0            | Everything is whole.                                                                     |
+| 1            | Something is damaged. It names each table, page, file, view, connection and public link. |
+| 2            | It could not look, or nobody has ever used this database. The last line says why.        |
 
 With `--workspace family` at the end it names only the pages, files and public links of the workspace with the address `family`.
 
@@ -180,17 +187,25 @@ back that is whole, best on another disk. `backup.sh` makes no new one from such
 offers its last readable text, and says when that is from. Whoever may change the page can recover it with that. If that is too old, or there is none, get the
 text [out of a backup](#look-into-it).
 
+**If it names a view of a database:** the rows and their values are whole, and only that view is lost. Delete it, or take it
+[out of a backup](#look-into-it).
+
 **If it names a connection:** its key was sealed with another `ZETTEL_SECRET_KEY` than the one that is set now, which is so after a backup is put back onto
-another server. Set the secret key that the server had then, or enter the key of the provider again under **Server admin**, then **Assistant**. No page and
+another server, or one from before you changed the key. Put the secret key that the server had then into [`ZETTEL_SECRET_KEY_BEFORE`](#a-backup-from-before-another-secret-key), or enter the key of the provider again under **Server admin**, then **Assistant**. No page and
 no file is lost by it. The nightly job deletes no old backup until one of the two is done. Without any `ZETTEL_SECRET_KEY` the command only counts the keys and says
 that it has not looked at them, and ends with 0.
 
 **If it names a public link:** its address cannot be copied again, and the link still opens its page for everybody who has the address. The line says why. If the
-address does not open with the `ZETTEL_SECRET_KEY` that is set, it was sealed with another one, or it is damaged: set the secret key that the server had when the link
-was made. If it is not the one of the link, it is damaged, and no key helps. A new address helps in each case: open the page that the line names, then **Share**, and
+address does not open with the `ZETTEL_SECRET_KEY` that is set, it was sealed with another one, or it is damaged: put the secret key that the server had when the link
+was made into `ZETTEL_SECRET_KEY_BEFORE`. If it is not the one of the link, it is damaged, and no key helps. A new address helps in each case: open the page that the line names, then **Share**, and
 give the link a new address there, which ends the old one. Only somebody with full access to that page can do
 that, or end the link. The nightly job deletes no old backup until no such link is left. Without any `ZETTEL_SECRET_KEY` the command only counts the
 addresses that are sealed, as it does with the keys, and still looks at those that are stored as they are.
+
+**If it says that something is sealed with a key of `ZETTEL_SECRET_KEY_BEFORE`:** nothing is damaged. The server seals it again while it runs. Once it says that nothing is, that variable can go. If it cannot say whether it can go, something opens with no key, and
+this server has had a key that is not in there, or there is one in there that it does not know: add the one that is missing if you have it.
+
+**If it says that what the sign-in provider is asked with does not open:** nothing is damaged, and no backup is kept for it. It is used again once its key is there, and each person's next sign-in brings another one.
 
 It does not look at the older versions of pages, and it cannot know about a page that is missing altogether.
 

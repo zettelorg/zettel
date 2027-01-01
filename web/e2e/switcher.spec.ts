@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { call, claim, expectFits, itemsIn, read, signIn, workspaceId } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 import { row, tree } from "./support/pages.ts";
-import { answer, line } from "./support/search.ts";
+import { answer, line, SEARCH } from "./support/search.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 const titles = [
@@ -88,12 +88,14 @@ test("Ana finds a page by a misspelt title, with the matcher that runs in the br
 
   await openSwitcher(page);
   // Two letters swapped, accents left out and a sharp s spelt out: the server's matcher, compiled.
+  await page.route(SEARCH, (route) => route.abort());
   await page.keyboard.type("bugdet pl");
-  // A word that was taken for another makes the title a guess: it is listed as a similar title,
-  // once the server has said that no page has all that was typed.
+  // A word that was taken for another makes the title a guess, which waits for the server. That
+  // cannot be asked here, so what is listed is what this browser found by itself.
   const similar = group(page, "Similar titles").getByRole("option");
   await expect(similar.first()).toHaveText(/^Budget plan/);
   await expect(similar.first().locator("mark")).toHaveText(["Budget", "plan"]);
+  await page.unroute(SEARCH);
   // Letters without their accents and a sharp s spelt out are the same words, and no guess.
   const found = group(page, "Pages").getByRole("option");
   await page.keyboard.press("Control+a");
@@ -158,6 +160,7 @@ test("a text that finds nothing keeps the last rows, and then says so", async ({
   await page.keyboard.type(">");
   await expect(group(page, "Actions").getByRole("option")).toHaveText([
     "New page in Private",
+    "New space…",
     "Home",
     "Settings",
     "Invite people",

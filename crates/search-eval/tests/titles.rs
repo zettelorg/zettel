@@ -10,7 +10,7 @@ use zettel_search_eval::titles::{all, expected_hits, independent_queries, index,
 const PAGES: u32 = 20_000;
 /// How many of the 66 queries have to find their page among the first three. Raise it when search
 /// gets better; never lower it.
-const WANTED: u32 = 60;
+const WANTED: u32 = 64;
 
 fn line(what: &str, tally: &Tally) -> String {
     let Tally {

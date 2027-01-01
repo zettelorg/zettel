@@ -1,12 +1,16 @@
 //! Reads a line of text with its marks.
 
+mod elsewhere;
+
 use pulldown_cmark::{CowStr, Event, LinkType, Tag, TagEnd};
 use serde::Deserialize as _;
 use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
-use zettel_api::{FileId, Icon, Inline, LinkHref, LinkTarget, Mark, MarkdownLoss, PageId, UserId};
+use zettel_api::{
+    FileId, ImageWidth, Inline, LinkHref, LinkTarget, Mark, MarkdownLoss, PageId, UserId,
+};
 
-use super::{ICON, Losses, Names, OtherWords, Reading, SEPARATOR, USER, shown};
+use super::{Losses, Names, OtherWords, Reading, SEPARATOR, USER, shown};
 use crate::blocks::{Line, ShownAs, single_line};
 
 /// The most bytes of addresses in the text of one page. A long address on every other word of a
@@ -39,6 +43,8 @@ pub(super) struct OpenLink<'a> {
     is_image: bool,
     address: CowStr<'a>,
     title: Title,
+    /// Only a text from elsewhere says it.
+    width: Option<ImageWidth>,
 }
 
 /// What stands behind the address of a link, in quotes.
@@ -91,6 +97,7 @@ impl<'a> Piece<'a> {
                     false => dest_url,
                 },
                 title: Title::of(&title),
+                width: None,
             }),
             Event::Start(Tag::Image {
                 dest_url, title, ..
@@ -98,6 +105,7 @@ impl<'a> Piece<'a> {
                 is_image: true,
                 address: dest_url,
                 title: Title::of(&title),
+                width: None,
             }),
             Event::End(TagEnd::Link | TagEnd::Image) => Self::CloseLink,
             Event::Start(_)
@@ -161,6 +169,7 @@ pub(super) enum Alone {
     Image {
         file_id: Option<FileId>,
         alt: String,
+        width: Option<ImageWidth>,
     },
     File {
         file_id: Option<FileId>,
@@ -197,37 +206,6 @@ pub(super) fn read_line(pieces: Vec<Piece<'_>>, state: &mut State<'_>) -> ReadLi
         alone: reader.alone,
         shows: reader.shows,
     }
-}
-
-/// Takes the icon off the beginning of a callout's text.
-pub(super) fn take_icon(pieces: &mut Vec<Piece<'_>>) -> Option<Icon> {
-    let mut icon = String::new();
-    let mut end = 0_usize;
-    for piece in pieces.iter() {
-        end += 1;
-        match piece {
-            Piece::Text(text) => icon.push_str(text),
-            Piece::Html(html) if **html == *ICON => break,
-            Piece::Html(_)
-            | Piece::Code(_)
-            | Piece::LineBreak
-            | Piece::Begin(_)
-            | Piece::End(_)
-            | Piece::OpenLink(_)
-            | Piece::CloseLink => return None,
-        }
-    }
-    if !matches!(pieces.get(end.checked_sub(1)?), Some(Piece::Html(_))) {
-        return None;
-    }
-    let icon = Icon::try_from(icon).ok()?;
-    pieces.drain(..end);
-    if let Some(Piece::Text(text)) = pieces.first_mut()
-        && let Some(rest) = text.strip_prefix(' ')
-    {
-        *text = rest.to_owned().into();
-    }
-    Some(icon)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -297,6 +275,7 @@ struct Link {
     inside: usize,
     /// As what its title says that it is shown.
     shows: Option<ShownAs>,
+    width: Option<ImageWidth>,
 }
 
 enum Target {
@@ -460,6 +439,7 @@ impl Reader<'_, '_> {
                 Title::Shows(shown) => Some(shown),
                 Title::None | Title::Other => None,
             },
+            width: link.width,
         });
     }
 
@@ -573,7 +553,11 @@ fn alone(link: &Link, text: &[Inline]) -> Option<Alone> {
     };
     let text = plain(text);
     Some(match link.is_image {
-        true => Alone::Image { file_id, alt: text },
+        true => Alone::Image {
+            file_id,
+            alt: text,
+            width: link.width,
+        },
         false => Alone::File {
             file_id,
             name: text,

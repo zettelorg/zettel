@@ -4,7 +4,8 @@
 //! database, the network or the filesystem, and nothing is async: run it on a blocking thread.
 //!
 //! [`Archive`], which vets the ZIP, and the [`Limits`] are the same for all of them. Then each program has a reader of its
-//! own. That of Zettel is [`ZettelExport`]: its pages are blocks already, by the types that wrote them. All else here is
+//! own. That of Zettel is [`ZettelExport`]: its pages are blocks already, by the types that wrote them. A folder of Markdown,
+//! also one of Obsidian, is a [`Vault`]: it says where each link leads, and `zettel-doc` reads the texts. All else here is
 //! about Trilium, whose exports are HTML, in format version 2:
 //!
 //! 1. [`Export::open`] vets the archive against the caller's [`Limits`] and reads the note tree.
@@ -33,6 +34,7 @@ mod report;
 mod special;
 mod text;
 mod tree;
+mod vault;
 mod warning;
 mod zettel;
 
@@ -58,8 +60,11 @@ pub use tree::{
     Attachment, AttachmentId, BodyFormat, ClonePlacement, InvalidId, MetaError, Note, NoteId,
     NoteTree, NoteType, RejectedNote, RejectedProblem,
 };
+pub use vault::{
+    Asked, Card, Front, Kind, Leaf, Property, Thing, Value, Vault, VaultFile, Written,
+};
 pub use warning::{ContentLoss, Counted, CountedWarning, LossKind, NoteWarning, Warning};
-pub use zettel_export::{PageRoom, ThreadRecord};
+pub use zettel_export::{DatabasePieces, PageRoom, ThreadRecord};
 
 pub use zettel::{
     Lack, Missing, Moved, PageFile, Pieces, Sheet, SheetId, ZettelError, ZettelExport,

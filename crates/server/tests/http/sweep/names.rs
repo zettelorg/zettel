@@ -41,6 +41,15 @@ pub(super) async fn check(sweep: &Sweep<'_>, caller: &Credential) -> Result<()> 
     let mut inside = body;
     if let Some(object) = last_object_in(&mut inside) {
         object.insert(STRANGE.to_owned(), 1.into());
+    }
+    // In a map of values it is a name like any other: that nothing is called so is found out where the properties are known.
+    let is_strange = match &operation.body {
+        Body::Json(schema) => described::catalog()?
+            .schemas()
+            .unknown_name(schema, &inside),
+        Body::None | Body::Bytes => None,
+    };
+    if is_strange.is_some() {
         is_refused(sweep, caller, (&query, inside)).await?;
     }
     Ok(())

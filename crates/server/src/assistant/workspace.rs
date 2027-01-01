@@ -4,18 +4,19 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::{
-    AiAgreement, AiAgreementInput, AiOffer, AiSettings, AiSettingsInput, AiStanding, Space,
+    AiAgreement, AiAgreementInput, AiOff, AiOffer, AiSettings, AiSettingsInput, AiStanding, Space,
     SpaceAssistantInput, SpaceId, WorkspaceId,
 };
 use zettel_db::assistant::AssistantFor;
 
 use super::connections::destination;
+use super::way::on;
 use crate::app_error::AppError;
 use crate::auth::{FullMemberSession, Scoped, WorkspaceAdminSession};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::spaces::SpacePath;
-use crate::{ApiError, AppState};
+use crate::{Ai, ApiError, AppState};
 
 /// Whether the workspace has the assistant, where its text goes, and whether the caller has agreed to that.
 #[utoipa::path(
@@ -35,9 +36,19 @@ pub(crate) async fn get_assistant(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
 ) -> Result<Json<AiStanding>, AppError> {
+    if state.config().ai == Ai::Off {
+        let why = AiOff::OnServer;
+        return Ok(Json(AiStanding::Off { why }));
+    }
     let (used, agreement) = match state.db().assistant_for(&scope).await? {
         // The gate lets no guest in, so nobody is told this of themselves.
-        AssistantFor::Off | AssistantFor::NotForGuests => return Ok(Json(AiStanding::Off)),
+        AssistantFor::Off | AssistantFor::NotForGuests => {
+            let why = match state.db().is_assistant_offered(&scope).await? {
+                true => AiOff::NotChosen,
+                false => AiOff::NotOffered,
+            };
+            return Ok(Json(AiStanding::Off { why }));
+        }
         AssistantFor::NotAgreed { used } => (used, AiAgreement::Missing),
         AssistantFor::Agreed { used, at } => (used, AiAgreement::Given { at }),
     };
@@ -75,6 +86,7 @@ pub(crate) async fn confirm_assistant(
     Scoped(scope, _): Scoped<FullMemberSession>,
     Body(AiAgreementInput { origin }): Body<AiAgreementInput>,
 ) -> Result<StatusCode, AppError> {
+    on(&state)?;
     state.db().agree_to_ai(&scope, &origin).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -170,6 +182,9 @@ pub(crate) async fn set_assistant_settings(
     Scoped(scope, _): Scoped<WorkspaceAdminSession>,
     Body(AiSettingsInput { choice }): Body<AiSettingsInput>,
 ) -> Result<StatusCode, AppError> {
+    if choice.is_some() {
+        on(&state)?;
+    }
     let choice = choice.as_ref();
     state.db().choose_assistant(&scope, choice).await?;
     Ok(StatusCode::NO_CONTENT)

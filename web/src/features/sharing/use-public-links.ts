@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { keys } from "@/api/keys";
 import { limits } from "@/api/limits";
+import { sayLinkChange } from "@/api/link-change";
 import { request } from "@/api/request";
 import type {
   CreatedPublicLink,
@@ -49,17 +50,22 @@ export const newLinkRefusals = refusals(
 );
 
 /** Why a change to one link is refused, each with the way out. */
-export const linkRefusals = refusals(forbidden, trashed, [
-  "not_found",
-  "This link has ended in the meantime, or the page is no longer shared with you.",
-]);
+export const linkRefusals = refusals(
+  forbidden,
+  trashed,
+  ["not_found", "This link has ended in the meantime, or the page is no longer shared with you."],
+  [
+    "value_changed",
+    "Somebody else has changed the same of this link in the meantime. Close this and open it again to see what it is now.",
+  ],
+);
 
 export interface PublicLinksOptions {
   /** Takes an address, to show it. It is kept nowhere else. */
   show: (secret: Secret) => void;
 }
 
-/** A link and what is to be decided about it from now on. */
+/** A link as somebody saw it, and what they have made of it. */
 export interface Changed {
   link: PublicLink;
   settings: PublicLinkSettings;
@@ -97,8 +103,13 @@ export function usePublicLinks(page_id: PageId, { show }: PublicLinksOptions) {
     known: () => newLinkRefusals,
   });
   const change = useSureChange({
-    send: ({ link, settings }: Changed) =>
-      request(`PUT ${L}`, { path: { ...path, link_id: link.id }, body: settings }),
+    send: async ({ link, settings }: Changed) => {
+      const to = { ...path, link_id: link.id };
+      const body = sayLinkChange(link.settings, settings);
+      // Whoever saves it answers for it, also if they have changed nothing.
+      if (body === null) await request(`POST ${L}/keeper`, { path: to });
+      else await request(`PATCH ${L}`, { path: to, body });
+    },
     lists,
     notDone: ({ link }) => `Nothing was changed about ${called(link)}.`,
     known,

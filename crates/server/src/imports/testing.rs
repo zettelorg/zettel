@@ -5,7 +5,7 @@ use std::io::Cursor;
 
 use anyhow::{Context as _, Result};
 use sha2::{Digest as _, Sha256};
-use zettel_api::{ImportReport, ItemOrdinal, WarningCount};
+use zettel_api::{ImportId, ImportReport, ItemOrdinal, WarningCount};
 use zettel_db::imports::{ImportPlaces, NewItem, NewItemState, NotePlace, ReadNote, UnreadNote};
 
 use super::archive::limits;
@@ -21,7 +21,7 @@ const MOST_FILE: u64 = 256 << 20;
 
 /// An export, with a page for each note that gets one.
 pub(super) fn session(zip: Vec<u8>) -> Result<InMemory> {
-    let mut export = Source::open(Cursor::new(zip), &limits(MOST_FILE, 128 * MIB))?;
+    let mut export = Source::open(Cursor::new(zip), &limits(MOST_FILE, 128 * MIB), &|| false)?;
     let (mut places, mut ids) = (Vec::new(), Vec::new());
     for item in export.items(0..export.count(), &|| false)? {
         if let NewItemState::Pending { page, .. } = item.state {
@@ -40,6 +40,7 @@ pub(super) fn session(zip: Vec<u8>) -> Result<InMemory> {
     Ok(Session {
         places: Places::new(&export, stored, Vec::new())?,
         export,
+        import: ImportId::generate(),
         max_file_bytes: MOST_FILE,
         importer: None,
         room: 512 * MIB,

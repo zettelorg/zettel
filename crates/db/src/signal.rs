@@ -113,6 +113,12 @@ pub enum WorkspaceSignal {
     /// know all tags is told only if they can read one of them. The pages are in `Pages` only if somebody puts
     /// a tag on them or takes it off, not if the tag is deleted: there may be a hundred thousand.
     TagsChanged(Vec<AccessListId>),
+    /// Search has to read these pages again, and nobody else hears of it: something that is found by them has another
+    /// name, such as a tag, and is told of by itself. There may be a hundred thousand.
+    SearchedAnew(Vec<PageId>),
+    /// Search will have to read these pages again, and that is stored: [`Self::SearchedAnew`] follows. It is for whoever has
+    /// asked for the change alone, whose next search lacks it until then.
+    SearchedLater(Vec<PageId>),
     /// What these pages have of their properties changed, and nothing else about them. They are on this list,
     /// which a value never changes. Browsers hear of it apart from `Pages`, so that a ticked box makes nobody
     /// fetch the node of its page.
@@ -126,22 +132,37 @@ pub enum WorkspaceSignal {
     PropertiesChanged {
         known: KnownTo,
         lists: Vec<AccessListId>,
+        /// The databases that show it, each with its list: only its readers are told which one it is.
+        databases: Vec<(PageId, AccessListId)>,
     },
     /// Its owner revoked it.
     TokenEnded(ApiTokenId),
 }
 
 impl WorkspaceSignal {
+    /// The pages of which it will have something else once the server has gone through them.
+    #[must_use]
+    pub fn in_search_later(&self) -> &[PageId] {
+        if let Self::SearchedLater(pages) = self {
+            pages
+        } else {
+            &[]
+        }
+    }
+
     /// The pages of which a search index has something else now.
     #[must_use]
     pub fn in_search(&self) -> &[PageId] {
         match self {
             Self::BodyProjected(page) => std::slice::from_ref(page),
+            Self::SearchedAnew(page_ids) => page_ids,
             Self::Pages(
                 PageSet::Appeared { page_ids, .. }
                 | PageSet::Disappeared { page_ids, .. }
                 | PageSet::Changed { page_ids, .. },
-            ) => page_ids,
+            )
+            // A changed value is an edit of its page, by whose date pages are found.
+            | Self::Values { page_ids, .. } => page_ids,
             // What concerns a page is in `Pages` as well.
             Self::WorkspaceChanged
             | Self::WorkspaceDeleted
@@ -151,8 +172,7 @@ impl WorkspaceSignal {
             | Self::FavoritesChanged(_)
             | Self::InboxChanged(_)
             | Self::TagsChanged(_)
-            // A value that is searched for says so by itself, as a tag does.
-            | Self::Values { .. }
+            | Self::SearchedLater(_)
             | Self::PropertiesChanged { .. }
             | Self::TokenEnded(_) => &[],
         }

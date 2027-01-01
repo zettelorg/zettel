@@ -1,3 +1,83 @@
+=== add_column
+Gives a database a column: a new property of its own, or a property of the workspace.
+
+`{"page_id": "…", "name": "Status", "kind": "select", "options": ["To do", "Done"]}`, or `{"page_id": "…", "property": "Tags"}`.
+
+Everybody who can open the database sees its name. A view that names its columns shows this one when somebody adds it there.
+`conflict`: the database has a column with this
+name, whatever its case and its accents, or it has 100 columns, which is the most. `bad_request`:
+there is no such property of the workspace that the caller knows. `not_found`: the page is no database.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after_property_id": {
+      "description": "Directly after the column of this property.",
+      "type": "string"
+    },
+    "kind": {
+      "description": "Of a new property.",
+      "enum": [
+        "text",
+        "number",
+        "checkbox",
+        "date",
+        "select",
+        "multi_select",
+        "person",
+        "relation",
+        "url"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "Of a new property.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    },
+    "options": {
+      "description": "The names of the options of a `select` or a `multi_select`, in their order.",
+      "items": {
+        "description": "What an option of a property is called: a single line. White space around it is removed. Two options\nof a property may not differ in case only.",
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "page_id": {
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "position": {
+      "description": "Among the other columns.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "property": {
+      "description": "Instead of a new one: a property of the workspace, by its name or its id.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    },
+    "relates_to": {
+      "description": "Of a `relation`: the database whose rows it offers first. Any page can be chosen all the same.",
+      "format": "id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
 === add_comment
 Comments on a page, on some words of it, or in a thread.
 
@@ -147,6 +227,81 @@ except that an admin may appoint one when no owner's account is enabled.
   "type": "object"
 }
 
+=== change_option
+Gives an option another name, colour or place, on every page that has it.
+
+What is left out stays. The answer has `was`: send it as a request to undo the change. It takes what making one takes.
+`conflict`: the property has another option with this name, whatever its case (`field` is `name`). `bad_request`:
+`after_option_id` is no option of this property. `value_changed`: it is not what `expected_name` or `expected_color` says.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after_option_id": {
+      "description": "Directly after this option.",
+      "type": "string"
+    },
+    "color": {
+      "description": "The colours of callouts, text and tags.",
+      "enum": [
+        "grey",
+        "blue",
+        "green",
+        "amber",
+        "rose",
+        "violet"
+      ],
+      "type": "string"
+    },
+    "expected_color": {
+      "description": "The same for `color`.",
+      "enum": [
+        "grey",
+        "blue",
+        "green",
+        "amber",
+        "rose",
+        "violet"
+      ],
+      "type": "string"
+    },
+    "expected_name": {
+      "description": "From a `was`: the name that the new one may replace. If it has another one by now, nothing is changed.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    },
+    "name": {
+      "description": "What an option of a property is called: a single line. White space around it is removed. Two options\nof a property may not differ in case only.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    },
+    "option_id": {
+      "description": "One of the values that a select can have. A tag is one: an option of the tags of a workspace.",
+      "type": "string"
+    },
+    "position": {
+      "description": "Among the other options.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "property_id": {
+      "description": "Something that pages can have a value of.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id",
+    "option_id"
+  ],
+  "type": "object"
+}
+
 === change_page
 Changes the title, the icon or the other names of a page.
 
@@ -222,6 +377,280 @@ the page is in the trash.
   },
   "required": [
     "page_id"
+  ],
+  "type": "object"
+}
+
+=== change_page_properties
+Changes what a page has of its properties: a status, a date, people and whatever else there is.
+
+`{"page_id": "…", "values": {"Status": "Doing", "Due": "2026-05-01", "Effort": 3, "Paid": true, "Who": ["me"]}}`. Name each
+property as `list_page_properties` does, or by its id, and each option by its name. `""` takes a value away. To undo it, send
+the `was` of the answer.
+
+All of it is changed, or nothing is. What holds several things can be changed with `add` and `remove` as well, which leaves the
+others alone. A row of a database can have values of its columns, and any page of the properties of the workspace.
+`bad_request`: a property, an option, a person or a page that the caller does not know, or a value that does not fit its
+property. `value_changed`: something has another value by now than `expected` says. `page_trashed`: the page is in the trash.
+`conflict`: one of them would hold more than 100 things.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "$defs": {
+    "SaidValue": {
+      "description": "A value as a request says it. What it means goes by the kind of its property. Of a text, an address and a number: the\nthing itself. Of a checkbox: `true` or `false`. Of a date: `\"2026-05-01\"`, or `\"2026-05-01/2026-05-03\"` for all days from\nthe first to the last. Of a select: the name of an option or its id. Of what holds several, a list or one alone:\nnames or ids of options or tags, people as `me`, by their email address, their whole name or their id, and ids or addresses\nof pages. `\"\"` says that there is no value.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "maxLength": 2048,
+          "type": "string"
+        },
+        {
+          "items": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "add": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SaidValue"
+      },
+      "description": "What comes to the values of properties that hold several, and leaves the rest as it is.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "expected": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SaidValue"
+      },
+      "description": "From a `was`: what may be replaced, by the names in `values`. If a property has another value by now, nothing is\nchanged. Left out, the last change wins.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "page_id": {
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "remove": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SaidValue"
+      },
+      "description": "What goes from them.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "values": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SaidValue"
+      },
+      "description": "By the name of each property, or its id: `{\"Status\": \"Doing\", \"Due\": \"2026-05-01\", \"Who\": [\"me\"]}`. `\"\"` takes a value\naway. What is left out stays.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== change_page_to_database
+Turns a page into a database: the pages right below it become its rows.
+
+Its text stays. There is no way back but moving the rows out. A page that is a database already stays
+as it is. `page_trashed`: the page is in the trash.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== change_property
+Gives a property another name, or has a relation offer the rows of another database, wherever the property stands.
+
+What is left out stays. The answer has `was`: send it as a request to undo the change. For a column of a database it takes
+`edit` on the database. A property of the workspace is changed by everybody but guests. `conflict`: its home has another one
+with this name, whatever its case and its accents, or a database would have two columns called so, or it is of the workspace
+and the name is "Tags" (`field` is `name`); or it is the tags of the workspace, which cannot be changed. `value_changed`: it is
+not what `expected_name` or `expected_relates_to` says. `bad_request`: `relates_to` for a property that is no relation, or that names no database.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "expected_name": {
+      "description": "From a `was`: the name that the new one may replace. If it has another one by now, nothing is changed.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    },
+    "expected_relates_to": {
+      "description": "The same for `relates_to`.",
+      "format": "database-or-none",
+      "maxLength": 2048,
+      "type": "string"
+    },
+    "name": {
+      "description": "What a property is called: a single line. White space around it is removed. Two properties of one home\nmay not have the same name but for case, accents and the width of letters.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    },
+    "property_id": {
+      "description": "Something that pages can have a value of.",
+      "type": "string"
+    },
+    "relates_to": {
+      "description": "Of a relation: the database whose rows it offers first; `\"\"` for none.",
+      "format": "database-or-none",
+      "maxLength": 2048,
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id"
+  ],
+  "type": "object"
+}
+
+=== change_rows
+Changes the values of up to 100 rows of one database: all of them, or none.
+
+`{"page_id": "…", "rows": [{"page_id": "…", "values": {"Status": "Done"}}]}`, where the first `page_id` is the database. To undo
+it, send `was` of the answer as it is.
+
+It takes `edit` on each row. `not_found`: a page is no row of this database that the caller can see. `bad_request`: a value does
+not fit its property. `value_changed`: something has another value by now than `expected` says.
+`conflict`: a cell would hold more than 100 things.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "$defs": {
+    "SaidValue": {
+      "description": "A value as a request says it. What it means goes by the kind of its property. Of a text, an address and a number: the\nthing itself. Of a checkbox: `true` or `false`. Of a date: `\"2026-05-01\"`, or `\"2026-05-01/2026-05-03\"` for all days from\nthe first to the last. Of a select: the name of an option or its id. Of what holds several, a list or one alone:\nnames or ids of options or tags, people as `me`, by their email address, their whole name or their id, and ids or addresses\nof pages. `\"\"` says that there is no value.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "maxLength": 2048,
+          "type": "string"
+        },
+        {
+          "items": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "rows": {
+      "description": "1 to 100, each row once.",
+      "items": {
+        "description": "Changes to the values of one row among several.",
+        "properties": {
+          "add": {
+            "additionalProperties": {
+              "$ref": "#/$defs/SaidValue"
+            },
+            "description": "What comes to the values of properties that hold several, and leaves the rest as it is.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "expected": {
+            "additionalProperties": {
+              "$ref": "#/$defs/SaidValue"
+            },
+            "description": "From a `was`: what may be replaced, by the names in `values`. If a property has another value by now, nothing is\nchanged. Left out, the last change wins.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "page_id": {
+            "description": "The page of the row.",
+            "type": "string"
+          },
+          "remove": {
+            "additionalProperties": {
+              "$ref": "#/$defs/SaidValue"
+            },
+            "description": "What goes from them.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "values": {
+            "additionalProperties": {
+              "$ref": "#/$defs/SaidValue"
+            },
+            "description": "By the name of each property, or its id: `{\"Status\": \"Doing\", \"Due\": \"2026-05-01\", \"Who\": [\"me\"]}`. `\"\"` takes a value\naway. What is left out stays.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "page_id"
+        ],
+        "type": "object"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "type": "array"
+    }
+  },
+  "required": [
+    "page_id",
+    "rows"
   ],
   "type": "object"
 }
@@ -315,6 +744,300 @@ What is left out stays as it is. `conflict`: there is another one with this name
   "type": "object"
 }
 
+=== change_view
+Changes the name, the place or anything else of a view, for everybody.
+
+What is left out stays, and `filters` are all filters. To undo it, send the `was` of the answer.
+
+`bad_request` as for `create_view`. `value_changed`: somebody changed the view since the `expected_version`. `conflict`: its filters
+name something that the caller cannot see, so they cannot replace them, and can save theirs as a new view.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "$defs": {
+    "RowTest": {
+      "description": "One sentence about a row, such as `{\"property\": \"Status\", \"is\": \"any_of\", \"value\": [\"Doing\"]}`,\n`{\"property\": \"Due\", \"is\": \"before\", \"value\": \"today+7\"}` or `{\"field\": \"title\", \"is\": \"contains\", \"value\": \"seed\"}`. It has\nto fit the kind of its property. A day can be one that moves with the calendar: `today`, `today+7` and `today-7`.",
+      "properties": {
+        "field": {
+          "description": "Instead of a property: something that every row has.",
+          "enum": [
+            "title",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "type": "string"
+        },
+        "is": {
+          "description": "How a value is compared. `not`, `lacks` and `none_of` are true for a row without a value.",
+          "enum": [
+            "exactly",
+            "not",
+            "contains",
+            "lacks",
+            "below",
+            "at_most",
+            "above",
+            "at_least",
+            "before",
+            "after",
+            "within",
+            "any_of",
+            "none_of",
+            "empty",
+            "filled"
+          ],
+          "type": "string"
+        },
+        "property": {
+          "description": "A column of the database, by its name or its id.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "value": {
+          "description": "What it is compared with, said as a value is. `me` is whoever asks.",
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
+              "format": "double",
+              "type": "number"
+            },
+            {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "required": [
+        "is"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "after_view_id": {
+      "description": "Directly after this view.",
+      "type": "string"
+    },
+    "column_order": {
+      "description": "The columns that come first, in this order. All others come after them as the database has them, also a new one.",
+      "items": {
+        "description": "A property by its name, whatever its case and its accents, or by its id.",
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "date_property": {
+      "description": "The date by which a calendar shows the rows; `\"\"` for none.",
+      "format": "property-or-none",
+      "maxLength": 100,
+      "type": "string"
+    },
+    "expected_version": {
+      "description": "The `version` that was read. If the view has another one by now, nothing is changed (`value_changed`). Left out, the\nlast change wins.",
+      "format": "id",
+      "type": "string"
+    },
+    "filter_groups": {
+      "description": "Tests in brackets, each group as one more test.",
+      "items": {
+        "description": "Some tests in brackets. Without a test it asks for nothing.",
+        "properties": {
+          "filters": {
+            "items": {
+              "$ref": "#/$defs/RowTest"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "fits": {
+            "description": "`all` by default.",
+            "enum": [
+              "all",
+              "any"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "filters"
+        ],
+        "type": "object"
+      },
+      "maxItems": 50,
+      "type": "array"
+    },
+    "filters": {
+      "description": "What a row has to fit. At most 50 tests, those in groups counted.",
+      "items": {
+        "$ref": "#/$defs/RowTest"
+      },
+      "maxItems": 50,
+      "type": "array"
+    },
+    "fits": {
+      "description": "Whether a row has to fit all of `filters` and `filter_groups`, or any one of them. `all` by default.",
+      "enum": [
+        "all",
+        "any"
+      ],
+      "type": "string"
+    },
+    "folded": {
+      "description": "The groups that are folded away.",
+      "items": {
+        "description": "What a row is put under when rows are in groups: the id of an option or of a person, `true` or `false` for a checkbox,\nand `none` for the rows without a value.",
+        "format": "row-group",
+        "maxLength": 36,
+        "minLength": 4,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "group_by": {
+      "description": "A select, a person or a checkbox, by which the rows are in groups; `\"\"` for none.",
+      "format": "property-or-none",
+      "maxLength": 100,
+      "type": "string"
+    },
+    "hidden": {
+      "description": "The columns that are not shown.",
+      "items": {
+        "description": "A property by its name, whatever its case and its accents, or by its id.",
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "layout": {
+      "enum": [
+        "table",
+        "board",
+        "calendar"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "What a view is called: a single line. White space around it is removed.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    },
+    "page_id": {
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "position": {
+      "description": "Among the other views.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "sorts": {
+      "description": "At most 3. Without one, the rows are in the order that people gave them by hand.",
+      "items": {
+        "description": "What rows are ordered by: `{\"property\": \"Due\"}` or `{\"field\": \"title\", \"direction\": \"descending\"}`. Rows without a\nvalue come last, whichever the direction. Options are in the order of their property. Not by people, a relation, tags or\nseveral options: those have no order that people agree on.",
+        "properties": {
+          "direction": {
+            "description": "`ascending` by default.",
+            "enum": [
+              "ascending",
+              "descending"
+            ],
+            "type": "string"
+          },
+          "field": {
+            "description": "Instead of a property: something that every row has.",
+            "enum": [
+              "title",
+              "created_at",
+              "updated_at",
+              "created_by"
+            ],
+            "type": "string"
+          },
+          "property": {
+            "description": "A column of the database, by its name or its id.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "maxItems": 3,
+      "type": "array"
+    },
+    "view_id": {
+      "description": "A view of a database.",
+      "type": "string"
+    },
+    "widths": {
+      "description": "Of the columns and of the title: `[{\"field\": \"title\", \"width\": 320}]`. Any other is as wide as its kind usually is.",
+      "items": {
+        "description": "How wide a view shows one column.",
+        "properties": {
+          "field": {
+            "description": "Instead of a property: `title`.",
+            "enum": [
+              "title",
+              "created_at",
+              "updated_at",
+              "created_by"
+            ],
+            "type": "string"
+          },
+          "property": {
+            "description": "A column of the database, by its name or its id.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "width": {
+            "description": "How wide a column is, in pixels: 40 to 2,000.",
+            "format": "int32",
+            "maximum": 2000,
+            "minimum": 40,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width"
+        ],
+        "type": "object"
+      },
+      "maxItems": 101,
+      "type": "array"
+    }
+  },
+  "required": [
+    "page_id",
+    "view_id"
+  ],
+  "type": "object"
+}
+
 === copy_files
 Copies files of another page to this one.
 
@@ -353,6 +1076,117 @@ share, when other people read this page than the other one. `page_trashed`: this
   "type": "object"
 }
 
+=== create_database
+Makes a database in a space or below another page, with its columns.
+
+`{"title": "Tasks", "parent_page_id": "…", "columns": [{"name": "Status", "kind": "select", "options": ["To do", "Done"]},
+{"name": "Due", "kind": "date"}]}`. Every row has a title beside these. `create_row` makes rows.
+
+It is a page, and whatever is made below it or moved there is one of its rows. It has one view, a table of all rows. It
+takes `edit` on the page or the space it goes in. `page_trashed`: the parent is in the trash. `bad_request`: there is no such
+page to go before or after. `conflict`: two columns have the same name.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after_page_id": {
+      "description": "Directly after this page.",
+      "type": "string"
+    },
+    "before_page_id": {
+      "description": "Directly before this page.",
+      "type": "string"
+    },
+    "columns": {
+      "description": "Its columns, in their order, beside the title that every row has.",
+      "items": {
+        "description": "A property to make.",
+        "properties": {
+          "kind": {
+            "description": "The kind of a property that is made. Tags are there from the start and cannot be made.",
+            "enum": [
+              "text",
+              "number",
+              "checkbox",
+              "date",
+              "select",
+              "multi_select",
+              "person",
+              "relation",
+              "url"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "What a property is called: a single line. White space around it is removed. Two properties of one home\nmay not have the same name but for case, accents and the width of letters.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "options": {
+            "description": "The names of the options of a `select` or a `multi_select`, in their order.",
+            "items": {
+              "description": "What an option of a property is called: a single line. White space around it is removed. Two options\nof a property may not differ in case only.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "relates_to": {
+            "description": "Of a `relation`: the database whose rows it offers first. Any page can be chosen all the same.",
+            "format": "id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "icon": {
+      "description": "An emoji.",
+      "format": "emoji",
+      "maxLength": 16,
+      "minLength": 1,
+      "type": "string"
+    },
+    "parent_page_id": {
+      "description": "Into this page: its id or address.",
+      "type": "string"
+    },
+    "position": {
+      "description": "`last` by default.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "space_id": {
+      "description": "At the top of this space.",
+      "type": "string"
+    },
+    "title": {
+      "description": "On one line.",
+      "format": "single-line",
+      "maxLength": 500,
+      "minLength": 0,
+      "type": "string"
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "type": "object"
+}
+
 === create_group
 Creates an empty group.
 
@@ -371,6 +1205,61 @@ Creates an empty group.
     }
   },
   "required": [
+    "name"
+  ],
+  "type": "object"
+}
+
+=== create_option
+Gives a select one more option.
+
+For a column of a database it takes `edit` on the database. An option of a property of the workspace
+is made by everybody but guests. The tags of the workspace are made with `create_tag`. `conflict`: the
+property has an option with this name, whatever its case (`field` is `name`), or it has 500 options,
+which is the most, or it is the tags of the workspace. `bad_request`: the property is of a kind that has
+no options.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after_option_id": {
+      "description": "Directly after this option.",
+      "type": "string"
+    },
+    "color": {
+      "description": "Left out, it goes by the name: the same name always gets the same one.",
+      "enum": [
+        "grey",
+        "blue",
+        "green",
+        "amber",
+        "rose",
+        "violet"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "What an option of a property is called: a single line. White space around it is removed. Two options\nof a property may not differ in case only.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    },
+    "position": {
+      "description": "One end of a list.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "property_id": {
+      "description": "Something that pages can have a value of.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id",
     "name"
   ],
   "type": "object"
@@ -486,6 +1375,151 @@ before or after. `bad_request`: that page is none that the caller can see, or it
   "type": "object"
 }
 
+=== create_property
+Makes a property of the workspace, which any page can have a value of.
+
+`{"name": "Priority", "kind": "select", "options": ["High", "Low"]}`. A column of a database alone is made with `add_column`.
+
+Everybody in the workspace but guests can see its name. `conflict`: there is one with this name,
+whatever its case and its accents, or the name is "Tags", which the tags of the workspace have (`field`
+is `name`), or the workspace has 500 properties, which is the most.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "description": "The kind of a property that is made. Tags are there from the start and cannot be made.",
+      "enum": [
+        "text",
+        "number",
+        "checkbox",
+        "date",
+        "select",
+        "multi_select",
+        "person",
+        "relation",
+        "url"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "What a property is called: a single line. White space around it is removed. Two properties of one home\nmay not have the same name but for case, accents and the width of letters.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    },
+    "options": {
+      "description": "The names of the options of a `select` or a `multi_select`, in their order.",
+      "items": {
+        "description": "What an option of a property is called: a single line. White space around it is removed. Two options\nof a property may not differ in case only.",
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "relates_to": {
+      "description": "Of a `relation`: the database whose rows it offers first. Any page can be chosen all the same.",
+      "format": "id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind",
+    "name"
+  ],
+  "type": "object"
+}
+
+=== create_row
+Makes a row of a database, with the values that it has from the start.
+
+`{"page_id": "…", "title": "Order seeds", "values": {"Status": "Doing", "Due": "2026-05-01"}}`, where `page_id` is the
+database. Name each column as `get_database` does. The answer has the `id` and the `url` of the row.
+
+The row is a page below the database, as `create_page` makes one there. `bad_request`: a value does not
+fit its property, or there is no such row to go before or after. `page_trashed`: the database is in the trash.
+`not_found`: the page is no database.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after_page_id": {
+      "description": "Directly after this row.",
+      "type": "string"
+    },
+    "before_page_id": {
+      "description": "Directly before this row.",
+      "type": "string"
+    },
+    "icon": {
+      "description": "An emoji.",
+      "format": "emoji",
+      "maxLength": 16,
+      "minLength": 1,
+      "type": "string"
+    },
+    "page_id": {
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "position": {
+      "description": "Among the other rows.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "title": {
+      "description": "On one line.",
+      "format": "single-line",
+      "maxLength": 500,
+      "minLength": 0,
+      "type": "string"
+    },
+    "values": {
+      "additionalProperties": {
+        "description": "A value as a request says it. What it means goes by the kind of its property. Of a text, an address and a number: the\nthing itself. Of a checkbox: `true` or `false`. Of a date: `\"2026-05-01\"`, or `\"2026-05-01/2026-05-03\"` for all days from\nthe first to the last. Of a select: the name of an option or its id. Of what holds several, a list or one alone:\nnames or ids of options or tags, people as `me`, by their email address, their whole name or their id, and ids or addresses\nof pages. `\"\"` says that there is no value.",
+        "oneOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
+            "format": "double",
+            "type": "number"
+          },
+          {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          {
+            "items": {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "type": "array"
+          }
+        ]
+      },
+      "description": "What it has from the start, by the name of each property or its id: `{\"Status\": \"Doing\", \"Due\": \"2026-05-01\"}`.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "page_id",
+    "title"
+  ],
+  "type": "object"
+}
+
 === create_space
 Makes a team space, to which the caller has full access.
 
@@ -560,6 +1594,292 @@ its case (`field` is `name`), or the workspace has 5,000 tags, which is the most
   "type": "object"
 }
 
+=== create_view
+Makes a view of a database, for everybody who can open it.
+
+`{"page_id": "…", "name": "This week", "layout": "board", "group_by": "Status", "filters": [{"property": "Due", "is": "within",
+"value": "today/today+7"}], "sorts": [{"property": "Due"}]}`.
+
+`bad_request`: it names something that the caller does not know, or that is of another kind
+than a filter, a sort or a group needs. `conflict`: the database has 50 views, which is the most.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "$defs": {
+    "RowTest": {
+      "description": "One sentence about a row, such as `{\"property\": \"Status\", \"is\": \"any_of\", \"value\": [\"Doing\"]}`,\n`{\"property\": \"Due\", \"is\": \"before\", \"value\": \"today+7\"}` or `{\"field\": \"title\", \"is\": \"contains\", \"value\": \"seed\"}`. It has\nto fit the kind of its property. A day can be one that moves with the calendar: `today`, `today+7` and `today-7`.",
+      "properties": {
+        "field": {
+          "description": "Instead of a property: something that every row has.",
+          "enum": [
+            "title",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "type": "string"
+        },
+        "is": {
+          "description": "How a value is compared. `not`, `lacks` and `none_of` are true for a row without a value.",
+          "enum": [
+            "exactly",
+            "not",
+            "contains",
+            "lacks",
+            "below",
+            "at_most",
+            "above",
+            "at_least",
+            "before",
+            "after",
+            "within",
+            "any_of",
+            "none_of",
+            "empty",
+            "filled"
+          ],
+          "type": "string"
+        },
+        "property": {
+          "description": "A column of the database, by its name or its id.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "value": {
+          "description": "What it is compared with, said as a value is. `me` is whoever asks.",
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
+              "format": "double",
+              "type": "number"
+            },
+            {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "required": [
+        "is"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "after_view_id": {
+      "description": "Directly after this view.",
+      "type": "string"
+    },
+    "column_order": {
+      "description": "The columns that come first, in this order. All others come after them as the database has them, also a new one.",
+      "items": {
+        "description": "A property by its name, whatever its case and its accents, or by its id.",
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "date_property": {
+      "description": "The date by which a calendar shows the rows; `\"\"` for none.",
+      "format": "property-or-none",
+      "maxLength": 100,
+      "type": "string"
+    },
+    "filter_groups": {
+      "description": "Tests in brackets, each group as one more test.",
+      "items": {
+        "description": "Some tests in brackets. Without a test it asks for nothing.",
+        "properties": {
+          "filters": {
+            "items": {
+              "$ref": "#/$defs/RowTest"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "fits": {
+            "description": "`all` by default.",
+            "enum": [
+              "all",
+              "any"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "filters"
+        ],
+        "type": "object"
+      },
+      "maxItems": 50,
+      "type": "array"
+    },
+    "filters": {
+      "description": "What a row has to fit. At most 50 tests, those in groups counted.",
+      "items": {
+        "$ref": "#/$defs/RowTest"
+      },
+      "maxItems": 50,
+      "type": "array"
+    },
+    "fits": {
+      "description": "Whether a row has to fit all of `filters` and `filter_groups`, or any one of them. `all` by default.",
+      "enum": [
+        "all",
+        "any"
+      ],
+      "type": "string"
+    },
+    "folded": {
+      "description": "The groups that are folded away.",
+      "items": {
+        "description": "What a row is put under when rows are in groups: the id of an option or of a person, `true` or `false` for a checkbox,\nand `none` for the rows without a value.",
+        "format": "row-group",
+        "maxLength": 36,
+        "minLength": 4,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "group_by": {
+      "description": "A select, a person or a checkbox, by which the rows are in groups; `\"\"` for none.",
+      "format": "property-or-none",
+      "maxLength": 100,
+      "type": "string"
+    },
+    "hidden": {
+      "description": "The columns that are not shown.",
+      "items": {
+        "description": "A property by its name, whatever its case and its accents, or by its id.",
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "layout": {
+      "enum": [
+        "table",
+        "board",
+        "calendar"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "What a view is called: a single line. White space around it is removed.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    },
+    "page_id": {
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "position": {
+      "description": "Among the other views.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "sorts": {
+      "description": "At most 3. Without one, the rows are in the order that people gave them by hand.",
+      "items": {
+        "description": "What rows are ordered by: `{\"property\": \"Due\"}` or `{\"field\": \"title\", \"direction\": \"descending\"}`. Rows without a\nvalue come last, whichever the direction. Options are in the order of their property. Not by people, a relation, tags or\nseveral options: those have no order that people agree on.",
+        "properties": {
+          "direction": {
+            "description": "`ascending` by default.",
+            "enum": [
+              "ascending",
+              "descending"
+            ],
+            "type": "string"
+          },
+          "field": {
+            "description": "Instead of a property: something that every row has.",
+            "enum": [
+              "title",
+              "created_at",
+              "updated_at",
+              "created_by"
+            ],
+            "type": "string"
+          },
+          "property": {
+            "description": "A column of the database, by its name or its id.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "maxItems": 3,
+      "type": "array"
+    },
+    "widths": {
+      "description": "Of the columns and of the title: `[{\"field\": \"title\", \"width\": 320}]`. Any other is as wide as its kind usually is.",
+      "items": {
+        "description": "How wide a view shows one column.",
+        "properties": {
+          "field": {
+            "description": "Instead of a property: `title`.",
+            "enum": [
+              "title",
+              "created_at",
+              "updated_at",
+              "created_by"
+            ],
+            "type": "string"
+          },
+          "property": {
+            "description": "A column of the database, by its name or its id.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "width": {
+            "description": "How wide a column is, in pixels: 40 to 2,000.",
+            "format": "int32",
+            "maximum": 2000,
+            "minimum": 40,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width"
+        ],
+        "type": "object"
+      },
+      "maxItems": 101,
+      "type": "array"
+    }
+  },
+  "required": [
+    "page_id",
+    "name"
+  ],
+  "type": "object"
+}
+
 === delete_comment
 Deletes a comment: one's own, or anybody's with full access to the page.
 
@@ -614,6 +1934,33 @@ by an admin of the server in the browser.
   "type": "object"
 }
 
+=== delete_option
+Deletes an option and takes it off every page, also off those that the caller cannot see.
+
+It can be brought back for 30 days, with `restore_option`. For a column of a database it takes full access to the database. An
+option of a property of the workspace is deleted by an admin. One that is not there stays away. `conflict`: the property is
+the tags of the workspace, and a tag is deleted with `delete_tag`, for good.
+
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "option_id": {
+      "description": "One of the values that a select can have. A tag is one: an option of the tags of a workspace.",
+      "type": "string"
+    },
+    "property_id": {
+      "description": "Something that pages can have a value of.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id",
+    "option_id"
+  ],
+  "type": "object"
+}
+
 === delete_page
 Deletes a page in the trash for good, with the pages below it.
 
@@ -631,6 +1978,28 @@ their space. `conflict`: the page is not in the trash.
   },
   "required": [
     "page_id"
+  ],
+  "type": "object"
+}
+
+=== delete_property
+Deletes a property and its values on every page, also on those that the caller cannot see.
+
+It can be brought back for 30 days, and is gone for good then. For a column of
+a database it takes full access to the database. A property of the workspace is deleted by an admin.
+`conflict`: it is the tags of the workspace.
+
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "property_id": {
+      "description": "Something that pages can have a value of.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id"
   ],
   "type": "object"
 }
@@ -700,13 +2069,39 @@ in the trash.
   "type": "object"
 }
 
+=== delete_view
+Deletes a view of a database, for everybody.
+
+No row is changed. A view that is not there stays away. `conflict`: it is the only view.
+
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "view_id": {
+      "description": "A view of a database.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "view_id"
+  ],
+  "type": "object"
+}
+
 === duplicate_page
 Copies a page with its text and files next to the original, with or without the pages below it.
 
 `subpages` as `all` copies those too. Left out, they are not copied.
 It takes `edit` on the page or the space the original is in. Nobody's access is copied: the
 copy inherits from its parent, and the copy of a restricted page belongs to the caller alone.
-Links between the pages that are copied lead to the copies. Comments and older versions stay behind.
+Links between the pages that are copied lead to the copies. The copy of a row is a row with the same values, and that of a
+database a database with columns and views of its own. Comments, tags and older versions stay behind.
 `forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages or 64 MiB
 of text. `page_trashed`: the page is in the trash. `page_damaged`: the text of one of the pages has to be
 recovered first.
@@ -750,6 +2145,30 @@ Use it before you say that something cannot be done.
   },
   "required": [
     "query"
+  ],
+  "type": "object"
+}
+
+=== get_database
+Reads the columns and the views of a database.
+
+`columns` say what a row can have: their `name` and `kind`, and of a select its `options`. Use these in `search_rows`,
+`create_row` and `change_page_properties`. `views` are the tables, boards and calendars of people.
+
+Its rows are asked for with `search_rows`. What a view names and the caller cannot see is left
+out, and the view says `in_part`. `not_found`: the page is no database, or the caller cannot open it.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
   ],
   "type": "object"
 }
@@ -924,6 +2343,30 @@ ask from the beginning.
     }
   },
   "required": [],
+  "type": "object"
+}
+
+=== get_property
+Reads one property, with its options and with those that were deleted.
+
+`{"property_id": "…"}`. The id is in `get_database` for a column, in `list_page_properties` for a page and in
+`list_properties` for the workspace.
+
+Whoever can read a page that has a value of it, or the database that it belongs to, knows it. `deleted_options` are those of
+the last 30 days, for `restore_option`: only for somebody who can bring them back.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "property_id": {
+      "description": "Something that pages can have a value of.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id"
+  ],
   "type": "object"
 }
 
@@ -1250,9 +2693,11 @@ Lists the people in this workspace by name, each with the `user_id` that others 
 === list_notifications
 Lists what the caller was told in the workspace, newest first.
 
-Somebody is told when a comment mentions them, when somebody answers in a thread that they wrote in, and
-when somebody starts a thread on a page that they made. Each notification has its page as it is called now
-and its comment as it is now. Only what is about a page that the caller can open now is listed, and nothing
+Somebody is told when a comment or the text of a page mentions them, when somebody answers in a thread that they
+wrote in, and when somebody starts a thread on a page that they made. Each notification has its page as it is
+called now and its comment as it is now. A mention in the text (`page_mention`) is told about a minute after it was
+written, and is listed for as long as it stands there: all that one person mentions the caller for on one page is one
+entry, whose `mention_id` is the newest. Only what is about a page that the caller can open now is listed, and nothing
 about a page in the trash. `named` is as for a thread.
 
 {"readOnlyHint":true,"openWorldHint":false}
@@ -1305,6 +2750,33 @@ seconds.
       "maximum": 100,
       "minimum": 1,
       "type": "integer"
+    },
+    "page_id": {
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== list_page_properties
+Lists the properties of a page with their values.
+
+A row of a database has the columns of its database first, in their order and also where it has no
+value, then whatever else it has a value of. The tags are not among them: `list_tags_on_page` has
+those. Of a relation, the pages that the caller cannot open are not named, and `has_hidden` says that there are some.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the answer before",
+      "maxLength": 40,
+      "type": "string"
     },
     "page_id": {
       "description": "From `search_pages` or `get_page_tree`, or its address.",
@@ -1379,6 +2851,29 @@ picture of one is given out.
   "required": [
     "page_id"
   ],
+  "type": "object"
+}
+
+=== list_properties
+Lists the properties of the workspace, by name.
+
+The columns of databases are not among them: `get_database` has those. `{"name": "Priority", "kind": "select", "options": […]}`:
+name a property in `change_page_properties` by its `name` or its `id`.
+
+A guest, and a token for one space, get only those that a page has a value of which they can read. An admin also gets those
+that were deleted in the last 30 days, for `restore_property`.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the answer before",
+      "maxLength": 40,
+      "type": "string"
+    }
+  },
+  "required": [],
   "type": "object"
 }
 
@@ -1613,6 +3108,44 @@ newest one and those with a name. A page in the trash is `not_found` here.
   "type": "object"
 }
 
+=== move_column
+Moves a column of a database among the others, for everybody.
+
+A view that says an order of its own with `column_order` keeps it. The answer has `was`, the place where the column stood:
+send it as a request to undo the change. `bad_request`: `after_property_id` is no column of this database. `page_trashed`: the database is in the trash.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after_property_id": {
+      "description": "Directly after the column of this property.",
+      "type": "string"
+    },
+    "page_id": {
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "position": {
+      "description": "One end of a list.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "property_id": {
+      "description": "Something that pages can have a value of.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "property_id"
+  ],
+  "type": "object"
+}
+
 === move_pages
 Moves up to 100 pages, with everything below them, to another place: all, or none.
 
@@ -1682,6 +3215,118 @@ along.
   },
   "required": [
     "page_ids"
+  ],
+  "type": "object"
+}
+
+=== move_row
+Moves a row among the others, and changes the values that put it in another group, as one change.
+
+`{"page_id": "…", "row_page_id": "…", "values": {"Status": "Doing"}, "after_page_id": "…"}`: `page_id` is the database, and
+`row_page_id` the row. To undo it, send the `was` of the answer.
+
+It takes `edit` on the row for its values, and on the database for its place. `bad_request`: a value
+does not fit its property, or there is no such row to go before or after. `value_changed`: something has another value by now
+than `expected` says. `not_found`: the page is no row of this database.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "$defs": {
+    "SaidValue": {
+      "description": "A value as a request says it. What it means goes by the kind of its property. Of a text, an address and a number: the\nthing itself. Of a checkbox: `true` or `false`. Of a date: `\"2026-05-01\"`, or `\"2026-05-01/2026-05-03\"` for all days from\nthe first to the last. Of a select: the name of an option or its id. Of what holds several, a list or one alone:\nnames or ids of options or tags, people as `me`, by their email address, their whole name or their id, and ids or addresses\nof pages. `\"\"` says that there is no value.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "maxLength": 2048,
+          "type": "string"
+        },
+        {
+          "items": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "add": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SaidValue"
+      },
+      "description": "What comes to the values of properties that hold several, and leaves the rest as it is.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "after_page_id": {
+      "description": "Directly after this row.",
+      "type": "string"
+    },
+    "before_page_id": {
+      "description": "Directly before this row.",
+      "type": "string"
+    },
+    "expected": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SaidValue"
+      },
+      "description": "From a `was`: what may be replaced, by the names in `values`. If a property has another value by now, nothing is\nchanged. Left out, the last change wins.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "page_id": {
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "position": {
+      "description": "Among the other rows.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "remove": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SaidValue"
+      },
+      "description": "What goes from them.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "row_page_id": {
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "values": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SaidValue"
+      },
+      "description": "By the name of each property, or its id: `{\"Status\": \"Doing\", \"Due\": \"2026-05-01\", \"Who\": [\"me\"]}`. `\"\"` takes a value\naway. What is left out stays.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "page_id",
+    "row_page_id"
   ],
   "type": "object"
 }
@@ -1773,6 +3418,32 @@ The old one answers until then, unless it is damaged. `conflict`: that is being 
   "additionalProperties": false,
   "properties": {},
   "required": [],
+  "type": "object"
+}
+
+=== remove_column
+Takes a property of the workspace out of the columns of a database.
+
+The pages keep their values of it. `conflict`: the property
+belongs to this database, and is deleted with `delete_property`.
+
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "property_id": {
+      "description": "Something that pages can have a value of.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "property_id"
+  ],
   "type": "object"
 }
 
@@ -1888,6 +3559,33 @@ Its address stays the same.
   "type": "object"
 }
 
+=== restore_option
+Brings a deleted option back, to every page that had it.
+
+It comes back as the last one of its property. `get_property` has those that can be brought back. It takes what deleting it
+takes. A page that has another option of a `select` by now keeps that. `conflict`: the property has another option with this
+name by now (`field` is `name`), or 500 of them. `not_found`: it was deleted more than 30 days ago, or never.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "option_id": {
+      "description": "One of the values that a select can have. A tag is one: an option of the tags of a workspace.",
+      "type": "string"
+    },
+    "property_id": {
+      "description": "Something that pages can have a value of.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id",
+    "option_id"
+  ],
+  "type": "object"
+}
+
 === restore_pages
 Takes up to 100 pages out of the trash, with what went there with them: all, or none.
 
@@ -1954,6 +3652,28 @@ other readers, than one move takes along.
   },
   "required": [
     "page_ids"
+  ],
+  "type": "object"
+}
+
+=== restore_property
+Brings a deleted property back, with the values that the pages had of it.
+
+It takes what deleting it takes. A column of a database comes back as its last one. `conflict`: its home
+has another one with this name by now (`field` is `name`), or as many as it can have: 500 properties in
+a workspace, 100 columns in a database. `not_found`: it was deleted more than 30 days ago, or never.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "property_id": {
+      "description": "Something that pages can have a value of.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id"
   ],
   "type": "object"
 }
@@ -2065,7 +3785,7 @@ Runs a tool that `find_tools` has found: `{"name": "duplicate_page", "arguments"
 === search_pages
 Finds pages by words, place, tag, person or date, up to 20 at a time.
 
-Use it whenever you have no id: `{"text": "invoice", "edited_from": "2026-12-01"}`. A page has to fit all of it. Without `text` the last edited come first. `spaces` in the answer have that name: `get_page_tree` shows what is in one.
+Use it whenever you have no id: `{"text": "invoice", "edited_from": "2026-12-01"}`. Pages `without` a word come last. Without `text` the last edited come first. `spaces` in the answer have that name: `get_page_tree` shows what is in one.
 
 It finds only pages that the caller can see. Every field may be left out, and a page has to fit all that are there.
 Without `text` it lists the pages that were edited last. Of the things in one list a page has to fit one: `{"text":
@@ -2184,8 +3904,263 @@ more than 20 things, or `after` is from another search. `not_found`: nobody is c
   "type": "object"
 }
 
+=== search_rows
+Finds rows of a database with their values, by filters and in an order, or as a view shows them.
+
+`{"page_id": "…", "filters": [{"property": "Status", "is": "any_of", "value": ["Doing"]}, {"property": "Due", "is": "before", "value":
+"today"}], "sorts": [{"property": "Due"}]}`. Without filters it gives every row. `count` says how many there are in all, and
+`next` goes in `after` for more.
+
+A POST, so that no address says what somebody filters by. A row that the caller cannot open is not there, and nothing says
+so. With `group_by`, or by a view that has one, the answer has the first rows of each group, and `groups` how many each has, and
+the `value` that a row has there. A calendar is in no groups. With `page_ids` it says where these rows stand now. A row changes its place in the list with its values, and the next part goes on after the last row of the one before all the
+same. `bad_request`: a filter or a sort names something that the caller does not know or does not fit its kind, or `after`
+is from another list. `not_found`: the page is no database, or there is no such view.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "$defs": {
+    "RowTest": {
+      "description": "One sentence about a row, such as `{\"property\": \"Status\", \"is\": \"any_of\", \"value\": [\"Doing\"]}`,\n`{\"property\": \"Due\", \"is\": \"before\", \"value\": \"today+7\"}` or `{\"field\": \"title\", \"is\": \"contains\", \"value\": \"seed\"}`. It has\nto fit the kind of its property. A day can be one that moves with the calendar: `today`, `today+7` and `today-7`.",
+      "properties": {
+        "field": {
+          "description": "Instead of a property: something that every row has.",
+          "enum": [
+            "title",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "type": "string"
+        },
+        "is": {
+          "description": "How a value is compared. `not`, `lacks` and `none_of` are true for a row without a value.",
+          "enum": [
+            "exactly",
+            "not",
+            "contains",
+            "lacks",
+            "below",
+            "at_most",
+            "above",
+            "at_least",
+            "before",
+            "after",
+            "within",
+            "any_of",
+            "none_of",
+            "empty",
+            "filled"
+          ],
+          "type": "string"
+        },
+        "property": {
+          "description": "A column of the database, by its name or its id.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "value": {
+          "description": "What it is compared with, said as a value is. `me` is whoever asks.",
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
+              "format": "double",
+              "type": "number"
+            },
+            {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "required": [
+        "is"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the answer before, or of one of its groups together with that `group`.",
+      "format": "row-place",
+      "maxLength": 2000,
+      "minLength": 1,
+      "type": "string"
+    },
+    "columns": {
+      "description": "The values to have of each row, in this order, by the names of the columns. Left out, all that the view shows.",
+      "items": {
+        "description": "A property by its name, whatever its case and its accents, or by its id.",
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "date_property": {
+      "description": "The date by which a calendar shows the rows; `\"\"` for none.",
+      "format": "property-or-none",
+      "maxLength": 100,
+      "type": "string"
+    },
+    "filter_groups": {
+      "description": "Tests in brackets, each group as one more test.",
+      "items": {
+        "description": "Some tests in brackets. Without a test it asks for nothing.",
+        "properties": {
+          "filters": {
+            "items": {
+              "$ref": "#/$defs/RowTest"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "fits": {
+            "description": "`all` by default.",
+            "enum": [
+              "all",
+              "any"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "filters"
+        ],
+        "type": "object"
+      },
+      "maxItems": 50,
+      "type": "array"
+    },
+    "filters": {
+      "description": "What a row has to fit. At most 50 tests, those in groups counted.",
+      "items": {
+        "$ref": "#/$defs/RowTest"
+      },
+      "maxItems": 50,
+      "type": "array"
+    },
+    "fits": {
+      "description": "Whether a row has to fit all of `filters` and `filter_groups`, or any one of them. `all` by default.",
+      "enum": [
+        "all",
+        "any"
+      ],
+      "type": "string"
+    },
+    "from": {
+      "description": "Only rows whose `date_property` touches this day or a later one.",
+      "format": "date",
+      "type": "string"
+    },
+    "group": {
+      "description": "Only the rows of this group, as the `groups` of an answer name it.",
+      "format": "row-group",
+      "maxLength": 36,
+      "minLength": 4,
+      "type": "string"
+    },
+    "group_by": {
+      "description": "A select, a person or a checkbox, by which the rows are in groups; `\"\"` for none.",
+      "format": "property-or-none",
+      "maxLength": 100,
+      "type": "string"
+    },
+    "limit": {
+      "description": "1 to 1000 rows; 100 by default.",
+      "format": "int32",
+      "maximum": 1000,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "page_id": {
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
+      "type": "string"
+    },
+    "page_ids": {
+      "description": "Only these rows, as far as the list has them, each with where it stands: `after_page_id`, the row right before it, or\n`position` for the first. In groups that is within its group, and `count` and `groups` say how many there are now of\nall rows. For whoever hears that some have changed. It goes with neither `after` nor `limit`.",
+      "items": {
+        "description": "From `search_pages` or `get_page_tree`.",
+        "format": "id",
+        "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "sorts": {
+      "description": "At most 3. Without one, the rows are in the order that people gave them by hand.",
+      "items": {
+        "description": "What rows are ordered by: `{\"property\": \"Due\"}` or `{\"field\": \"title\", \"direction\": \"descending\"}`. Rows without a\nvalue come last, whichever the direction. Options are in the order of their property. Not by people, a relation, tags or\nseveral options: those have no order that people agree on.",
+        "properties": {
+          "direction": {
+            "description": "`ascending` by default.",
+            "enum": [
+              "ascending",
+              "descending"
+            ],
+            "type": "string"
+          },
+          "field": {
+            "description": "Instead of a property: something that every row has.",
+            "enum": [
+              "title",
+              "created_at",
+              "updated_at",
+              "created_by"
+            ],
+            "type": "string"
+          },
+          "property": {
+            "description": "A column of the database, by its name or its id.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "maxItems": 3,
+      "type": "array"
+    },
+    "to": {
+      "description": "Only rows whose `date_property` touches this day or an earlier one.",
+      "format": "date",
+      "type": "string"
+    },
+    "today": {
+      "description": "Which day `today` is for whoever asks. Left out, it is the day in UTC.",
+      "format": "date",
+      "type": "string"
+    },
+    "view_id": {
+      "description": "One of the views in `get_database`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
 === set_notification_state
 Sets whether the caller has read one of their notifications, and answers how many are unread then.
+
+For an entry that stands for several mentions on a page it sets all of them.
 
 One that is not in the list of the caller is `not_found`: somebody else's, and one about a page that they
 cannot open now.

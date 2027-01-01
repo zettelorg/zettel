@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::block::Block;
+use super::block::{Block, BlockKind};
 use super::snippet::Edge;
 
 /// How much of a page is read for a snippet, in bytes. It bounds the cost of a result whatever the
@@ -15,7 +15,10 @@ const MAX_SHIFT: usize = 256;
 #[derive(Debug)]
 pub(super) struct Excerpt {
     pub(super) text: String,
-    blocks: Vec<Range<usize>>,
+    /// Each with whether a phrase may go on into it.
+    blocks: Vec<(Range<usize>, bool)>,
+    /// Where each heading begins, with its text.
+    headings: Vec<(usize, String)>,
     /// Whether text was left out after it.
     pub(super) end: Edge,
 }
@@ -26,12 +29,25 @@ impl Excerpt {
         let mut excerpt = Self {
             text: String::new(),
             blocks: Vec::new(),
+            headings: Vec::new(),
             end: Edge::Complete,
         };
+        let mut before = None;
         for block in blocks {
             let room = MAX_BYTES.saturating_sub(excerpt.text.len());
             let (read, after) = block.text.split_at(cut_end(block.text, room));
-            excerpt.push(read);
+            if !read.is_empty() {
+                let goes_on = before.is_some_and(|before| block.kind.goes_on(before));
+                // A block without a word is none.
+                if block.has_words() {
+                    before = Some(block.kind);
+                }
+                excerpt.push(read, goes_on);
+                if block.kind == BlockKind::Heading {
+                    let start = excerpt.text.len() - read.len();
+                    excerpt.headings.push((start, read.to_owned()));
+                }
+            }
             excerpt.end = Edge::of(after);
             if excerpt.end == Edge::Elided {
                 break;
@@ -40,23 +56,27 @@ impl Excerpt {
         excerpt
     }
 
-    fn push(&mut self, text: &str) {
-        if text.is_empty() {
-            return;
-        }
+    fn push(&mut self, text: &str, goes_on: bool) {
         if !self.text.is_empty() {
             self.text.push('\n');
         }
         let start = self.text.len();
         self.text.push_str(text);
-        self.blocks.push(start..self.text.len());
+        self.blocks.push((start..self.text.len(), goes_on));
     }
 
-    /// The text of each block and its offset in `text`.
-    pub(super) fn blocks(&self) -> impl Iterator<Item = (usize, &str)> {
+    /// The heading that the text at an offset stands under.
+    pub(super) fn heading_at(&self, at: usize) -> Option<&str> {
+        let mut before = self.headings.iter().rev();
+        let (_, heading) = before.find(|(start, _)| *start <= at)?;
+        Some(heading)
+    }
+
+    /// The offset of each block in `text`, whether a phrase may go on into it, and its text.
+    pub(super) fn blocks(&self) -> impl Iterator<Item = (usize, bool, &str)> {
         self.blocks
             .iter()
-            .map(|range| (range.start, &self.text[range.clone()]))
+            .map(|(range, goes_on)| (range.start, *goes_on, &self.text[range.clone()]))
     }
 }
 

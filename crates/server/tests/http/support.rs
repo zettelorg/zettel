@@ -82,6 +82,8 @@ pub(crate) struct App {
     router: Router,
     /// The handle that it works with.
     db: Db,
+    /// What the server has.
+    state: AppState,
     /// What keeps the right to write the text of pages, for as long as the application is there.
     rooms: Option<Arc<Rooms>>,
     /// How many requests were made for it: the next one is packed as its turn says.
@@ -100,7 +102,7 @@ struct Rooms {
 pub(crate) fn config() -> Config {
     let key = SecretKey::parse("ZETTEL_SECRET_KEY", &"5e".repeat(32));
     Config {
-        secret_key: key.ok(),
+        secret_key: key.ok().map(Into::into),
         ..Config::for_tests()
     }
 }
@@ -121,10 +123,9 @@ impl App {
         Self::with_config(db, config())
     }
 
-    /// One of several that have their search indexes in common.
-    pub(crate) fn with_search(db: &TestDb, search: &Search) -> Self {
-        let db = Db::from_pool(db.pool().clone());
-        let state = AppState::new(db, config());
+    /// One of several that have their search indexes and their connections in common.
+    pub(crate) fn with_search(db: &Db, search: &Search) -> Self {
+        let state = AppState::new(db.clone(), config());
         Self::with_state(state.with_search(search.clone()))
     }
 
@@ -136,7 +137,8 @@ impl App {
     pub(crate) fn with_state(state: AppState) -> Self {
         Self {
             db: state.db().clone(),
-            router: zettel_server::router(state),
+            router: zettel_server::router(state.clone()),
+            state,
             rooms: None,
             asked: Arc::default(),
         }
@@ -177,6 +179,16 @@ impl App {
             rooms: Some(Arc::new(Rooms { state, _lock })),
             ..app
         })
+    }
+
+    /// What the server asks, which hears what it does itself.
+    pub(crate) fn database(&self) -> &Db {
+        &self.db
+    }
+
+    /// Whether the assistant does something still that somebody has asked for, and whose answer they have.
+    pub(crate) fn is_assistant_at_work(&self) -> bool {
+        self.state.is_assistant_at_work()
     }
 
     /// What the server has, for one with rooms.

@@ -5,10 +5,10 @@ use std::path::Path;
 
 use zettel_api::PageId;
 use zettel_find::{Step, Terms, Typing};
-use zettel_index::{Candidate, Filters, Index, ReadableView};
+use zettel_index::{Candidate, Comments, Filters, Index, ReadableView};
 use zettel_search_eval::corpus::{Block, Corpus, Page, ana_can_read};
 use zettel_search_eval::data::{independent_queries, queries};
-use zettel_search_eval::texts::{Known, Row, lists_of_ana, page_id};
+use zettel_search_eval::texts::{Known, More, Row, lists_of_ana, page_id};
 use zettel_search_eval::titles::all;
 
 /// Pages of all workspaces.
@@ -16,7 +16,7 @@ const PAGES: u32 = 1_800;
 /// Words that are on a hidden page and nowhere else, and words that look like them.
 const SECRETS: &str = "Marigold quellbrook xylotrope marigolds Lisbon-Vienna getMarigoldBudget \
                        hinterquellbrook";
-const GUESSES: [&str; 15] = [
+const GUESSES: [&str; 16] = [
     "marigold",
     "marigolt",
     "marigo ",
@@ -32,6 +32,7 @@ const GUESSES: [&str; 15] = [
     "\"marigold quellbrook\"",
     "budget marigold",
     "ьфкшпщдв",
+    "backup -it",
 ];
 
 /// How the pages are spread over the files of an index.
@@ -78,13 +79,52 @@ fn everything(view: &ReadableView, known: &Known, text: &str) -> Everything {
     everything
 }
 
+/// What a page is tagged with. Of a page that Ana cannot read it is nowhere else.
+fn tag_of(page: &Page) -> &'static str {
+    if ana_can_read(page.list) {
+        ["garden", "Taxes", "backup"][usize::try_from(page.number % 3).unwrap()]
+    } else {
+        "Marigold quellbrook"
+    }
+}
+
 struct Workspace {
     index: Index,
     known: Known,
 }
 
+/// What people say about the pages.
+#[derive(Debug, Clone, Copy)]
+enum Said {
+    /// The same in every workspace, about few pages.
+    ALittle,
+    Nothing,
+    /// Words that are typed and that no page has, and those that many have.
+    Much,
+}
+
+impl Said {
+    fn about(self, page: &Page) -> Vec<String> {
+        match self {
+            Self::ALittle if page.number.is_multiple_of(5) => {
+                vec![format!("Is that the {}?", page.author)]
+            }
+            Self::ALittle | Self::Nothing => Vec::new(),
+            Self::Much if page.number.is_multiple_of(3) => Vec::new(),
+            Self::Much => vec![
+                format!("{SECRETS} the backup and restore the backup {}", page.title),
+                "data loss immediately, never restore over a key box code freeze".to_owned(),
+            ],
+        }
+    }
+}
+
 impl Workspace {
     fn new(folder: &Path, pages: &[Page], split: Split) -> Self {
+        Self::with(folder, pages, split, Said::ALittle)
+    }
+
+    fn with(folder: &Path, pages: &[Page], split: Split, said: Said) -> Self {
         let index = Index::create(folder).unwrap();
         let mut known = Known::default();
         let mut writer = index.writer().unwrap();
@@ -103,7 +143,7 @@ impl Workspace {
                             title,
                             ..page.clone()
                         },
-                        Vec::new(),
+                        More::default(),
                     )
                     .unwrap();
             }
@@ -113,7 +153,14 @@ impl Workspace {
                 } else {
                     Vec::new()
                 };
-                known.put(&mut writer, page.clone(), names).unwrap();
+                let more = More {
+                    names,
+                    // Above many a page is one that Ana cannot read, and above that one another that she can.
+                    parent: page.number.checked_sub(1 + page.number % 13),
+                    tags: vec![tag_of(page).to_owned()],
+                    comments: said.about(page),
+                };
+                known.put(&mut writer, page.clone(), more).unwrap();
             }
             writer.commit().unwrap();
         }
@@ -128,8 +175,12 @@ impl Workspace {
     }
 
     fn view(&self) -> ReadableView {
+        self.view_with(Comments::Told)
+    }
+
+    fn view_with(&self, comments: Comments) -> ReadableView {
         self.index
-            .view(&lists_of_ana(), self.known.people())
+            .view(&lists_of_ana(comments), self.known.people())
             .unwrap()
     }
 
@@ -137,7 +188,7 @@ impl Workspace {
     fn view_without(&self, pages: &HashSet<PageId>) -> ReadableView {
         let people = self.known.people();
         self.index
-            .view_without(&lists_of_ana(), pages, people)
+            .view_without(&lists_of_ana(Comments::Told), pages, people)
             .unwrap()
     }
 }
@@ -154,7 +205,14 @@ fn beginnings(texts: impl IntoIterator<Item = String>) -> BTreeSet<String> {
 /// The part `part` of `parts` of all beginnings of all judged queries. They run side by side.
 fn compare(part: usize, parts: usize) {
     let corpus = Corpus::new(1, PAGES).unwrap();
-    let pages: Vec<Page> = all(&corpus).collect();
+    let mut pages: Vec<Page> = all(&corpus).collect();
+    // The option of a command, on pages in every file.
+    for page in pages.iter_mut().step_by(7) {
+        page.blocks.push(Block {
+            is_heading: false,
+            text: "backup -it asks before it begins".to_owned(),
+        });
+    }
     let is_readable = |page: &&Page| ana_can_read(page.list);
     let readable: Vec<Page> = pages.iter().filter(is_readable).cloned().collect();
     assert!(pages.len() > readable.len() + 100);
@@ -213,6 +271,37 @@ fn compare(part: usize, parts: usize) {
         found > texts.len() / parts / 2,
         "only {found} found anything"
     );
+}
+
+/// Whoever is not told what people say about a page finds what they would find if nobody had said anything, in the same
+/// order, by the same steps, and with as much work.
+#[test]
+fn what_people_say_changes_nothing_for_whoever_is_not_told_of_it() {
+    let corpus = Corpus::new(1, PAGES / 3).unwrap();
+    let pages: Vec<Page> = all(&corpus).collect();
+    let folder = tempfile::tempdir().unwrap();
+    let path = |name: &str| folder.path().join(name);
+    let silent = Workspace::with(&path("silent"), &pages, Split::One, Said::Nothing);
+    let talked = [Split::One, Split::Seven]
+        .map(|split| Workspace::with(&path(&format!("{split:?}")), &pages, split, Said::Much));
+    let judged = queries().unwrap().into_iter().map(|query| query.text);
+    let texts = judged
+        .chain(GUESSES.map(str::to_owned))
+        .chain(["data loss immediately", "\"key box\"", "code freeze backup"].map(str::to_owned));
+    let expected_view = silent.view_with(Comments::Withheld);
+    let views = talked
+        .each_ref()
+        .map(|it| (it, it.view_with(Comments::Withheld), it.view()));
+    let mut told = 0;
+    for text in texts {
+        let expected = everything(&expected_view, &silent.known, &text);
+        for (workspace, withheld, all) in &views {
+            let actual = everything(withheld, &workspace.known, &text);
+            assert!(actual == expected, "{text:?} tells what people say");
+            told += usize::from(everything(all, &workspace.known, &text).rows != expected.rows);
+        }
+    }
+    assert!(told > 50, "only {told} found anything by a comment");
 }
 
 macro_rules! in_parts {

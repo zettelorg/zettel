@@ -13,10 +13,12 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 time = { workspace = true }
 toml = { workspace = true }
 uuid = { workspace = true }
 zettel-api = { workspace = true }
+zettel-doc = { workspace = true }
 zettel-find = { workspace = true }
 zettel-index = { workspace = true }
 zettel-text = { workspace = true }

@@ -90,6 +90,28 @@ fn from_date<'de, D: Deserializer<'de>>(json: D) -> Result<Date, D::Error> {
     Date::parse(&text, &Iso8601::DATE).map_err(serde::de::Error::custom)
 }
 
+impl Day {
+    /// The day that is written so, as `2026-12-25`.
+    #[must_use]
+    pub fn read(text: &str) -> Option<Self> {
+        serde_json::from_value(text.into()).ok()
+    }
+
+    /// So many days after this one, or before it. Nothing outside of the calendar.
+    #[must_use]
+    pub fn plus(self, days: i32) -> Option<Self> {
+        let day = self.0.checked_add(time::Duration::days(i64::from(days)))?;
+        (0..=9999).contains(&day.year()).then_some(Self(day))
+    }
+}
+
+impl std::fmt::Display for Day {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (year, month, day) = self.0.to_calendar_date();
+        write!(f, "{year:04}-{:02}-{day:02}", u8::from(month))
+    }
+}
+
 impl From<Date> for Day {
     fn from(day: Date) -> Self {
         Self(day)
@@ -134,6 +156,19 @@ mod tests {
             let read: Day = serde_json::from_str(day).unwrap();
             assert_eq!(serde_json::to_string(&read).unwrap(), day);
         }
+    }
+
+    #[test]
+    fn a_day_is_written_as_it_is_read() {
+        for text in ["0000-01-01", "2026-12-25", "9999-12-31"] {
+            assert_eq!(Day::read(text).unwrap().to_string(), text);
+        }
+        assert_eq!(Day::read("2026-12-5"), None);
+        let last = Day::read("2026-12-31").unwrap();
+        assert_eq!(last.plus(1).unwrap().to_string(), "2027-01-01");
+        assert_eq!(last.plus(-365).unwrap().to_string(), "2025-12-31");
+        assert_eq!(Day::read("9999-12-31").unwrap().plus(1), None);
+        assert_eq!(Day::read("0000-01-01").unwrap().plus(-1), None);
     }
 
     #[test]

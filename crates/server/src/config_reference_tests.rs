@@ -44,6 +44,8 @@ const COMPLETE: [(&str, &str); 5] = [
     ("ZETTEL_OIDC_CLIENT_SECRET", "hunter2"),
 ];
 
+const ANOTHER_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
 /// Crates that are no part of the server. A new crate counts as one until it is listed here.
 const NOT_IN_THE_SERVER: [&str; 9] = [
     "ai-mock",
@@ -128,8 +130,9 @@ fn all_that_is_read() -> BTreeSet<String> {
     }
     assert_eq!(
         computed,
-        ["server/src/config.rs", "server/src/config.rs"],
-        "only `Config::from_env` looks for names that nobody knows, and reads any variable that it is asked for"
+        ["server/src/config.rs"; 3],
+        "only `Config::from_env` looks for names that nobody knows, and reads any variable that it is asked for, and
+         `Config::secret_key_from_env` reads those of the secret keys as it does"
     );
     names
 }
@@ -212,6 +215,8 @@ fn needed(name: &str) -> String {
 fn defaults() -> BTreeMap<String, String> {
     let bare = read(&[DATABASE]).unwrap();
     let sso = read(&COMPLETE).unwrap().sso.unwrap();
+    let keyed = read(&[DATABASE, ("ZETTEL_SECRET_KEY", ANOTHER_KEY)]).unwrap();
+    let keyed = keyed.secret_key;
     let none = |is_none: bool| if is_none { "none" } else { "something" }.to_owned();
     let cache = bare.cache_dir.strip_prefix(std::env::temp_dir()).unwrap();
     let filter = |raw: Option<&str>| log_filter(raw.map(OsString::from)).unwrap().to_string();
@@ -224,6 +229,14 @@ fn defaults() -> BTreeMap<String, String> {
         ("DATABASE_URL", needed("DATABASE_URL")),
         ("RUST_LOG", "info".to_owned()),
         ("ZETTEL_BIND", bare.bind.to_string()),
+        (
+            "ZETTEL_AI",
+            match bare.ai {
+                Ai::On => "on",
+                Ai::Off => "off",
+            }
+            .to_owned(),
+        ),
         (
             "ZETTEL_CACHE_DIR",
             Path::new("/tmp").join(cache).display().to_string(),
@@ -308,6 +321,14 @@ fn defaults() -> BTreeMap<String, String> {
         ),
         ("ZETTEL_PUBLIC_URL", bare.public_url.origin().to_owned()),
         ("ZETTEL_SECRET_KEY", none(bare.secret_key.is_none())),
+        (
+            "ZETTEL_SECRET_KEY_BEFORE",
+            none(!keyed.is_some_and(|keys| keys.have_changed())),
+        ),
+        (
+            "ZETTEL_SECRET_KEY_BEFORE_FILE",
+            needed("ZETTEL_SECRET_KEY_BEFORE_FILE"),
+        ),
         ("ZETTEL_SECRET_KEY_FILE", needed("ZETTEL_SECRET_KEY_FILE")),
         (
             "ZETTEL_TRUSTED_PROXIES",
@@ -371,6 +392,10 @@ fn every_section_says_the_same_things_and_its_example_works() {
         } else {
             let mut vars = COMPLETE.to_vec();
             vars.insert(0, (&name, example));
+            if name == "ZETTEL_SECRET_KEY_BEFORE" {
+                // It says nothing without the one that has taken its place.
+                vars.push(("ZETTEL_SECRET_KEY", ANOTHER_KEY));
+            }
             read(&vars).unwrap_or_else(|error| panic!("{name}={example}: {error:#}"));
         }
     }
@@ -453,5 +478,30 @@ fn what_nobody_can_change_is_as_it_is_written_down() {
         let row = text.lines().find(|line| line.contains(what)).unwrap();
         let written = row.rsplit('|').nth(1).unwrap().trim().replace(',', "");
         assert_eq!(written, number, "{what}");
+    }
+}
+
+/// A bar inside of code ends a cell all the same, and what comes after it is in another column or gone.
+#[test]
+fn every_row_of_a_table_has_as_many_cells_as_its_head() {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+    let cells = |line: &str| line.replace("\\|", "").matches('|').count();
+    for path in std::fs::read_dir(docs)
+        .unwrap()
+        .map(|it| it.unwrap().path())
+    {
+        if path.extension().is_none_or(|it| it != "md") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut head = None;
+        for line in text.lines() {
+            if !line.starts_with('|') {
+                head = None;
+                continue;
+            }
+            let expected = *head.get_or_insert_with(|| cells(line));
+            assert_eq!(cells(line), expected, "{}: {line}", path.display());
+        }
     }
 }

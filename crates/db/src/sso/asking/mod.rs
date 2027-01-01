@@ -50,6 +50,9 @@
 //! somebody signs out, which it should not; or it ended the token for its own reasons in the very minutes in which the
 //! person signed out.
 //!
+//! A token that no key of the server opens is kept and set aside (`closed_at`): the key may be missing for a while, as while
+//! somebody changes it, and with it the token is as good as before.
+//!
 //! What cannot be found out keeps the person in: they are listed for admins as somebody who is not asked about, until
 //! the provider knows them again or they sign in.
 //!
@@ -83,6 +86,7 @@ mod due;
 mod note;
 mod overview;
 mod refusal;
+mod stored;
 mod turn_away;
 mod watch;
 
@@ -102,6 +106,7 @@ use due::AGAIN;
 pub use answer::Heard;
 pub use overview::AskedAbout;
 pub use refusal::Refused;
+pub use stored::{StoredToken, TokenWalk};
 pub(super) use turn_away::{can_be_back, is_still_out, let_in_again, suspend};
 
 /// How often somebody is asked about who has a way in.
@@ -206,7 +211,7 @@ pub(super) async fn keep_token(
             SET id = excluded.id, sealed = excluded.sealed, signed_in_at = excluded.signed_in_at,
                 began_at = CASE WHEN $5::timestamptz IS NULL THEN t.began_at ELSE excluded.began_at END,
                 given_at = excluded.given_at, accepted_at = NULL, accepted_age = NULL, asked_at = NULL, question = NULL, doubted_at = NULL, refused_at = NULL,
-                last_refused_at = NULL, logged_out_at = NULL, called_at = NULL, next_at = NULL
+                last_refused_at = NULL, logged_out_at = NULL, called_at = NULL, next_at = NULL, closed_at = NULL
           WHERE greatest(t.signed_in_at, t.accepted_at) <= excluded.signed_in_at",
     )
     .bind(person.issuer)

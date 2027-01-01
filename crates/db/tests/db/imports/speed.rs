@@ -8,6 +8,7 @@ use sqlx::postgres::PgPoolOptions;
 use zettel_api::{ImportStatus, PartOf};
 use zettel_db::Db;
 use zettel_db::imports::Progress;
+use zettel_test_support::fixtures::Databases;
 
 use super::support::{Stage, file, into, note, page_of, put};
 use crate::support::scope;
@@ -15,7 +16,10 @@ use crate::support::scope;
 const NOTES: i32 = 5_000;
 
 /// An import that is done, with a page for each note, and another one of the same notes that waits. Each note
-/// names the one after it.
+/// names the one after it, and an option of a property of the workspace.
+///
+/// Each row is written once, as it is to be (`Before`). One that is changed or deleted afterwards leaves what it was, which
+/// counts as read for as long as anybody in the database could still see it.
 const FILL: [&str; 6] = [
     "ALTER TABLE import_items SET (autovacuum_enabled = false)",
     "ALTER TABLE pages SET (autovacuum_enabled = false)",
@@ -30,14 +34,22 @@ const FILL: [&str; 6] = [
             $2::uuid, '{\"tags\": [], \"unlinked_attachments\": \"leave\"}', now(),
             '{\"imported\": 0, \"existing\": 0, \"skipped\": 0, \"failed\": 0, \"warnings\": []}'
        FROM blobs b, unnest(ARRAY['ready', 'done']) AS status WHERE b.state = 'archive'",
-    "WITH made AS (
+    "WITH made AS MATERIALIZED (
+       SELECT uuidv7() AS id, n FROM generate_series(1, $4::int) AS n
+     ), stored AS (
        INSERT INTO pages (workspace_id, id, space_id, position, access_list_id, title)
-       SELECT $1::uuid, uuidv7(), $2::uuid, 'd' || lpad(n::text, 4, '0'), $3::uuid, n::text
-         FROM generate_series(1, $4::int) AS n RETURNING id, title
-     ) INSERT INTO import_items (workspace_id, import_id, ordinal, source_id, title, note_type, state, page_id)
-       SELECT i.workspace_id, i.id, made.title::int, 'note' || made.title, '', 'text',
-              CASE i.status WHEN 'done' THEN 'imported' ELSE 'pending' END, made.id
-         FROM made, imports i",
+       SELECT $1::uuid, CASE WHEN $5 = 'Cancelled' THEN uuidv7() ELSE id END, $2::uuid, 'd' || lpad(n::text, 4, '0'), $3::uuid, n::text FROM made
+     ) INSERT INTO import_items (workspace_id, import_id, ordinal, source_id, title, note_type, state, page_id, needs,
+                                 links_ahead, ahead_weight, values_ahead)
+       SELECT i.workspace_id, i.id, made.n, 'note' || made.n, '', 'text',
+              CASE WHEN i.status = 'done' AND $5 <> 'Cancelled' THEN 'imported' ELSE 'pending' END, made.id,
+              '[{\"name\": \"Status\", \"kind\": \"select\", \"yields\": false, \"uses\": 1, \"options\": [\"Done\"]}]',
+              CASE WHEN ahead.waits THEN ARRAY[uuidv7()] ELSE '{}' END, CASE WHEN ahead.waits THEN 1 ELSE 0 END,
+              CASE WHEN ahead.waits THEN jsonb_build_array(
+                jsonb_build_object('value', jsonb_build_object('page', made.id, 'property', uuidv7(), 'home', uuidv7(),
+                  'cell', jsonb_build_object('pages', jsonb_build_array(uuidv7()))))) ELSE '[]' END
+         FROM made, imports i, LATERAL (SELECT i.status = 'done' AND $5 = 'Existing' AS waits) AS ahead
+        WHERE i.status = 'ready' OR $5 <> 'Nothing'",
     "INSERT INTO page_projection (workspace_id, page_id, generation, seq, writer, projector_version, blocks,
                                   search_text, projected_at)
      SELECT workspace_id, id, 1, 1, uuidv7(), 1, '[]', '', created_at FROM pages WHERE title ~ '^[0-9]+$'",
@@ -80,7 +92,7 @@ enum Before {
     Done,
     /// Their pages, each with a link to one that never came.
     Existing,
-    /// The ids that their pages were to have.
+    /// The ids that their pages were to have. The workspace has as many pages that are none of these.
     Cancelled,
 }
 
@@ -96,33 +108,34 @@ async fn a_large_import(before: Before) -> Result<()> {
         pages.team.list.0,
     ];
     let [owner, root, space, list] = ids.map(|id| id.to_string());
-    let notes = NOTES.to_string();
+    let (notes, there) = (NOTES.to_string(), format!("{before:?}"));
     let parameters: [&[&str]; 6] = [
         &[],
         &[],
         &[&workspace],
         &[&owner, &root],
-        &[&workspace, &space, &list, &notes],
+        &[&workspace, &space, &list, &notes, &there],
         &[],
     ];
+    // Somebody still sees everything as it was before, all the time. So Postgres never clears away what a change leaves, and
+    // the most is counted each time, and not only when it happens to look at a table in that moment.
+    let mut sees = stage.test_db.pool().begin().await?;
+    for sql in [
+        "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+        "SELECT count(*) FROM pages",
+    ] {
+        sqlx::query(sql).execute(&mut *sees).await?;
+    }
     for (sql, parameters) in FILL.into_iter().zip(parameters) {
         stage.test_db.run(sql, parameters).await?;
     }
-    let old: &[&str] = match before {
-        Before::Nothing => &["DELETE FROM import_items WHERE state = 'imported'"],
-        Before::Done => &[],
-        Before::Existing => {
-            &["UPDATE import_items SET links_ahead = ARRAY[uuidv7()] WHERE state = 'imported'"]
-        }
-        Before::Cancelled => &[
-            "DELETE FROM pages WHERE id IN (SELECT page_id FROM import_items WHERE state = 'imported')",
-            "UPDATE import_items SET state = 'pending' WHERE state = 'imported'",
-            "UPDATE imports SET status = 'cancelled', made = 0 WHERE status = 'done'",
-        ],
-    };
-    for sql in old {
-        sqlx::query(*sql).execute(stage.test_db.pool()).await?;
+    if before == Before::Cancelled {
+        let cancelled = "UPDATE imports SET status = 'cancelled', made = 0 WHERE status = 'done'";
+        stage.test_db.run(cancelled, &[]).await?;
     }
+    // It lacks the option that each note names.
+    let make = Databases::new(&stage.test_db, a);
+    make.property(None, "Status", "select").await?;
     // Postgres has not looked at these since they were filled either, as in an import, and may not do so in the middle.
     for sql in [
         "ALTER TABLE page_link SET (autovacuum_enabled = false)",
@@ -137,18 +150,18 @@ async fn a_large_import(before: Before) -> Result<()> {
     let owner = scope(&db, &a.owner, a.id).await?;
     let all = i64::from(NOTES);
 
-    let before = read(&pool).await?;
+    let earlier = read(&pool).await?;
     let waiting = db.imports(&owner, PartOf::default()).await?.items;
-    let shown = read(&pool).await? - before;
+    let shown = read(&pool).await? - earlier;
     ensure!(shown < 20 * all, "showing reads {shown} rows");
     let waiting = waiting
         .iter()
         .find(|it| matches!(it.status, ImportStatus::Ready { .. }));
     let import = waiting.context("none waits")?.id;
-    let before = read(&pool).await?;
+    let earlier = read(&pool).await?;
     db.start_import(&owner, import, &into(pages.team.top()))
         .await?;
-    let started = read(&pool).await? - before;
+    let started = read(&pool).await? - earlier;
     ensure!(started < 20 * all, "starting reads {started} rows");
 
     // As if all of them had been made now, and named pages that came later.
@@ -178,16 +191,17 @@ async fn a_large_import(before: Before) -> Result<()> {
     stage.test_db.run(project, &[]).await?;
     let job = db.claim_import(&stage.writer).await?;
     let job = job.context("none runs")?;
-    let before = read(&pool).await?;
+    let earlier = read(&pool).await?;
     let mut last = None;
     while let Some(linked) = db.link_import_pages(&job, last).await? {
         last = Some(linked);
     }
     assert_eq!(db.finish_import(&job).await?, Progress::Stored);
-    let finished = read(&pool).await? - before;
-    // It is 37 for each if something else still sees what they were before each change, as an ANALYZE of any table does.
-    // The rows that are gone are read again then. To read all of them for each step would be 25 more.
+    let finished = read(&pool).await? - earlier;
+    // It is 37 for each at most, with the rows that are gone, which are read again. To read all of them for each step would
+    // be 25 more.
     ensure!(finished < 40 * all, "finishing reads {finished} rows");
+    sees.rollback().await?;
     let links = stage
         .texts("SELECT source_page_id::text FROM page_link")
         .await?;

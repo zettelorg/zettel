@@ -25,12 +25,12 @@ async fn overview(root: &Person) -> Result<AiOverview, CallError> {
 }
 
 /// The one connection that there is.
-async fn connection(root: &Person) -> Result<AiConnection> {
+pub(super) async fn connection(root: &Person) -> Result<AiConnection> {
     let mut all = overview(root).await?.connections;
     all.pop().context("no connection")
 }
 
-fn paid(provider: &MockModels, key: Value) -> Value {
+pub(super) fn paid(provider: &MockModels, key: Value) -> Value {
     json!({
         "name": "Paid",
         "provider": "claude",
@@ -216,8 +216,15 @@ async fn what_somebody_asked_is_theirs_and_a_killed_server_leaves_a_question_tha
     // A question that was being answered when the server was killed: its row says that it is running.
     AssistantWorld::create(&stage.db, &a).await?;
     let asked = AssistantWorld::talk(&stage.db, &a, &a.member, stage.pages.child).await?;
+    // A question that has ended never runs again, so the row is made anew.
     let running = "UPDATE ai_turns SET state = 'running', ended_at = NULL, answer = ''";
-    assert_eq!(stage.db.run(running, &[]).await?, 1);
+    for (sql, rows) in [
+        ("ALTER TABLE ai_turns DISABLE TRIGGER ai_turns_end_once", 0),
+        (running, 1),
+        ("ALTER TABLE ai_turns ENABLE TRIGGER ai_turns_end_once", 0),
+    ] {
+        assert_eq!(stage.db.run(sql, &[]).await?, rows, "{sql}");
+    }
     stage.server.kill().await?;
     stage.server = stage.server.settings().clone().start().await?;
     let member = stage.member(&a.member)?;

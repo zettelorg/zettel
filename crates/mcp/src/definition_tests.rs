@@ -139,7 +139,8 @@ const MOST_OF_ONE: usize = 950;
 #[test]
 fn no_tool_in_short_is_long() {
     for tool in tools().all() {
-        if !tool.is_core() {
+        // What is only found is in no list, and is told whole to whoever looks for it.
+        if !tool.is_core() && !is_only_found(tool) {
             let size = serde_json::to_string(&define(tool)).unwrap();
             let size = size.chars().count();
             assert!(size <= MOST_OF_ONE, "{}: {size}", tool.name());

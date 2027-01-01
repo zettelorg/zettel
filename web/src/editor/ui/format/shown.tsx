@@ -7,6 +7,7 @@ import { useStore } from "../store";
 import { useCanEdit } from "../useCanEdit";
 import { useEditorValue } from "../useEditorValue";
 import type { LinkShows } from "../shown/link/links";
+import type { HelpDesk } from "../help/desk";
 import type { LazyFormat } from "./lazy";
 import { backToText } from "./marks";
 import { type FormatState, formattingOf, type LinkEdit, markedText } from "./range";
@@ -42,7 +43,7 @@ function BarRoom({ editor, state, hasFailed }: Omit<ShownProps, "lazy"> & { hasF
 }
 
 /** The bar over marked text, once what draws it has been fetched. Until then its place says so. */
-export function Bar({ editor, state, lazy }: ShownProps) {
+export function Bar({ editor, state, lazy, desk }: ShownProps & { desk: HelpDesk | null }) {
   const fetched = useStore(lazy.state);
   if (fetched.is === "unasked") return null;
   if (fetched.is !== "here") {
@@ -52,7 +53,7 @@ export function Bar({ editor, state, lazy }: ShownProps) {
   // One delay for the buttons of the bar: once one tooltip is open, the next is there at once.
   return (
     <TooltipProvider>
-      <FormatBar editor={editor} state={state} />
+      <FormatBar editor={editor} state={state} desk={desk} />
     </TooltipProvider>
   );
 }

@@ -7,4 +7,4 @@ import type { RelatedState } from "./RelatedState";
 /**
  * A page that a relation names, and that the reader can open.
  */
-export type RelatedPage = { page_id: PageId, title: PageTitle, icon: Icon | null, state: RelatedState, };
+export type RelatedPage = { id: PageId, title: PageTitle, icon: Icon | null, state: RelatedState, };

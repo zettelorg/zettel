@@ -15,6 +15,9 @@ use zettel_doc::embeds::embed_cases;
 use zettel_doc::engine::{ClientId, DocEngine as _, Edit, OctoEngine, TextRange};
 use zettel_doc::schema::{describe, engine_config};
 
+#[path = "help_cases.rs"]
+mod help_cases;
+
 /// Every frame on the socket of a page, in bytes and in words. The tests of `zettel-collab` keep it, and the
 /// browser's side of the socket is tested with the same.
 const FRAMES: &str = include_str!("../../../../collab/tests/frames.json");
@@ -27,6 +30,7 @@ pub(crate) fn render() -> Result<BTreeMap<String, String>> {
         ("embeds.json".to_owned(), pretty(&embed_cases())?),
         ("frames.json".to_owned(), FRAMES.to_owned()),
     ]);
+    files.insert("text-help.json".to_owned(), help_cases::render()?);
     let pages = example_pages();
     // Each under an id of its own, so that a test can put several into one document. Not a random one:
     // the bytes have to be the same every time.

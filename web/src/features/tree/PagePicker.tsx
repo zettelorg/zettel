@@ -1,8 +1,10 @@
-import { useMemo, useState } from "react";
+import { Plus } from "lucide-react";
+import { lazy, Suspense, useMemo, useState } from "react";
 
 import type { PageId, ParentRef } from "@/api/types";
-import { useMe } from "@/app/session";
-import { cx } from "@/ui";
+import { makesSpaces, whoMakesSpaces } from "@/api/spaces";
+import { useMe, useWorkspace } from "@/app/session";
+import { Button, cx, Icon } from "@/ui";
 
 import type { RowList } from "./drop-target";
 import { patchTree, subtreesOf } from "./model";
@@ -13,6 +15,37 @@ import { flatten, indexRows, placeIn, type ItemRow, type Row } from "./rows";
 import { useTreeView } from "./tree";
 import { itemProps, TreeList, type RowSlot } from "./TreeList";
 import { TreeStatus } from "./TreeStatus";
+
+// Another feature's, and that one reads this one: fetched when somebody first asks for it.
+const NewSpaceDialog = lazy(async () => ({
+  default: (await import("@/features/spaces")).NewSpaceDialog,
+}));
+
+/** Below the places, for whoever misses one. The dialog is above the one that this is in, which stays. */
+function AnotherSpace() {
+  const { name, role } = useWorkspace();
+  const [making, setMaking] = useState(false);
+  if (role === "guest") return null;
+  if (!makesSpaces[role])
+    return <p className="text-sm wrap-anywhere text-ink-muted">{whoMakesSpaces(name)}</p>;
+  return (
+    <div>
+      <Button
+        variant="ghost"
+        size="sm"
+        iconStart={<Icon icon={Plus} />}
+        onClick={() => setMaking(true)}
+      >
+        New space…
+      </Button>
+      {making && (
+        <Suspense>
+          <NewSpaceDialog onClose={() => setMaking(false)} />
+        </Suspense>
+      )}
+    </div>
+  );
+}
 
 export interface PagePickerProps {
   /** The person chose where a page is to go: the top of a space, or another page. */
@@ -39,7 +72,11 @@ function PickRow({ row, slot, onToggle }: PickRowProps) {
       className={cx(treeRow, place !== null && "cursor-pointer")}
     >
       <Twisty twist={row.twist} onToggle={() => onToggle(row.key)} />
-      {row.kind === "page" ? <PageGlyph icon={row.node.icon} /> : <GroupGlyph row={row} />}
+      {row.kind === "page" ? (
+        <PageGlyph icon={row.node.icon} kind={row.node.kind} />
+      ) : (
+        <GroupGlyph row={row} />
+      )}
       <RowTitle title={row.kind === "page" ? row.node.title : row.name} />
     </div>
   );
@@ -78,23 +115,26 @@ export function PagePicker({ onPick, exclude }: PagePickerProps) {
   if (!view.loaded || spaces === undefined)
     return <TreeStatus failed={view.failed} onRetry={() => undefined} />;
   return (
-    <TreeList
-      label="Where to"
-      list={list}
-      focused={focused}
-      onFocus={setFocused}
-      onToggle={toggle}
-      onIntent={(intent) => {
-        const place = intent.do === "activate" ? placeIn(intent.row) : null;
-        if (place !== null) onPick(place);
-      }}
-      className="h-[calc(var(--row-h)*9)] flex-none rounded-md bg-sunken px-1"
-    >
-      {(row: Row, slot: RowSlot) =>
-        row.kind === "label" ? null : (
-          <PickRow key={row.key} row={row} slot={slot} onToggle={toggle} />
-        )
-      }
-    </TreeList>
+    <div className="flex flex-col gap-2">
+      <TreeList
+        label="Where to"
+        list={list}
+        focused={focused}
+        onFocus={setFocused}
+        onToggle={toggle}
+        onIntent={(intent) => {
+          const place = intent.do === "activate" ? placeIn(intent.row) : null;
+          if (place !== null) onPick(place);
+        }}
+        className="h-[calc(var(--row-h)*9)] flex-none rounded-md bg-sunken px-1"
+      >
+        {(row: Row, slot: RowSlot) =>
+          row.kind === "label" ? null : (
+            <PickRow key={row.key} row={row} slot={slot} onToggle={toggle} />
+          )
+        }
+      </TreeList>
+      <AnotherSpace />
+    </div>
   );
 }

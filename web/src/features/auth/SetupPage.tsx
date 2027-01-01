@@ -46,7 +46,12 @@ function SetupForm({ attach, submit, problem, pending, waiting }: Setup) {
   return (
     <AuthPage
       title="Set up Zettel"
-      lead={<p>This server is new. Make its first account, which is its admin, and a workspace.</p>}
+      lead={
+        <p>
+          This server is new. Make its first account, which is its admin, and a workspace: a group
+          of people and their pages.
+        </p>
+      }
     >
       <form ref={attach} onSubmit={submit} noValidate className="grid gap-6">
         <fieldset className={group}>

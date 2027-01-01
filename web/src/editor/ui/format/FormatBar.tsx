@@ -8,10 +8,11 @@ import {
   Link,
   type LucideIcon,
   MessageSquarePlus,
+  Sparkles,
   Strikethrough,
   Underline,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
 
 import { Button, Icon, IconButton, Menu, MenuGroup, MenuItem, Tag, Tooltip } from "@/ui";
 
@@ -21,9 +22,11 @@ import { commentsOf } from "../comments/beside";
 import type { TextComments } from "../comments/talk";
 import { writeOnWords } from "../comments/words";
 import { floating, isTouch, useFloating } from "../floating";
+import { type HelpDesk, helpWithMarked } from "../help/desk";
 import { TEXT_CHOICES } from "../slash/catalogue";
 import { BLOCK_LOOKS } from "../slash/looks";
 import { runAsStep } from "../steps";
+import type { Range } from "../kept";
 import { useStore } from "../store";
 import { useEditorValue } from "../useEditorValue";
 import { colourName, COLOURS } from "./colours";
@@ -178,9 +181,50 @@ function CommentButton({ editor, comments }: { editor: Editor; comments: TextCom
   );
 }
 
+/** Opens the card with help beside the marked text. Without a language model there is no such button. */
+function HelpButton({ editor, desk }: { editor: Editor; desk: HelpDesk }) {
+  const { help } = desk;
+  const standing = useSyncExternalStore(help.subscribe, help.standing);
+  useEffect(() => help.want(), [help]);
+  if (standing.is === "off") return null;
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        iconStart={<Icon icon={Sparkles} size="sm" />}
+        onClick={() => helpWithMarked(editor, desk)}
+      >
+        Help
+      </Button>
+      {divider}
+    </>
+  );
+}
+
+const nothing = () => () => undefined;
+
+/**
+ * Whether the card with help is in place of the bar: while the person is in it, and until they mark something else. Then
+ * they can ask for help with that, or give it another look.
+ */
+function useIsHelping(editor: Editor, desk: HelpDesk | null, marked: Range | null): boolean {
+  const press = useSyncExternalStore(
+    desk?.open.subscribe ?? nothing,
+    () => desk?.open.get() ?? null,
+  );
+  if (press === null) return false;
+  const { place } = press;
+  const isSame =
+    place.is === "marked" && place.range.from === marked?.from && place.range.to === marked.to;
+  return isSame || !editor.isFocused;
+}
+
 export interface FormatBarProps {
   editor: Editor;
   state: FormatState;
+  /** Help with the text, where somebody helps. */
+  desk?: HelpDesk | null;
 }
 
 /**
@@ -188,8 +232,9 @@ export interface FormatBarProps {
  * comment on it. Each button has a key of its own, and Alt and F10 put the focus in the bar. Who
  * may comment on the page and not change it gets that button alone, and who may only read no bar.
  */
-export function FormatBar({ editor, state }: FormatBarProps) {
+export function FormatBar({ editor, state, desk = null }: FormatBarProps) {
   const { marked } = useEditorValue(editor, formattingOf);
+  const isHelping = useIsHelping(editor, desk, marked);
   const isMarking = useStore(state.isMarking);
   const editing = useStore(state.editing);
   const focusAsked = useStore(state.focusBar);
@@ -211,7 +256,8 @@ export function FormatBar({ editor, state }: FormatBarProps) {
   useEffect(() => {
     if (focusAsked > 0) bar.current?.querySelector("button")?.focus();
   }, [focusAsked]);
-  if (marked === null || isMarking || editing !== null || may === "nothing") return null;
+  if (marked === null || isHelping || isMarking || editing !== null || may === "nothing")
+    return null;
   return (
     <div
       ref={attach}
@@ -222,6 +268,7 @@ export function FormatBar({ editor, state }: FormatBarProps) {
       onKeyDown={(event) => onBarKey(event, editor)}
       className={`${floating} flex max-w-[calc(100vw-24px)] items-center gap-0.5 overflow-x-auto rounded-md border border-line bg-surface p-1 text-sm shadow-md`}
     >
+      {may !== "comment" && desk !== null && <HelpButton editor={editor} desk={desk} />}
       {may !== "comment" && <Looks editor={editor} state={state} />}
       {may === "all" && divider}
       {may !== "edit" && comments !== null && <CommentButton editor={editor} comments={comments} />}

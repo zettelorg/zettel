@@ -7,14 +7,17 @@ use proptest::prelude::*;
 use zettel_api::{PageId, SpaceId, UserId};
 use zettel_find::constants::{BY_PERSON, PLACES};
 use zettel_find::{
-    Alternative, Authorship, BodyMatch, Days, Favourite, Form, Pattern, PhraseWord, Score, Seen,
-    Share, Stage, Standing, Step, Term, Title, TitleIndex, TitleRow, Typing, WordEnd, nearness,
-    strength,
+    Alternative, Authorship, BodyMatch, Days, Evidence, Favourite, Form, Judged, Pattern,
+    PhraseWord, Proof, Seen, Share, Stage, Standing, Step, Term, TermSet, Times, Title, TitleIndex,
+    TitleRow, Typing, WordEnd, match_title, nearness, strength,
 };
 use zettel_index::{Asker, Filters, LookIn, People, Tag};
-use zettel_text::{PageToken, Place, TitleWord, page_tokens, title_words};
+use zettel_text::{
+    Block, BlockKind, PageToken, Place, TitleWord, form_tokens, kin_tokens, page_tokens,
+    title_words,
+};
 
-use crate::support::{Sheet, asker, day, id, index, lists};
+use crate::support::{Sheet, asker, day, id, index, lists, lists_without_comments, tag_name};
 
 const TODAY: i64 = 1_000;
 
@@ -34,18 +37,19 @@ fn sheets() -> impl Strategy<Value = Vec<Sheet>> {
         words(4),
         prop::collection::vec(words(2), 0..3),
         prop::collection::vec(words(7), 0..4),
+        prop::collection::vec(words(3), 0..2),
     );
     let facts = (
-        0..4_u32,
+        (0..4_u32, prop::option::of(any::<prop::sample::Index>())),
         0..3_u32,
         0..3_u32,
         prop::collection::vec(0..3_u32, 0..3),
         0..5_i64,
         0..5_i64,
     );
-    let sheet = (texts, facts).prop_map(|((title, names, blocks), facts)| {
-        let (list, space, author, tags, edited, created) = facts;
-        Sheet {
+    let sheet = (texts, facts).prop_map(|((title, names, blocks, comments), facts)| {
+        let ((list, parent), space, author, tags, edited, created) = facts;
+        let sheet = Sheet {
             list,
             space,
             author,
@@ -55,14 +59,25 @@ fn sheets() -> impl Strategy<Value = Vec<Sheet>> {
             title,
             names,
             blocks,
+            comments,
             ..Sheet::default()
-        }
+        };
+        (sheet, parent)
     });
-    prop::collection::vec(sheet, 1..25).prop_map(|mut sheets| {
-        for (number, sheet) in (0..).zip(&mut sheets) {
-            sheet.number = number;
-        }
-        sheets
+    prop::collection::vec(sheet, 1..25).prop_map(|sheets| {
+        // No page has the id that is all zeros.
+        let numbered = (1..).zip(sheets);
+        let sheets = numbered.map(|(number, (sheet, parent))| {
+            // Under one of the pages before it, so nothing leads back to itself.
+            let before = usize::try_from(number - 1).unwrap();
+            let parent = parent.filter(|_| before > 0);
+            Sheet {
+                number,
+                parent: parent.map(|at| 1 + u32::try_from(at.index(before)).unwrap()),
+                ..sheet
+            }
+        });
+        sheets.collect()
     })
 }
 
@@ -158,7 +173,18 @@ struct Scan(Vec<PageToken>);
 impl Scan {
     fn new(sheet: &Sheet) -> Self {
         let names = sheet.names.iter().map(String::as_str);
-        Self(page_tokens(&sheet.title, names, sheet.body()).collect())
+        let block = |kind| move |text| Block { kind, text };
+        let tags = sheet.tags.iter().map(|tag| tag_name(*tag));
+        let comments = sheet.comments.iter().map(String::as_str);
+        let blocks = tags.map(block(BlockKind::Tag)).chain(sheet.body());
+        let blocks = blocks.chain(comments.map(block(BlockKind::Comment)));
+        Self(page_tokens(&sheet.title, names, blocks).collect())
+    }
+
+    /// The same without what is somewhere else.
+    fn only(&self, place: Place) -> Self {
+        let tokens = self.0.iter().filter(|token| token.place == place);
+        Self(tokens.cloned().collect())
     }
 
     /// Every place of a word. One place can have it twice, as two tokens.
@@ -174,6 +200,14 @@ impl Scan {
         tokens.map(|token| token.position).collect()
     }
 
+    /// Every place of any of these tokens.
+    fn any(&self, tokens: &[String]) -> (Vec<u32>, usize) {
+        let found = self.0.iter().filter(|token| tokens.contains(&token.lexeme));
+        let places: Vec<u32> = found.map(|token| token.position).collect();
+        let count = places.len();
+        (places, count)
+    }
+
     /// Where a form is, and how often.
     fn form(&self, form: &Form, inside_names: bool) -> (Vec<u32>, usize) {
         match form {
@@ -182,19 +216,10 @@ impl Scan {
                 let count = places.len();
                 (places, count)
             }
-            Form::Stem(stem) => {
-                let token = |token: &&PageToken| {
-                    token.lexeme == *stem || token.lexeme.strip_prefix('~') == Some(stem.as_str())
-                };
-                let places: Vec<u32> = self
-                    .0
-                    .iter()
-                    .filter(token)
-                    .map(|token| token.position)
-                    .collect();
-                let count = places.len();
-                (places, count)
-            }
+            Form::Stem(form) => self.any(&form_tokens(form)),
+            Form::Akin(word) => self.any(&kin_tokens(word)),
+            // Only a title is shortened like that.
+            Form::Initials(_) => (Vec::new(), 0),
             Form::Phrase(words) => {
                 let has = |start: &u32, PhraseWord { offset, pattern }: &PhraseWord| {
                     let at = start + u32::try_from(*offset).unwrap();
@@ -216,12 +241,28 @@ impl Scan {
         }
     }
 
-    fn term(&self, term: &Term, is_by_person: bool) -> (Vec<u32>, Share) {
-        let mut best = if is_by_person { BY_PERSON } else { Share::NONE };
+    fn term(&self, term: &Term, is_by_person: bool) -> (Vec<u32>, Option<Proof>) {
+        let by_person = Proof::new(Evidence::Whole, BY_PERSON);
+        let mut best = is_by_person.then_some(by_person);
         let mut places = Vec::new();
-        for Alternative { form, credit } in &term.alternatives {
-            let (at, times) = self.form(form, term.typed.is_some());
-            best = best.max(strength(times, *credit));
+        let count = |scan: &Self, form| {
+            let (_, count) = scan.form(form, term.typed.is_some());
+            u32::try_from(count).unwrap()
+        };
+        let [headings, tags, comments] =
+            [Place::Heading, Place::Tag, Place::Comment].map(|place| self.only(place));
+        for Alternative { form, proof } in &term.alternatives {
+            let (at, _) = self.form(form, term.typed.is_some());
+            let times = Times {
+                all: count(self, form),
+                headings: count(&headings, form),
+                tags: count(&tags, form),
+                comments: count(&comments, form),
+            };
+            best = best
+                .into_iter()
+                .chain(strength(times, *proof))
+                .reduce(Proof::or);
             places.extend(at);
         }
         (places, best)
@@ -278,15 +319,28 @@ impl Scan {
             per_term.push(best);
         }
         let in_text = self.0.iter().filter(|token| match token.place {
-            Place::Title | Place::Name => false,
+            Place::Title | Place::Name | Place::Tag | Place::Comment => false,
             Place::Heading | Place::Text => true,
         });
         let in_text: BTreeSet<u32> = in_text.map(|token| token.position).collect();
+        let words = u32::try_from(in_text.len()).unwrap();
+        // No text here is longer than a passage, so it has whatever the text has, and whoever made it.
+        let mut passage = TermSet::NONE;
+        for (at, proof) in per_term.iter().enumerate() {
+            if proof.is_some() {
+                passage.insert(at);
+            }
+        }
         BodyMatch {
             per_term,
             nearness: nearness(seen, &step.terms),
             verbatim: self.verbatim(step),
-            words: u32::try_from(in_text.len()).unwrap(),
+            words,
+            passage: if terms.len() > 1 {
+                passage
+            } else {
+                TermSet::ALL
+            },
         }
     }
 
@@ -312,8 +366,64 @@ fn standing(sheet: &Sheet, asker: &Asker) -> Standing {
     }
 }
 
+/// What the browser knows of a page.
+fn only_names(sheet: Sheet) -> Sheet {
+    Sheet {
+        blocks: Vec::new(),
+        comments: Vec::new(),
+        tags: Vec::new(),
+        ..sheet
+    }
+}
+
+fn sheet_of(sheets: &[Sheet], number: u32) -> &Sheet {
+    let found = sheets.iter().find(|sheet| sheet.number == number);
+    found.unwrap()
+}
+
+/// The terms that a page above has in its title for sure, as far up as every page may be read.
+fn above(step: &Step, sheets: &[Sheet], sheet: &Sheet, readable: &BTreeSet<u32>) -> TermSet {
+    let mut found = TermSet::NONE;
+    let is_whole_title = matches!(step.stage, Stage::Title | Stage::InTitle);
+    if is_whole_title || step.terms.required().count() < 2 {
+        return found;
+    }
+    let get = |number: Option<u32>| {
+        let sheet = sheet_of(sheets, number?);
+        readable.contains(&sheet.list).then_some(sheet)
+    };
+    let mut next = get(sheet.parent);
+    while let Some(sheet) = next {
+        for name in std::iter::once(&sheet.title).chain(&sheet.names) {
+            let words = title_words(name);
+            let texts: Vec<_> = words.words.iter().map(TitleWord::text).collect();
+            let joined = words.joined.iter();
+            let joined = joined.map(|joined| (joined.text.as_str(), joined.words.clone()));
+            let title = Title {
+                words: &texts,
+                joined: &joined.collect::<Vec<_>>(),
+                accented: &words.accented(name),
+            };
+            let proofs = match_title(&step.terms, title).per_term;
+            for (at, (proof, term)) in proofs.iter().zip(&step.terms.terms).enumerate() {
+                let is_sure = proof.is_some_and(|proof| proof.evidence().is_sure());
+                if term.is_required() && is_sure {
+                    found.insert(at);
+                }
+            }
+        }
+        next = get(sheet.parent);
+    }
+    found
+}
+
 /// The best score of a page by all it is called.
-fn judge(step: &Step, sheet: &Sheet, body: Option<&BodyMatch>, asker: &Asker) -> Option<Score> {
+fn judge(
+    step: &Step,
+    sheet: &Sheet,
+    page: (Option<&BodyMatch>, TermSet),
+    asker: &Asker,
+) -> Option<Judged> {
     let called = std::iter::once(&sheet.title).chain(&sheet.names);
     let scores = called.filter_map(|name| {
         let words = title_words(name);
@@ -325,10 +435,11 @@ fn judge(step: &Step, sheet: &Sheet, body: Option<&BodyMatch>, asker: &Asker) ->
         let title = Title {
             words: &texts,
             joined: &joined.collect::<Vec<_>>(),
+            accented: &words.accented(name),
         };
-        step.judge(name, title, body, standing(sheet, asker))
+        step.judge(name, title, page, standing(sheet, asker))
     });
-    scores.max()
+    scores.max_by_key(|judged| judged.score)
 }
 
 proptest! {
@@ -342,12 +453,21 @@ proptest! {
         readable in prop::collection::btree_set(0..4_u32, 1..5),
         limits in limits(),
         titles_only in prop::bool::weighted(0.25),
+        is_told in prop::bool::weighted(0.75),
         parts in 1_usize..4,
     ) {
         let index = index(&sheets, parts);
         let people = [(0, "mara"), (1, "marathon"), (1, "runner")];
         let names = people.map(|(user, name)| (UserId(id(user)), name));
-        let view = index.view(&lists(readable.iter().copied()), People::new(names)).unwrap();
+        let readable_lists = readable.iter().copied();
+        let (lists, sheets) = if is_told {
+            (lists(readable_lists), sheets)
+        } else {
+            // As if nobody had said anything.
+            let silent = sheets.into_iter().map(|sheet| Sheet { comments: Vec::new(), ..sheet });
+            (lists_without_comments(readable_lists), silent.collect())
+        };
+        let view = index.view(&lists, People::new(names)).unwrap();
         let typing = if finished { Typing::Finished } else { Typing::InProgress };
         let look_in = if titles_only { LookIn::Titles } else { LookIn::Everything };
         let filters = limits.filters(look_in);
@@ -356,7 +476,7 @@ proptest! {
         while let Some(step) = search.next(0).unwrap() {
             let is_title = match step.stage {
                 Stage::Title | Stage::InTitle => true,
-                Stage::Typed | Stage::InParts | Stage::Inside | Stage::Respelled | Stage::OneDropped | Stage::TwoDropped | Stage::Rarest => false,
+                Stage::Typed | Stage::InParts | Stage::Inside | Stage::Respelled | Stage::SomeMissing => false,
             };
             let mut expected = BTreeMap::new();
             for sheet in &sheets {
@@ -365,17 +485,18 @@ proptest! {
                     continue;
                 }
                 let body = (!titles_only && !is_title).then(|| scan.body(&step, sheet, &people));
-                if let Some(score) = judge(&step, sheet, body.as_ref(), &asker) {
-                    expected.insert(id(sheet.number), (score, body));
+                let above = above(&step, &sheets, sheet, &readable);
+                if let Some(judged) = judge(&step, sheet, (body.as_ref(), above), &asker) {
+                    expected.insert(id(sheet.number), (judged, body, above));
                 }
             }
             let mut found = BTreeMap::new();
             let mut matches = search.find(&step).unwrap();
             for candidate in matches.next_candidates().unwrap() {
-                let number = usize::try_from(candidate.page.0.as_u128()).unwrap();
-                let score = judge(&step, &sheets[number], candidate.body.as_ref(), &asker);
-                if let Some(score) = score {
-                    found.insert(candidate.page.0, (score, candidate.body));
+                let number = u32::try_from(candidate.page.0.as_u128()).unwrap();
+                let page = (candidate.body.as_ref(), candidate.above);
+                if let Some(judged) = judge(&step, sheet_of(&sheets, number), page, &asker) {
+                    found.insert(candidate.page.0, (judged, candidate.body, candidate.above));
                 }
             }
             prop_assert!(!matches.has_more());
@@ -387,14 +508,14 @@ proptest! {
     #[test]
     fn titles_are_found_as_in_the_browser(sheets in sheets(), text in query(), parts in 1_usize..4) {
         let sheets: Vec<Sheet> =
-            sheets.into_iter().map(|sheet| Sheet { blocks: Vec::new(), ..sheet }).collect();
+            sheets.into_iter().map(only_names).collect();
         let mut titles = TitleIndex::default();
         titles.replace(sheets.iter().map(|sheet| TitleRow {
             number: sheet.number,
             title: sheet.title.clone(),
             names: sheet.names.clone(),
             age: Days::new(f64::from(i32::try_from(TODAY - sheet.edited).unwrap())),
-            above: None,
+            above: sheet.parent,
         }));
         let in_browser: Vec<u32> = titles.search(&text).iter().map(|hit| hit.number).collect();
 
@@ -407,13 +528,13 @@ proptest! {
         // word. So both get the counts of the browser.
         let mut steps = zettel_find::Steps::new(&text, Typing::InProgress, &titles);
         let mut found = zettel_find::Found::<u32>::default();
-        while let Some(step) = steps.next(found.len(), &titles) {
+        while let Some(step) = steps.next(found.sure(), &titles) {
             found.begin(step.clone());
             for candidate in search.find(&step).unwrap().next_candidates().unwrap() {
                 let number = u32::try_from(candidate.page.0.as_u128()).unwrap();
-                let sheet = &sheets[usize::try_from(number).unwrap()];
-                if let Some(score) = judge(&step, sheet, None, &asker) {
-                    found.add(number, score, zettel_find::FoundBy::Title);
+                let sheet = sheet_of(&sheets, number);
+                if let Some(judged) = judge(&step, sheet, (None, candidate.above), &asker) {
+                    found.add(number, judged, zettel_find::FoundBy::Title);
                 }
             }
         }

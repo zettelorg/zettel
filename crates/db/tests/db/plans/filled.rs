@@ -19,6 +19,9 @@ use crate::support::{principal, program, scope, session_hash};
 /// See its comments for how much there is of each thing.
 const FILL: &str = include_str!("filled.sql");
 
+/// A database, and a property that every page has a value of.
+const DATABASES: &str = include_str!("databases.sql");
+
 const HERE: &str =
     "INSERT INTO here SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7::uuid,
                                             $8::uuid, $9::uuid, $10::uuid, $11::uuid";
@@ -120,6 +123,7 @@ impl Filled {
             .run(HERE, &ids.each_ref().map(String::as_str))
             .await?;
         test_db.load(FILL).await?;
+        test_db.load(DATABASES).await?;
         let tree = Tree::new(&test_db, a);
         let [low, high] = [
             tree.page(pages.team.top(), "Low").await?,

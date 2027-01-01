@@ -1,16 +1,29 @@
 import { Outlet, useParams, useRouter } from "@tanstack/react-router";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
+import type { Offered, WorkspaceId, WorkspaceSummary } from "@/api/types";
 import { BodyNotices, loadEditor } from "@/editor";
+import { newSpace } from "@/lib/new-space";
+import { storedNames } from "@/lib/storage";
 import { AppShell } from "@/ui";
 
 import { homeWorkspace } from "../landing";
 import { ShellFrame } from "../landmark";
-import { type PanelPlace, PanelSlotPlace } from "../panel-slot";
-import { useMe } from "../session";
+import { type PanelPlace, PanelSlotPlace, type PanelWidth } from "../panel-slot";
+import { useMe, WorkspaceScope } from "../session";
 import { SidebarSlotTargets } from "../sidebar-slot";
 import { TopbarSlotTarget } from "../topbar-slot";
 import { AccountMenu } from "./AccountMenu";
+import { AskRow } from "./ask-row";
+import { AssistantPanel } from "./assistant-panel";
 import { AwayFinder } from "./away-finder";
 import { usePageIntent } from "./page-intent";
 import { NoWorkspaceSidebar, WorkspaceSidebar } from "./sidebars";
@@ -23,6 +36,28 @@ const IDLE_AT_LATEST_MS = 3000;
 const NewWorkspaceDialog = lazy(async () => ({
   default: (await import("@/features/auth")).NewWorkspaceDialog,
 }));
+
+const NewSpaceDialog = lazy(async () => ({
+  default: (await import("@/features/spaces")).NewSpaceDialog,
+}));
+
+/**
+ * The dialog for a new space of `workspace`, whoever asked for it. It stays when the menu or the drawer that did is gone, and
+ * goes with the workspace: what was typed would become a space of another one.
+ */
+function NewSpace({ workspace }: { workspace: WorkspaceSummary | undefined }) {
+  const asked = useSyncExternalStore(newSpace.subscribe, newSpace.get);
+  const here = workspace?.id;
+  useEffect(() => newSpace.close, [here]);
+  if (workspace === undefined || asked !== here) return null;
+  return (
+    <WorkspaceScope value={workspace}>
+      <Suspense>
+        <NewSpaceDialog onClose={newSpace.close} says />
+      </Suspense>
+    </WorkspaceScope>
+  );
+}
 
 /**
  * The drawer of a narrow screen. A move to another screen closes it. Asking again for what is
@@ -56,26 +91,59 @@ function useEditorAhead(): void {
   }, []);
 }
 
+interface Panel {
+  id: string;
+  label: string;
+  width: PanelWidth;
+}
+
 /**
- * The panel beside the screen, which is there while a screen asks for it (`PanelSlot`). What is
- * drawn in it is the screen's. `room` is what the shell gets as its panel, or nothing.
+ * The panel beside the screen, which is there while somebody asks for it (`PanelSlot`): the screen,
+ * or the assistant. What is drawn in it is theirs. `room` is what the shell gets as its panel, or
+ * nothing.
  */
 function usePanel() {
-  const [label, setLabel] = useState<string | null>(null);
+  // In the order in which they were asked for. The last one is shown.
+  const [asked, setAsked] = useState<readonly Panel[]>([]);
   const [target, setTarget] = useState<HTMLElement | null>(null);
-  const show = useCallback((name: string) => {
-    setLabel(name);
-    return () => setLabel(null);
+  const show = useCallback<PanelPlace["show"]>((id, label, width) => {
+    setAsked((all) => [...all, { id, label, width }]);
+    return () => setAsked((all) => all.filter((one) => one.id !== id));
   }, []);
-  const place = useMemo<PanelPlace>(() => ({ target, show }), [target, show]);
+  const top = asked.at(-1);
+  const shown = top?.id ?? null;
+  const place = useMemo<PanelPlace>(() => ({ target, shown, show }), [target, shown, show]);
   const room =
-    label === null
+    top === undefined
       ? {}
       : {
-          panelLabel: label,
+          panelLabel: top.label,
+          panelWidth: top.width,
           panel: <div ref={setTarget} className="flex min-h-0 flex-1 flex-col" />,
         };
   return { place, room };
+}
+
+/**
+ * The assistant, for those who can have one. Its code is loaded when somebody opens it first, or when
+ * a question was being answered as this tab was loaded anew, and it stays on every screen from then
+ * on: a question goes on there. The panel is that of the open workspace.
+ */
+function useAssistant(workspace: WorkspaceSummary | undefined, server: Offered) {
+  const [openIn, setOpenIn] = useState<WorkspaceId | null>(null);
+  const [isWanted, setWanted] = useState(() => storedNames("asking:", "sessionStorage").length > 0);
+  const close = useCallback(() => setOpenIn(null), []);
+  const here = workspace === undefined || workspace.role === "guest" ? null : workspace.id;
+  if (server === "off") return { row: null, assistant: null };
+  const isShown = here !== null && openIn === here;
+  const toggle = () => {
+    setWanted(true);
+    setOpenIn(isShown ? null : here);
+  };
+  return {
+    row: here === null ? null : <AskRow open={isShown} onToggle={toggle} />,
+    assistant: isWanted && <AssistantPanel here={here} open={isShown} onClose={close} />,
+  };
 }
 
 /**
@@ -101,6 +169,7 @@ export function Shell() {
   const [creating, setCreating] = useState(false);
   const newWorkspace = useCallback(() => setCreating(true), []);
   const panel = usePanel();
+  const { row, assistant } = useAssistant(open, me.ai);
   usePageIntent();
   useEditorAhead();
   usePlaceKept();
@@ -127,6 +196,7 @@ export function Shell() {
                       actionsPlace={setActions}
                       treePlace={setTree}
                       onNewWorkspace={newWorkspace}
+                      ask={row}
                     />
                   )}
                 </>
@@ -150,10 +220,12 @@ export function Shell() {
               <BodyNotices />
               <Outlet />
             </AppShell>
+            {assistant}
             {open === undefined && <AwayFinder workspace={home} />}
+            <NewSpace workspace={workspace} />
             {creating && (
               <Suspense>
-                <NewWorkspaceDialog onClose={() => setCreating(false)} />
+                <NewWorkspaceDialog present={workspace} onClose={() => setCreating(false)} />
               </Suspense>
             )}
           </PanelSlotPlace>

@@ -1,3 +1,4 @@
+import { assistant } from "./done-before-assistant";
 import { databases } from "./done-before-databases";
 import { asked, link, never, nothing, secret, type Again, type Change } from "./done-before-kinds";
 import { ApiError, DoneBefore } from "./errors";
@@ -14,8 +15,6 @@ import { itemsOf } from "./list";
 import type { RequestInput, RouteKey } from "./request";
 import type {
   ApiRoutes,
-  AiConnectionId,
-  AiConversationId,
   GroupId,
   LoginRequest,
   Made,
@@ -39,10 +38,6 @@ const idOf = {
   space: (made: Made | null) => (made?.kind === "space" ? made.space_id : undefined),
   tag: (made: Made | null) => (made?.kind === "tag" ? made.tag_id : undefined),
   group: (made: Made | null) => (made?.kind === "group" ? made.group_id : undefined),
-  connection: (made: Made | null) =>
-    made?.kind === "ai_connection" ? made.connection_id : undefined,
-  conversation: (made: Made | null) =>
-    made?.kind === "ai_conversation" ? made.conversation_id : undefined,
   thread: (made: Made | null) => (made?.kind === "thread" ? made.thread_id : undefined),
   comment: (made: Made | null) => (made?.kind === "comment" ? made.comment_id : undefined),
   link: (made: Made | null) => (made?.kind === "public_link" ? made.public_link_id : undefined),
@@ -51,25 +46,6 @@ const idOf = {
 async function workspace(ask: Ask, workspace_id: WorkspaceId | undefined) {
   if (workspace_id === undefined) return undefined;
   return ask("GET /api/workspaces/{workspace_id}", { path: { workspace_id } });
-}
-
-async function connection(ask: Ask, connection_id: AiConnectionId | undefined) {
-  const { connections } = await ask("GET /api/admin/assistant", {});
-  return connections.find(({ id }) => id === connection_id);
-}
-
-/** A conversation with the assistant, in the list of the caller's own. */
-async function conversation(
-  ask: Ask,
-  workspace_id: WorkspaceId,
-  conversation_id: AiConversationId | undefined,
-) {
-  const all = await itemsOf(
-    ask("GET /api/workspaces/{workspace_id}/assistant/conversations", {
-      path: { workspace_id },
-    }),
-  );
-  return all.find(({ id }) => id === conversation_id);
 }
 
 async function page(ask: Ask, workspace_id: WorkspaceId, page_id: PageId | undefined) {
@@ -153,8 +129,8 @@ async function signIn(ask: Ask, { email, password }: Pick<LoginRequest, "email" 
 
 /** `tsc` fails here on a route without an entry, so a new change says where its answer is. */
 const answers: { [Route in Change]: Again<Route> } = {
+  ...assistant,
   ...databases,
-  "DELETE /api/admin/assistant/connections/{connection_id}": nothing,
   "DELETE /api/auth/connect": never,
   "DELETE /api/me/sessions": nothing,
   "DELETE /api/me/sessions/{session_id}": nothing,
@@ -162,8 +138,6 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/admin/sso/scim": nothing,
   "DELETE /api/admin/workspaces/{workspace_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}": nothing,
-  "DELETE /api/workspaces/{workspace_id}/assistant/agreement": nothing,
-  "DELETE /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": async ({
     ask,
@@ -199,10 +173,6 @@ const answers: { [Route in Change]: Again<Route> } = {
   },
   "PATCH /api/workspaces/{workspace_id}": ({ ask, input }) =>
     workspace(ask, input.path.workspace_id),
-  "PATCH /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}": ({
-    ask,
-    input: { path },
-  }) => conversation(ask, path.workspace_id, path.conversation_id),
   "PATCH /api/workspaces/{workspace_id}/groups/{group_id}": ({ ask, input: { path } }) =>
     group(ask, path.workspace_id, path.group_id),
   "PATCH /api/workspaces/{workspace_id}/members/{user_id}": async ({ ask, input }) => {
@@ -211,6 +181,13 @@ const answers: { [Route in Change]: Again<Route> } = {
       ask("GET /api/workspaces/{workspace_id}/members", { path: { workspace_id } }),
     );
     return all.find((member) => member.user_id === user_id);
+  },
+  "PATCH /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}": async ({
+    ask,
+    input: { path },
+  }) => {
+    const link = (await linksOf(ask, path)).find(({ id }) => id === path.link_id);
+    return link && { link };
   },
   "PATCH /api/workspaces/{workspace_id}/pages/{page_id}": editedPage,
   "PATCH /api/workspaces/{workspace_id}/spaces/{space_id}": ({ ask, input: { path } }) =>
@@ -237,12 +214,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/admin/sso/scim/held": nothing,
   "POST /api/admin/sso/scim/secret": secret,
   "POST /api/admin/sso/rules/preview": never,
-  "POST /api/admin/assistant/connections": ({ ask, made }) =>
-    connection(ask, idOf.connection(made)),
-  "POST /api/admin/assistant/connections/{connection_id}/check": never,
   "POST /api/workspaces": ({ ask, made }) => workspace(ask, idOf.workspace(made)),
-  "POST /api/workspaces/{workspace_id}/assistant/conversations": ({ ask, input, made }) =>
-    conversation(ask, input.path.workspace_id, idOf.conversation(made)),
   "POST /api/workspaces/{workspace_id}/groups": ({ ask, input, made }) =>
     group(ask, input.path.workspace_id, idOf.group(made)),
   "POST /api/workspaces/{workspace_id}/imports/{import_id}/start": ({ ask, input: { path } }) =>
@@ -250,6 +222,9 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/invites": secret,
   "POST /api/workspaces/{workspace_id}/invites/{invite_id}/link": link,
   "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover": nothing,
+  // Nobody knows which one it was, and what it says is gone with that. Asking again is another one.
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/text-help": never,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/text-help/{help_id}/stop": nothing,
   "POST /api/workspaces/{workspace_id}/pages": ({ ask, input, made }) =>
     page(ask, input.path.workspace_id, idOf.page(made)),
   // Several pages are moved, brought back and tagged at once by programs alone.
@@ -320,10 +295,6 @@ const answers: { [Route in Change]: Again<Route> } = {
     };
   },
   "PUT /api/me/password": asked,
-  "PUT /api/admin/assistant/connections/{connection_id}": ({ ask, input }) =>
-    connection(ask, input.path.connection_id),
-  "PUT /api/workspaces/{workspace_id}/assistant/agreement": nothing,
-  "PUT /api/workspaces/{workspace_id}/assistant/settings": nothing,
   "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": ({
     ask,
     input: { path },
@@ -342,10 +313,6 @@ const answers: { [Route in Change]: Again<Route> } = {
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body": never,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/favorite": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/markdown": never,
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}": async ({
-    ask,
-    input: { path },
-  }) => (await linksOf(ask, path)).find((link) => link.id === path.link_id),
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": ({ ask, input }) =>
     tagsOf(ask, input.path),
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}":
@@ -367,9 +334,9 @@ const answers: { [Route in Change]: Again<Route> } = {
   },
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": never,
   "PUT /api/workspaces/{workspace_id}/public-links": nothing,
-  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": levelSet,
   "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/assistant": ({ ask, input }) =>
     space(ask, input.path.workspace_id, input.path.space_id),
+  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": levelSet,
 };
 
 /** The same table for a route that may be any. */

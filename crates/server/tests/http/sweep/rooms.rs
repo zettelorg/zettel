@@ -63,6 +63,12 @@ const WITHOUT_THEIR_SNAPSHOT: &str = "SELECT DISTINCT d.page_id::text FROM page_
 ///
 /// Whoever compares rows takes the first ones after this: what is settled later would look like a change, for good.
 pub(super) async fn until_settled(app: &App, db: &TestDb) -> Result<()> {
+    // What is asked of the assistant goes on after its answer. No table says that of all of it: help with a text that waits
+    // for its go-ahead has left nothing anywhere, and takes its part of the day later.
+    until("the assistant has done what it was asked for", async || {
+        Ok(!app.is_assistant_at_work())
+    })
+    .await?;
     let Ok(state) = app.state() else {
         return Ok(());
     };

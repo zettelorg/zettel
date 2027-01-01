@@ -2,9 +2,11 @@
 
 mod access_ends;
 mod assistant;
+mod assistant_answers;
 mod command_line;
 mod content;
 mod database_gone;
+mod databases;
 mod deleting;
 #[cfg(test)]
 mod desk;
@@ -18,6 +20,7 @@ mod harness;
 mod imports;
 mod mcp;
 mod memory;
+mod mentions;
 mod new_server;
 mod once;
 mod operator;
@@ -25,6 +28,7 @@ mod pages;
 mod previews;
 mod public;
 mod search;
+mod secret_key;
 mod sent_again;
 mod settings;
 mod several;

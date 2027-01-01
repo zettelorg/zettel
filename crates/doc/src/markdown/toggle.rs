@@ -58,6 +58,30 @@ pub(super) fn begin(html: &str) -> Option<(Cow<'_, str>, &str)> {
     Some((markdown_of(summary), after))
 }
 
+/// Some HTML in pieces: the beginnings and ends of toggles that a parser finds in it, and what stands between those.
+pub(super) fn pieces(html: &str) -> Vec<(&str, bool)> {
+    let (mut pieces, mut other, mut rest) = (Vec::new(), html, html);
+    while !rest.is_empty() {
+        let (after, is_toggle) = match begin(rest) {
+            Some((_, after)) => (after, true),
+            None => {
+                let (line, after) = split_line(rest);
+                (after, line.trim() == END)
+            }
+        };
+        if is_toggle {
+            let (before, _) = other.split_at(other.len() - rest.len());
+            let (toggle, _) = rest.split_at(rest.len() - after.len());
+            pieces.extend([(before, false), (toggle, true)]);
+            other = after;
+        }
+        rest = after;
+    }
+    pieces.push((other, false));
+    pieces.retain(|(piece, _)| !piece.is_empty());
+    pieces
+}
+
 /// The first line without its end, and the others.
 pub(super) fn split_line(text: &str) -> (&str, &str) {
     text.split_once('\n').unwrap_or((text, ""))

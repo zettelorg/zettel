@@ -1,0 +1,135 @@
+What the report says:
+1 canvas
+1 files
+3 folder
+9 note
+2 comment_removed
+1 unknown_callout
+3 custom_task_state
+3 formula_as_text
+1 drawing_as_text
+2 included_note_as_link
+6 anchor_lost
+1 remote_image_as_link
+1 address_as_text
+3 link_unresolved
+3 hidden_files
+1 properties_as_table
+1 front_matter_as_code
+1 footnote_as_text
+1 html_as_text
+1 callout_as_toggle
+1 picture_moved
+
+# "Imported from Obsidian" the root made
+    # "Archive" /Archive/ imported
+        # "2023" /Archive/2023/ imported
+            # "Soup" /Archive/2023/Soup.md imported
+              paragraph {"text":[{"marks":[],"text":"Another soup, further down.","type":"text"}]}
+    # "Kitchen" /Kitchen/ imported
+        # "Café" /Kitchen/Café.md imported
+          paragraph {"text":[{"marks":[],"text":"Café – good","type":"text"}]}
+        # "Soup" /Kitchen/Soup.md imported
+          paragraph {"text":[{"marks":[],"text":"How","type":"text"}]}
+          todo {"state":"open","text":[{"marks":[],"text":"salt","type":"text"}]}
+          todo {"state":"done","text":[{"marks":[],"text":"water","type":"text"}]}
+          todo {"state":"open","text":[{"marks":[],"text":"onions","type":"text"}]}
+          todo {"state":"open","text":[{"marks":[],"text":"garlic","type":"text"}]}
+          todo {"state":"open","text":[{"marks":[],"text":"pepper","type":"text"}]}
+          callout {"color":"green","icon":"💡","text":[{"marks":[],"text":"Taste ","type":"text"},{"marks":[{"type":"italic"}],"text":"it","type":"text"}]}
+            paragraph {"text":[{"marks":[],"text":"Twice.","type":"text"}]}
+            callout {"color":"amber","icon":"⚠️","text":[{"marks":[],"text":"Hot.","type":"text"}]}
+          toggle {"text":[{"marks":[],"text":"❓ Why?","type":"text"}]}
+            paragraph {"text":[{"marks":[],"text":"Because.","type":"text"}]}
+          callout {"color":"blue","icon":"ℹ️","text":[{"marks":[],"text":"Recipe: Mine","type":"text"}]}
+            paragraph {"text":[{"marks":[],"text":"Water.","type":"text"}]}
+          quote {"text":[{"marks":[],"text":"A quote.","type":"text"}]}
+          - warned [{"count": 1, "warning": "unknown_callout"}, {"count": 3, "warning": "custom_task_state"}, {"count": 1, "warning": "callout_as_toggle"}]
+    # "Trip" /Trip.md imported
+      image {"align":"start","alt":"map.png","file_id":"<map.png>"}
+      heading {"level":"one","text":[{"marks":[],"text":"Day one","type":"text"}]}
+      image {"align":"start","alt":"map.png","file_id":"<map.png>","width":50}
+      paragraph {"text":[{"marks":[],"text":"Then ","type":"text"}]}
+      image {"align":"start","alt":"the way","file_id":"<map.png>","width":100}
+      paragraph {"text":[{"marks":[],"text":"and on.","type":"text"}]}
+      heading {"level":"two","text":[{"marks":[],"text":"Day two","type":"text"}]}
+      file {"file_id":"<plan.pdf>","name":"plan.pdf"}
+      page_link {"page_id":"</Kitchen/Soup.md>"}
+      paragraph {"text":[{"marks":[{"href":"zettel:page/</Kitchen/Soup.md>","type":"link"}],"text":"Soup > How","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"lost.png","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"Boots, socks","type":"text"}]}
+      table {"rows":[{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"where","type":"text"}]},{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"what","type":"text"}]}]},{"cells":[{"columns":1,"kind":"data","rows":1,"text":[{"marks":[{"href":"zettel:page/</Kitchen/Soup.md>","type":"link"}],"text":"soup","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[]}]}]}
+      image {"align":"start","alt":"map.png","file_id":"<map.png>"}
+      - file "map.png" image/png 33 7b19cb59d01885dc74f780d3be2d2918
+      - file "plan.pdf" application/pdf 17 bc46105e27b085349c27f7952ada0512
+      - names </Kitchen/Soup.md>
+      - warned [{"count": 2, "warning": "included_note_as_link"}, {"count": 2, "warning": "anchor_lost"}, {"count": 1, "warning": "link_unresolved"}, {"count": 1, "warning": "picture_moved"}]
+        # "Day one" /Trip/Day one.md imported
+          paragraph {"text":[{"marks":[],"text":"Below ","type":"text"},{"page_id":"</Trip.md>","type":"page_link"},{"marks":[],"text":". ","type":"text"},{"marks":[{"href":"https://example.org/tracker.png","type":"link"}],"text":"outside","type":"text"}]}
+          - names </Trip.md>
+          - warned [{"count": 1, "warning": "remote_image_as_link"}]
+    # "Ana" /Ana.md imported
+      paragraph {"text":[{"marks":[{"background":"amber","text":null,"type":"color"}],"text":"Ana","type":"text"},{"marks":[],"text":" likes ","type":"text"},{"marks":[{"type":"bold"},{"background":"amber","text":null,"type":"color"}],"text":"bold","type":"text"},{"marks":[{"background":"amber","text":null,"type":"color"}],"text":" colours","type":"text"},{"marks":[],"text":", and a == b is no highlight.","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"Before  after.","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"The end.","type":"text"}]}
+      - warned [{"count": 2, "warning": "comment_removed"}, {"count": 1, "warning": "anchor_lost"}]
+    # "Board" /Board.canvas imported
+      heading {"level":"three","text":[{"marks":[],"text":"Everything","type":"text"}]}
+      page_link {"page_id":"</Trip.md>"}
+      image {"align":"start","alt":"map.png","file_id":"<map.png>"}
+      heading {"level":"one","text":[{"marks":[],"text":"Plan","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"Ask ","type":"text"},{"page_id":"</Ana.md>","type":"page_link"}]}
+      paragraph {"text":[{"marks":[{"href":"https://example.org","type":"link"}],"text":"https://example.org","type":"text"}]}
+      file {"file_id":"<Board.canvas>","name":"Board.canvas"}
+      - file "Board.canvas" application/octet-stream 341 4cb8c0f363468f5e35d53125cda87f4a
+      - file "map.png" image/png 33 7b19cb59d01885dc74f780d3be2d2918
+      - names </Ana.md>
+      - names </Trip.md>
+      - warned [{"count": 1, "warning": "drawing_as_text"}]
+    # "Broken" /Broken.md imported
+      code {"language":"yaml","long_lines":"scroll","text":"a: [b\nc: d: e"}
+      paragraph {"text":[{"marks":[],"text":"The text is fine.","type":"text"}]}
+      - warned [{"count": 1, "warning": "front_matter_as_code"}]
+    # "Formulas" /Formulas.md imported
+      paragraph {"text":[{"marks":[],"text":"Inline ","type":"text"},{"marks":[{"type":"code"}],"text":"$a_b$","type":"text"},{"marks":[],"text":" and ","type":"text"}]}
+      code {"language":"latex","long_lines":"scroll","text":"c^2"}
+      code {"language":"latex","long_lines":"scroll","text":"\\int x"}
+      paragraph {"text":[{"marks":[],"text":"A note[^1] here.","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"[^1]: Below the line.","type":"text"}]}
+      code {"language":"dataview","long_lines":"scroll","text":"LIST FROM #garden"}
+      paragraph {"text":[{"marks":[],"text":"<kbd>Ctrl</kbd> and ","type":"text"},{"marks":[{"type":"underline"}],"text":"under","type":"text"}]}
+      - warned [{"count": 3, "warning": "formula_as_text"}, {"count": 1, "warning": "footnote_as_text"}, {"count": 1, "warning": "html_as_text"}]
+    # "Our home" /Home.md imported
+      table {"rows":[{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"rating","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"1.10","type":"text"}]}]},{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"owner","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"page_id":"</Ana.md>","type":"page_link"}]}]},{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"site","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[{"href":"https://example.org","type":"link"}],"text":"https://example.org","type":"text"}]}]},{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"rooms","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"Kitchen","type":"text"},{"type":"line_break"},{"marks":[],"text":"Hall","type":"text"}]}]}]}
+      heading {"level":"one","text":[{"marks":[],"text":"Welcome","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"The #garden and #garden/roses, not #2024 or ","type":"text"},{"marks":[{"type":"code"}],"text":"#code","type":"text"},{"marks":[],"text":".","type":"text"},{"type":"line_break"},{"marks":[],"text":"The next line.","type":"text"}]}
+      bulleted {"text":[{"page_id":"</Trip.md>","type":"page_link"},{"marks":[],"text":" and ","type":"text"},{"marks":[{"href":"zettel:page/</Trip.md>","type":"link"}],"text":"our trip","type":"text"}]}
+      bulleted {"text":[{"marks":[{"href":"zettel:page/</Trip.md>","type":"link"}],"text":"Trip > Day two","type":"text"},{"marks":[],"text":" and ","type":"text"},{"marks":[{"href":"zettel:page/</Trip.md>","type":"link"}],"text":"what we pack","type":"text"}]}
+      bulleted {"text":[{"marks":[],"text":"Welcome","type":"text"}]}
+      bulleted {"text":[{"page_id":"</Kitchen/Soup.md>","type":"page_link"},{"marks":[],"text":" is not ","type":"text"},{"page_id":"</Kitchen/Soup.md>","type":"page_link"}]}
+      bulleted {"text":[{"marks":[],"text":"Not written yet and this one (Not written yet)","type":"text"}]}
+      bulleted {"text":[{"marks":[{"href":"zettel:page/</Kitchen/Soup.md>","type":"link"}],"text":"by path","type":"text"},{"marks":[],"text":" and ","type":"text"},{"marks":[{"href":"zettel:page/</Ana.md>","type":"link"}],"text":"by name","type":"text"}]}
+      bulleted {"text":[{"marks":[{"href":"https://example.org/a#b","type":"link"}],"text":"web","type":"text"},{"marks":[],"text":" and odd (obsidian://open?vault=Home)","type":"text"}]}
+      - tag "family"
+      - tag "garden"
+      - tag "garden/roses"
+      - tag "home/rooms"
+      - names </Ana.md>
+      - names </Kitchen/Soup.md>
+      - names </Trip.md>
+      - warned [{"count": 3, "warning": "anchor_lost"}, {"count": 1, "warning": "address_as_text"}, {"count": 2, "warning": "link_unresolved"}, {"count": 1, "warning": "properties_as_table"}]
+    # "Files" / imported
+      file {"file_id":"<never shown.pdf>","name":"never shown.pdf"}
+      - file "never shown.pdf" application/pdf 27 8cbf8de36b5dcff771289843bc71ee17
+
+When they were made and changed:
+Soup: 2025-03-09 12:00, 2025-03-09 12:00
+Café: 2025-03-16 12:00, 2025-03-16 12:00
+Soup: 2025-03-08 12:00, 2025-03-08 12:00
+Trip: 2025-03-06 12:00, 2025-03-06 12:00
+Day one: 2025-03-07 12:00, 2025-03-07 12:00
+Ana: 2025-03-05 12:00, 2025-03-05 12:00
+Board: 2025-03-12 12:00, 2025-03-12 12:00
+Broken: 2025-03-11 12:00, 2025-03-11 12:00
+Formulas: 2025-03-10 12:00, 2025-03-10 12:00
+Our home: 2024-02-03 00:00, 2024-05-06 07:08

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { errorCode } from "@/api/errors";
 import { ownSpace } from "@/api/spaces";
 import type {
+  EarlierFolder,
   Import,
   ImportId,
   PageId,
@@ -28,9 +29,11 @@ import { Button, Callout, Dialog, FormError } from "@/ui";
 import { counted, many } from "./numbers";
 import { Part, Prose } from "./parts";
 import { tagsToSend } from "./report-math";
-import { readChoices, writeChoices } from "./choices";
+import { readChoices, writeChoices, type Choices as ChosenSoFar } from "./choices";
 import { Discard } from "./Discard";
+import { Either } from "./Either";
 import { Tags } from "./ReportLabels";
+import { SameFolder } from "./SameFolder";
 import { useStart } from "./use-import";
 import { sourceWords } from "./source-words";
 
@@ -103,62 +106,18 @@ function Chosen({ parent, root }: { parent: ParentRef; root: string }) {
   );
 }
 
-const unlinkedWords: Record<UnlinkedChoice, { label: string; means: string }> = {
-  append: {
+const unlinkedOptions = [
+  {
+    value: "append",
     label: "Put them at the end of their page",
     means: "Each file is added below the text of the note it belongs to. Nothing is lost.",
   },
-  leave: {
+  {
+    value: "leave",
     label: "Leave them out",
     means: "They are not imported. They stay in your export.",
   },
-};
-
-interface UnlinkedProps {
-  count: number;
-  choice: UnlinkedChoice;
-  onChoice: (choice: UnlinkedChoice) => void;
-}
-
-/** What happens to files that belong to a note and are not shown in its text. */
-function Unlinked({ count, choice, onChoice }: UnlinkedProps) {
-  const name = useId();
-  return (
-    <Part title="Files that no note shows">
-      <fieldset className="flex max-w-[36rem] flex-col gap-2.5">
-        <legend className="mb-2.5 text-base text-pretty">
-          {many(count, "file is", "files are")} attached to a note without being shown or linked in
-          its text.
-        </legend>
-        {(["append", "leave"] as const).map((value) => (
-          <label key={value} className="flex items-start gap-2.5 text-sm">
-            <input
-              type="radio"
-              name={name}
-              className="mt-0.5 size-4 shrink-0 accent-accent"
-              checked={choice === value}
-              onChange={() => onChoice(value)}
-              // The label holds both lines, and would read the second as part of the name.
-              aria-labelledby={`${name}-${value}-label`}
-              aria-describedby={`${name}-${value}-means`}
-            />
-            <span className="min-w-0">
-              <span id={`${name}-${value}-label`} className="block font-medium">
-                {unlinkedWords[value].label}
-              </span>
-              <span
-                id={`${name}-${value}-means`}
-                className="block text-xs text-pretty text-ink-muted"
-              >
-                {unlinkedWords[value].means}
-              </span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
-    </Part>
-  );
-}
+] as const satisfies readonly { value: UnlinkedChoice; label: string; means: string }[];
 
 /** The place that is chosen until the person chooses: their own private space. */
 function useOwnSpace(): ParentRef | null {
@@ -204,16 +163,44 @@ function useKept(of: ImportId, until: Timestamp) {
   return [choices, setChoices] as const;
 }
 
+type Ready = Extract<Import["status"], { is: "ready" }>;
+
+/** An import of a folder that can be an earlier one finds and takes what the answer to that says. */
+function whatItTakes(status: Ready, choices: ChosenSoFar) {
+  const { earlier, report } = status;
+  const folder = choices.folder ?? earlier?.proposal ?? "as_new";
+  const { existing, room } = earlier?.[folder] ?? status;
+  const brings = choices.unlinked === "append";
+  return {
+    folder,
+    fresh: report.importable - existing,
+    files: brings ? (earlier?.[folder].new_files ?? 0) : 0,
+    needed: room.files_mib + (brings ? room.unlinked_files_mib : 0),
+    free: room.free_mib,
+  };
+}
+
+/** What is sent. Of a folder that nobody has seen before there is nothing to answer. */
+function whatToStart(
+  parent: ParentRef,
+  chosen: { tags: string[]; choices: ChosenSoFar; earlier: EarlierFolder | undefined },
+): StartImport {
+  const { tags, choices, earlier } = chosen;
+  const body = { parent, tags, unlinked_attachments: choices.unlinked };
+  if (earlier === undefined) return body;
+  return { ...body, earlier_folder: choices.folder ?? earlier.proposal };
+}
+
 export interface ChoicesProps {
   shown: Import;
-  status: Extract<Import["status"], { is: "ready" }>;
+  status: Ready;
   /** The report may be out of date: nothing is started on the strength of it. */
   stale: boolean;
 }
 
 /** What is the person's to decide, and the button that starts the import, or discards it. */
 export function Choices({ shown, status, stale }: ChoicesProps) {
-  const { report, room } = status;
+  const { report, earlier } = status;
   // The labels are shown to whoever uploaded the export, and nobody else gets this far.
   const candidates = report.labels.is === "shown" ? report.labels.tags : [];
   const words = sourceWords[report.source];
@@ -232,9 +219,16 @@ export function Choices({ shown, status, stale }: ChoicesProps) {
   const lost = usePlaceState(choices.parent) === "gone";
   const parent = lost ? own : (choices.parent ?? own);
   const tags = tagsToSend(candidates, choices.unticked);
-  const needed = room.files_mib + (choices.unlinked === "append" ? room.unlinked_files_mib : 0);
+  const { folder, fresh, files, needed, free } = whatItTakes(status, choices);
   return (
     <>
+      {earlier !== undefined && (
+        <SameFolder
+          earlier={earlier}
+          choice={folder}
+          onChoice={(folder) => setChoices((now) => ({ ...now, folder }))}
+        />
+      )}
       {candidates.length > 0 && (
         <Tags
           words={words.tags}
@@ -250,11 +244,15 @@ export function Choices({ shown, status, stale }: ChoicesProps) {
         />
       )}
       {report.unlinked_attachments > 0 && (
-        <Unlinked
-          count={report.unlinked_attachments}
+        <Either
+          title="Files that no note shows"
+          options={unlinkedOptions}
           choice={choices.unlinked}
           onChoice={(unlinked) => setChoices((now) => ({ ...now, unlinked }))}
-        />
+        >
+          {many(report.unlinked_attachments, "file is", "files are")} attached to a note without
+          being shown or linked in its text.
+        </Either>
       )}
       <Place
         parent={parent}
@@ -263,13 +261,14 @@ export function Choices({ shown, status, stale }: ChoicesProps) {
         onParent={(place) => setChoices((now) => ({ ...now, parent: place }))}
       />
       <div className="flex max-w-[36rem] flex-col gap-3 border-t border-line pt-6">
-        {needed > room.free_mib && <NoRoom needed={needed} free={room.free_mib} />}
+        {needed > free && <NoRoom needed={needed} free={free} />}
         <Kept until={status.dropped_at} />
         <Begin
           shown={shown}
-          fresh={report.importable - status.existing}
-          body={parent === null ? null : { parent, tags, unlinked_attachments: choices.unlinked }}
-          held={stale || needed > room.free_mib}
+          fresh={fresh}
+          files={files}
+          body={parent === null ? null : whatToStart(parent, { tags, choices, earlier })}
+          held={stale || needed > free}
           onPlaceGone={() => setChoices((now) => ({ ...now, parent: null }))}
         />
       </div>
@@ -281,6 +280,8 @@ interface BeginProps {
   shown: Import;
   /** How many pages the import would make. */
   fresh: number;
+  /** How many files it would bring along for notes that have their page. */
+  files: number;
   /** What is sent to start it, or `null` while no place is chosen. */
   body: StartImport | null;
   /** It cannot be started as things are: the report is out of date, or there is no room. */
@@ -290,7 +291,7 @@ interface BeginProps {
 }
 
 /** The button that starts the import, once, and the way to give the upload up instead. */
-function Begin({ shown, fresh, body, held, onPlaceGone }: BeginProps) {
+function Begin({ shown, fresh, files, body, held, onPlaceGone }: BeginProps) {
   const start = useStart(shown);
   // What was to be started when the server asked whether anybody may read it by a public link.
   const [asking, setAsking] = useState<StartImport | null>(null);
@@ -301,7 +302,8 @@ function Begin({ shown, fresh, body, held, onPlaceGone }: BeginProps) {
   // Once, however fast the button is pressed twice: the second request would be refused, and
   // say that the import was not started while it runs.
   const press = useOnePress(start.isPending);
-  const pages = many(fresh, "page", "pages");
+  const pages =
+    fresh === 0 && files > 0 ? many(files, "file", "files") : many(fresh, "page", "pages");
   const tags = body?.tags.length ?? 0;
   // A question is put to the person in its own dialog, and is no failure of the import.
   const failed = start.error !== null && !asksToPublish(start.error);
@@ -313,7 +315,7 @@ function Begin({ shown, fresh, body, held, onPlaceGone }: BeginProps) {
           variant="primary"
           size="lg"
           loading={start.isPending}
-          disabled={body === null || held || fresh === 0}
+          disabled={body === null || held || fresh + files === 0}
           onClick={() => {
             if (body === null) return;
             press(() => start.mutate({ body, public: "ask" }, { onError: refused(body) }));

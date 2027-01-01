@@ -84,7 +84,7 @@ struct Case {
 
 /// Their cases end in a refusal, because the world of the sweep has no provider and is claimed. The test in
 /// `sso/elsewhere.rs` has each of them succeed, and so compares it with the document.
-pub(crate) const SUCCEEDS_ELSEWHERE: [&str; 10] = [
+pub(crate) const SUCCEEDS_ELSEWHERE: [&str; 12] = [
     "POST /api/setup",
     "POST /api/auth/sso/{provider}/start",
     "GET /api/auth/connect",
@@ -95,6 +95,9 @@ pub(crate) const SUCCEEDS_ELSEWHERE: [&str; 10] = [
     // It takes what a preview has said.
     "POST /api/admin/sso/rules",
     "POST /api/admin/sso/scim/secret",
+    // Help with a text is in the memory of the server that somebody has asked: `assistant/texts.rs` asks, reads and stops.
+    "GET /api/workspaces/{workspace_id}/pages/{page_id}/text-help/{help_id}",
+    "POST /api/workspaces/{workspace_id}/pages/{page_id}/text-help/{help_id}/stop",
     // It takes what the page has said, about people from whom the provider's list would take something.
     "POST /api/admin/sso/scim/held",
 ];
@@ -239,6 +242,7 @@ impl Sweep<'_> {
         let before = effects::Rows::read(&self.db).await?;
         let (known, mut told) = (heard::versions(&self.db).await?, self.app.commits());
         self.it_succeeds(&caller).await?;
+        rooms::until_settled(&self.app, &self.db).await?;
         heard::check(&known, &heard::versions(&self.db).await?, &mut told).await?;
         let after = effects::Rows::read(&self.db).await?;
         effects::check(self.promise.effect(), &before, &after)

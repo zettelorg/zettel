@@ -175,8 +175,13 @@ fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
         "imports/job.rs: Machine",
         "imports/links.rs: Machine",
         "imports/over.rs: Machine",
+        // Whoever is mentioned in the text of a page is told of it a while after it was written.
+        "inbox/telling.rs: Machine",
         "previews/work.rs: Machine",
         "public/ends.rs: Machine",
+        "search/again.rs: Machine",
+        // Which secret key a server has, at its start.
+        "secret_keys.rs: Machine",
         "sso/app.rs: SigningIn",
         "sso/asking/answer.rs: Machine",
         "sso/asking/turn_away.rs: Machine",
@@ -209,6 +214,8 @@ fn whatever_comes_before_a_change_is_listed() -> Result<()> {
     assert_eq!(
         found,
         set([
+            // Asking while a provider writes whether help with a text may go on: its beginning was the change.
+            "assistant/helping.rs",
             // Asking before each call to a provider, for a question whose beginning was the change.
             "assistant/turns.rs",
             // The thread of a comment about words, which is not there until its mark is stored: that is the
@@ -242,6 +249,11 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         }
     }
     let listed = set([
+        // The server seals with its present key what one from before has sealed. Each statement names the bytes that it has
+        // read: the second one finds others.
+        "assistant/sealed.rs: store_ai_key_again",
+        "public/address.rs: store_link_address_again",
+        "sso/asking/stored.rs: store_token_again",
         // The server ends a question that somebody asked: one statement that finds it running, and the second
         // one finds it ended, whichever of the two it was. At its start it says the same of all that a server
         // before it left running.
@@ -299,6 +311,9 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         // names the token that it asked with: the second one finds another token or none, or nobody who is being asked
         // about, or writes the same again.
         "sso/asking/answer.rs: give_token_up",
+        "sso/asking/answer.rs: set_token_aside",
+        // At its start a server forgets which tokens the one before it could not open.
+        "sso/asking/answer.rs: try_closed_tokens_again",
         "sso/asking/due.rs: ask_about",
         // When the secret of the provider was used, to the minute. Its first use ends the one before, and the second finds
         // that done.
@@ -308,6 +323,8 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         // The server has looked at the rules for somebody. Each names what it has looked at.
         "sso/scim/due.rs: is_due_later",
         "sso/scim/due.rs: was_followed",
+        // Asks for a workspace that has something left. What is changed there has a transaction.
+        "search/again.rs: read_again_step",
         // Takes a row away. The second one finds none.
         "sso/attempts.rs: take_sso_attempt",
         "sso/links.rs: drop_connection",

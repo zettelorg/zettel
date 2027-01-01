@@ -3,9 +3,10 @@
 use serde::Serialize;
 
 use crate::{
-    BlockId, CellText, CommentBody, CommentQuote, Database, FileName, ID_ALPHABET, Indent,
-    LinkHref, OtherName, PageEdit, PropertyName, PublicLinkName, PublicLinkSettings, RowFilter,
-    RowsChange, SearchRequest, SearchText, SeveralPages, TagName, ValueEdit, ViewSetup,
+    AiConversationTitle, AiQuestion, BlockId, CellText, ChangeRows, CommentBody, CommentQuote,
+    Database, FileName, ID_ALPHABET, Indent, LinkHref, OtherName, PageEdit, PropertyName,
+    PublicLinkName, PublicLinkSettings, SaidValue, SearchRequest, SearchText, SeveralPages,
+    TagName, ViewSetup,
 };
 
 /// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
@@ -77,19 +78,27 @@ pub struct WireLimits {
     /// Tests in the filter of a view, those in groups counted.
     pub filter_tests: usize,
     pub view_sorts: usize,
-    /// Values that are changed at once.
+    /// Rows that are changed at once.
     pub row_changes: usize,
     /// How many public links one page has at most.
     pub public_links_per_page: usize,
     pub public_link_name_chars: usize,
     /// Pages that one request moves, puts in the trash or changes otherwise together.
     pub several_pages: usize,
+    /// Characters of the name of a conversation with the assistant.
+    pub assistant_title_chars: usize,
+    /// Characters of one question to the assistant.
+    pub assistant_question_chars: usize,
     /// Characters of one answer of the assistant, as its model wrote it.
     pub assistant_answer_chars: usize,
     /// What the questions with their answers in one part of a conversation weigh together at most, in characters:
     /// every answer as its model wrote it, and 700 for each page that it rests on and each thing that was looked up
     /// for it. One question is always sent, whatever it weighs.
     pub assistant_part_chars: usize,
+    /// Characters of a text that somebody marks to have help with it.
+    pub help_text_chars: usize,
+    /// Characters of what stands before the place where something new is to be written.
+    pub help_before_chars: usize,
 }
 
 const MIB: usize = 1 << 20;
@@ -128,15 +137,19 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     database_columns: Database::MAX_COLUMNS,
     database_views: Database::MAX_VIEWS,
     cell_chars: CellText::MAX_CHARS,
-    cell_things: ValueEdit::MAX_IN_A_CELL,
-    filter_tests: RowFilter::MAX_TESTS,
+    cell_things: SaidValue::MAX_IN_A_CELL,
+    filter_tests: crate::MAX_FILTERS,
     view_sorts: ViewSetup::MAX_SORTS,
-    row_changes: RowsChange::MAX_CHANGES,
+    row_changes: ChangeRows::MAX_ROWS,
     public_links_per_page: PublicLinkSettings::MAX_PER_PAGE,
     public_link_name_chars: PublicLinkName::MAX_CHARS,
     several_pages: SeveralPages::MAX,
+    assistant_title_chars: AiConversationTitle::MAX_CHARS,
+    assistant_question_chars: AiQuestion::MAX_CHARS,
     assistant_answer_chars: 200_000,
     assistant_part_chars: 200_000,
+    help_text_chars: 20_000,
+    help_before_chars: 4_000,
 };
 
 #[cfg(test)]
@@ -202,9 +215,19 @@ mod tests {
             "public_links_per_page": 20,
             "public_link_name_chars": 100,
             "several_pages": 100,
+        });
+        // By itself, because the macro takes no more at once.
+        let assistant = serde_json::json!({
+            "assistant_title_chars": 200,
+            "assistant_question_chars": 8_000,
             "assistant_answer_chars": 200_000,
             "assistant_part_chars": 200_000,
+            "help_text_chars": 20_000,
+            "help_before_chars": 4_000,
         });
-        assert_eq!(serde_json::to_value(WIRE_LIMITS).unwrap(), json);
+        let published = serde_json::to_value(WIRE_LIMITS).unwrap();
+        let mut both = json.as_object().unwrap().clone();
+        both.extend(assistant.as_object().unwrap().clone());
+        assert_eq!(published, serde_json::Value::Object(both));
     }
 }

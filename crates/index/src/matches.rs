@@ -5,7 +5,9 @@ use std::cmp::{Ordering, Reverse};
 use tantivy::DocId;
 use zettel_api::PageId;
 use zettel_find::constants::{CANDIDATES, ROUNDS};
-use zettel_find::{BodyMatch, Form, Outlook, Pattern, Score, Step, WordEnd, estimate};
+use zettel_find::{
+    BodyMatch, Content, Form, Outlook, Pattern, Score, Step, TermSet, WordEnd, estimate,
+};
 
 use crate::answers::Answers;
 use crate::bounds::Coverage;
@@ -29,6 +31,8 @@ pub struct Matches<'s> {
     answers: Vec<Answers>,
     /// The best first.
     expected: Vec<Expected>,
+    /// Whether there were more than are kept.
+    is_cut: bool,
     given: usize,
 }
 
@@ -38,10 +42,28 @@ pub struct Candidate {
     pub page: PageId,
     /// `None` if only titles were asked.
     pub body: Option<BodyMatch>,
+    /// The terms that the title of a page above it has.
+    pub above: TermSet,
     /// Whether all of the page is searched.
     pub coverage: Coverage,
     /// The words on the page that were taken for a misspelled one.
     pub respelled: Vec<Respelling>,
+    /// Where else than in its names and its text something was found.
+    pub elsewhere: Elsewhere,
+    /// The length of its text.
+    pub words: u32,
+    /// The same as that of another page if the two are copies.
+    pub content: Option<Content>,
+}
+
+/// Where on a page something was found, besides names and text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Elsewhere {
+    pub in_heading: bool,
+    pub in_tag: bool,
+    pub in_comment: bool,
+    /// By the name of whoever made it.
+    pub by_person: bool,
 }
 
 /// A word that was understood instead of what was typed.
@@ -60,6 +82,7 @@ pub(crate) struct Expected {
     pub(crate) segment: usize,
     pub(crate) doc: DocId,
     pub(crate) outlook: Outlook,
+    pub(crate) passage: TermSet,
 }
 
 impl Expected {
@@ -95,9 +118,11 @@ impl<'s> Matches<'s> {
         step: &Step,
     ) -> tantivy::Result<Self> {
         let mut top = Top::new(CANDIDATES * ROUNDS);
+        let mut count = 0_usize;
         let segments = search.view.segments.iter().zip(&search.within);
         for ((segment, within), answers) in segments.zip(&answers) {
             each_outlook(segment, answers, &step.terms, |doc, outlook| {
+                count += 1;
                 let score = estimate(&outlook, within.standing(segment, doc).worth());
                 // Most pages of a common word are out here, before anything else of them is read.
                 if top
@@ -112,6 +137,7 @@ impl<'s> Matches<'s> {
                     segment: segment.number,
                     doc,
                     outlook,
+                    passage: TermSet::ALL,
                 });
             });
         }
@@ -120,6 +146,7 @@ impl<'s> Matches<'s> {
             step: step.clone(),
             answers,
             expected: top.sorted(),
+            is_cut: count > CANDIDATES * ROUNDS,
             given: 0,
         };
         matches.look_closer()?;
@@ -132,7 +159,7 @@ impl<'s> Matches<'s> {
             return Ok(());
         }
         let view = self.search.view;
-        let near = all_nearness(view, &self.step.terms, &self.expected)?;
+        let near = all_nearness(view, &self.step, (&self.expected, &self.answers))?;
         for expected in &mut self.expected {
             let place = (expected.segment, expected.doc);
             let segment = view.segments.get(expected.segment);
@@ -140,7 +167,11 @@ impl<'s> Matches<'s> {
             if let Some(body) = &mut expected.outlook.body
                 && let Some((segment, within)) = segment.zip(within)
             {
-                body.nearness = near.get(&place).copied().unwrap_or_default();
+                if let Some(near) = near.get(&place) {
+                    body.nearness = near.nearness;
+                    expected.passage = near.passage;
+                    expected.outlook.present = near.present;
+                }
                 let worth = within.standing(segment, expected.doc).worth();
                 expected.score = estimate(&expected.outlook, worth);
             }
@@ -171,14 +202,19 @@ impl<'s> Matches<'s> {
                 nearness: body.nearness,
                 verbatim: body.verbatim,
                 words: body.words,
+                passage: expected.passage,
             });
         let segment = self.search.view.segments.get(expected.segment);
         let coverage = segment.map(|segment| segment.columns.coverage(expected.doc));
         Ok(Candidate {
             coverage: coverage.unwrap_or(Coverage::Whole),
+            words: segment.map_or(0, |segment| segment.columns.words(expected.doc)),
+            content: segment.map(|segment| segment.columns.content(expected.doc)),
             page: page_of(expected.key),
             body,
+            above: answers.map_or(TermSet::NONE, |answers| answers.above(expected.doc)),
             respelled: self.respelled(expected)?,
+            elsewhere: answers.map_or_else(Elsewhere::default, |it| it.elsewhere(expected.doc)),
         })
     }
 
@@ -193,15 +229,15 @@ impl<'s> Matches<'s> {
         let Some((segment, answers)) = here else {
             return Ok(found);
         };
-        let part = match answers.look_in {
-            LookIn::Everything => Part::Text,
-            LookIn::Titles => Part::Title,
-        };
         for spelling in self.step.spellings() {
             let word = Form::Word(Pattern {
                 text: spelling.word.to_owned(),
                 end: WordEnd::Whole,
             });
+            let part = match answers.look_in {
+                LookIn::Titles => Part::Title,
+                LookIn::Everything => Part::Text,
+            };
             let times = view.times(segment, part, &word, Inside::Not)?;
             if times
                 .binary_search_by_key(&page.doc, |(doc, _)| *doc)
@@ -216,9 +252,29 @@ impl<'s> Matches<'s> {
         Ok(found)
     }
 
+    /// The required terms that no page has as they were typed. All pages that this person can read count, also those
+    /// that the filters of the search leave out.
+    #[must_use]
+    pub fn unanswered(&self) -> TermSet {
+        let mut unanswered = TermSet::NONE;
+        for (at, term) in self.step.terms.terms.iter().enumerate() {
+            let is_there = |answers: &Answers| answers.has_surely(at);
+            if term.is_required() && !self.answers.iter().any(is_there) {
+                unanswered.insert(at);
+            }
+        }
+        unanswered
+    }
+
     /// Whether [`Self::next_candidates`] has more.
     #[must_use]
     pub fn has_more(&self) -> bool {
         self.given < self.expected.len()
+    }
+
+    /// Whether more pages match than [`Self::next_candidates`] ever gives.
+    #[must_use]
+    pub fn is_cut(&self) -> bool {
+        self.is_cut
     }
 }

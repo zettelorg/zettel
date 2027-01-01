@@ -14,9 +14,10 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use zettel_ai::check::{Checked, LongText, UsesTools, check, context_of};
 use zettel_ai::{Broken, Endpoint, FoundModel, Trouble};
 use zettel_api::{
-    AiAddress, AiCheck, AiConnectionId, AiFailure, AiLongText, AiModel, AiModelCheck, AiModelList,
+    AiCheck, AiConnectionId, AiFailure, AiLongText, AiModel, AiModelCheck, AiModelList,
     AiModelName, AiModelResult, AiSaid, AiTools, AiTrouble,
 };
+use zettel_db::assistant::StoredConnection;
 use zettel_db::{InstanceAdmin, in_time};
 
 use crate::AppState;
@@ -27,11 +28,9 @@ const AT_A_TIME: usize = 4;
 #[derive(Debug)]
 enum Slot {
     /// The check of this number, which ends with `_end`.
-    Running {
-        number: u64,
-        _end: DropGuard,
-    },
-    Done(Box<AiCheck>),
+    Running { number: u64, _end: DropGuard },
+    /// What came of the check of this connection.
+    Done(Box<(StoredConnection, AiCheck)>),
 }
 
 #[derive(Debug)]
@@ -54,8 +53,8 @@ impl Default for Checks {
 
 /// What to check.
 pub(super) struct Wanted {
-    pub(super) id: AiConnectionId,
-    pub(super) address: AiAddress,
+    /// As it was when the check was asked for.
+    pub(super) connection: StoredConnection,
     pub(super) endpoint: Endpoint,
     pub(super) model: Option<AiModelName>,
 }
@@ -65,12 +64,24 @@ impl Checks {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(super) fn of(&self, id: AiConnectionId) -> AiCheck {
-        match self.slots().get(&id) {
+    /// What is known of a connection. What came of a check that was asked for before the connection was changed, and
+    /// began after that, is not about this one.
+    pub(super) fn of(&self, connection: &StoredConnection) -> AiCheck {
+        match self.slots().get(&connection.id) {
             None => AiCheck::Never,
             Some(Slot::Running { .. }) => AiCheck::Running,
-            Some(Slot::Done(check)) => check.as_ref().clone(),
+            Some(Slot::Done(done)) => match &**done {
+                (checked, check) if checked.is_the_way_of(connection) => check.clone(),
+                _ => AiCheck::Never,
+            },
         }
+    }
+
+    pub(super) fn is_any_running(&self) -> bool {
+        let slots = self.slots();
+        slots
+            .values()
+            .any(|slot| matches!(slot, Slot::Running { .. }))
     }
 
     /// Ends the check of a connection that is another one by now, and forgets what came of the last one.
@@ -94,13 +105,13 @@ impl Checks {
         Some((number, token))
     }
 
-    /// Keeps what came of a check, unless it was ended. A new one may be running by then.
-    fn end(&self, id: AiConnectionId, token: &CancellationToken, check: AiCheck) {
+    /// Keeps what came of a check of `connection`, unless it was ended. A new one may be running by then.
+    fn end(&self, connection: &StoredConnection, token: &CancellationToken, check: AiCheck) {
         let mut slots = self.slots();
         if !token.is_cancelled()
-            && let Some(slot) = slots.get_mut(&id)
+            && let Some(slot) = slots.get_mut(&connection.id)
         {
-            *slot = Slot::Done(Box::new(check));
+            *slot = Slot::Done(Box::new((connection.clone(), check)));
         }
     }
 }
@@ -129,7 +140,7 @@ impl Drop for Place<'_> {
 
 /// Begins to check a connection. If somebody has done so already, there is nothing to do.
 pub(super) fn start(state: &AppState, admin: InstanceAdmin, wanted: Wanted) {
-    let Some((number, token)) = state.assistant().checks.begin(wanted.id) else {
+    let Some((number, token)) = state.assistant().checks.begin(wanted.connection.id) else {
         return;
     };
     let state = state.clone();
@@ -137,7 +148,7 @@ pub(super) fn start(state: &AppState, admin: InstanceAdmin, wanted: Wanted) {
     state.sockets().clone().spawn(async move {
         let _place = Place {
             checks: &state.assistant().checks,
-            id: wanted.id,
+            id: wanted.connection.id,
             number,
         };
         let work = run(&state, &admin, &wanted, &token);
@@ -161,12 +172,13 @@ async fn run(state: &AppState, admin: &InstanceAdmin, wanted: &Wanted, token: &C
     };
     let found = learned(&listed, model.as_ref());
     if !found.is_empty() {
-        let noted = state
-            .db()
-            .note_ai_models(admin, wanted.id, &wanted.address, &found);
+        let noted = state.db().note_ai_models(admin, &wanted.connection, &found);
         // Until it is over nobody else can use this turn.
-        if let Err(error) = in_time(noted).await {
-            tracing::warn!("what a check has found out is not stored: {error:#}");
+        match in_time(noted).await {
+            Ok(true) => {}
+            // It is another connection by now, and what came of this check says nothing about it.
+            Ok(false) => return,
+            Err(error) => tracing::warn!("what a check has found out is not stored: {error:#}"),
         }
     }
     let check = AiCheck::Done {
@@ -181,7 +193,7 @@ async fn run(state: &AppState, admin: &InstanceAdmin, wanted: &Wanted, token: &C
         },
         model,
     };
-    checks.end(wanted.id, token, check);
+    checks.end(&wanted.connection, token, check);
 }
 
 async fn try_model(
@@ -201,6 +213,7 @@ async fn try_model(
             Trouble::NoCredit
             | Trouble::Busy
             | Trouble::ModelUnknown
+            | Trouble::TooLong
             | Trouble::BadAnswer
             | Trouble::Refused => (None, None),
         },
@@ -284,7 +297,8 @@ fn failure(broken: Broken) -> AiFailure {
             Trouble::Busy => AiTrouble::Busy,
             Trouble::ModelUnknown => AiTrouble::ModelUnknown,
             Trouble::BadAnswer => AiTrouble::BadAnswer,
-            Trouble::Refused => AiTrouble::Refused,
+            // Nothing of a check is long, but for the text that finds out how much a model reads.
+            Trouble::TooLong | Trouble::Refused => AiTrouble::Refused,
         },
         // Nobody knows what a provider writes: what cannot be seen in it is written out.
         said: broken.said.as_deref().and_then(AiSaid::nearest),
@@ -295,15 +309,58 @@ fn failure(broken: Broken) -> AiFailure {
 mod tests {
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
+    use zettel_api::{AiProvider, AiReach};
+    use zettel_db::assistant::SealedKey;
+
     use super::*;
+
+    fn connection(key: u8) -> StoredConnection {
+        let address = |raw: &str| raw.to_owned().try_into().unwrap();
+        StoredConnection {
+            id: AiConnectionId(uuid::Uuid::nil()),
+            name: "At home".to_owned().try_into().unwrap(),
+            provider: AiProvider::Compatible,
+            address: address("https://api.example.org/v1"),
+            origin: address("https://api.example.org"),
+            key: Some(SealedKey::new(vec![key; 60])),
+            models: Vec::new(),
+            reach: AiReach::MadeByAdmins,
+            person_daily_tokens: 1,
+            workspace_daily_tokens: 1,
+        }
+    }
+
+    /// The check was asked for, the connection was changed, and only then the check began: nothing ended it.
+    #[test]
+    fn what_came_of_a_check_is_not_shown_of_another_connection() {
+        let checks = Checks::default();
+        let (old, new) = (connection(1), connection(2));
+        checks.forget(new.id);
+        let (_number, token) = checks.begin(old.id).unwrap();
+        let done = AiCheck::Done {
+            at: OffsetDateTime::UNIX_EPOCH.into(),
+            list: AiModelList::Listed { models: Vec::new() },
+            model: None,
+        };
+        checks.end(&old, &token, done.clone());
+        assert_eq!(checks.of(&old), done);
+        assert_eq!(checks.of(&new), AiCheck::Never);
+        // One that was only renamed is the same.
+        let renamed = StoredConnection {
+            name: "Elsewhere".to_owned().try_into().unwrap(),
+            ..old
+        };
+        assert_eq!(checks.of(&renamed), done);
+    }
 
     #[test]
     fn a_check_that_ends_by_a_panic_leaves_its_place_to_the_next() {
         let checks = Checks::default();
-        let id = AiConnectionId::generate();
+        let connection = connection(1);
+        let id = connection.id;
         let (number, _token) = checks.begin(id).unwrap();
         assert!(checks.begin(id).is_none());
-        assert_eq!(checks.of(id), AiCheck::Running);
+        assert_eq!(checks.of(&connection), AiCheck::Running);
         let broken = catch_unwind(AssertUnwindSafe(|| {
             let _place = Place {
                 checks: &checks,
@@ -313,7 +370,7 @@ mod tests {
             panic!("a check that breaks");
         }));
         assert!(broken.is_err());
-        assert_eq!(checks.of(id), AiCheck::Never);
+        assert_eq!(checks.of(&connection), AiCheck::Never);
 
         // The place of a newer check is not the older one's to give away, and what came of one stays.
         let (old, _token) = checks.begin(id).unwrap();
@@ -325,8 +382,8 @@ mod tests {
             number,
         };
         drop(place(old));
-        assert_eq!(checks.of(id), AiCheck::Running);
-        checks.end(id, &token, AiCheck::Never);
+        assert_eq!(checks.of(&connection), AiCheck::Running);
+        checks.end(&connection, &token, AiCheck::Never);
         drop(place(new));
         assert!(matches!(checks.slots().get(&id), Some(Slot::Done(_))));
     }

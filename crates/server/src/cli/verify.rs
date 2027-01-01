@@ -9,7 +9,7 @@ use anyhow::{Context as _, Result, bail};
 use zettel_api::{WorkspaceId, WorkspaceSlug};
 use zettel_db::{Db, is_unreadable};
 use zettel_server::verify::{News, Verified, verify};
-use zettel_server::{Config, SecretKey};
+use zettel_server::{Config, SecretKeys};
 
 use super::words;
 
@@ -64,7 +64,7 @@ fn read(arguments: &[String]) -> Result<Option<WorkspaceSlug>> {
 async fn look_through(
     db: &Db,
     slug: Option<WorkspaceSlug>,
-    secret_key: Option<&SecretKey>,
+    secret_key: Option<&SecretKeys>,
 ) -> Result<Verified> {
     let workspace = match slug {
         None => None,
@@ -114,7 +114,8 @@ impl Teller {
             | News::DamagedFile { .. }
             | News::DamagedKey { .. }
             | News::DamagedAddress { .. }
-            | News::DamagedComment(_) => {
+            | News::DamagedComment(_)
+            | News::DamagedDatabase(_) => {
                 self.named += 1;
                 if self.named <= NAMED {
                     self.write(&line);

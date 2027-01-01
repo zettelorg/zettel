@@ -5,6 +5,7 @@
 
 mod beside;
 mod breaks;
+mod folder;
 pub(crate) mod gate;
 mod killed;
 mod measure;
@@ -92,6 +93,7 @@ async fn start_with(
         parent,
         tags,
         unlinked_attachments: UnlinkedChoice::Append,
+        earlier_folder: None,
     };
     let start = who.call("start_import", &[&import]).body(&start);
     let started: Import = start.get().await?;

@@ -244,6 +244,23 @@ impl Db {
         assistant_for(&self.pool, scope.workspace_id(), scope.user_id()).await
     }
 
+    /// Whether there is a connection with a model that the workspace may choose.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn is_assistant_offered(&self, scope: &Scope) -> Result<bool, DbError> {
+        let sql = concat!(
+            "SELECT EXISTS (SELECT 1 FROM ai_connections c
+                              JOIN ai_models m ON m.connection_id = c.id AND m.tools <> 'no'
+                             WHERE ",
+            is_offered!("$1"),
+            ")"
+        );
+        let offered = sqlx::query_scalar(sql).bind(scope.workspace_id().0);
+        Ok(offered.fetch_one(&self.pool).await?)
+    }
+
     /// The connections that the workspace may choose, by name.
     ///
     /// # Errors

@@ -34,7 +34,8 @@ fn a_guess_says_that_it_is_one() {
     let index = index(&["Garden plan", "Garden party", "Дорожная карта"]);
     assert_eq!(guesses(&index, "garden plan "), [(0, false), (1, true)]);
     assert_eq!(guesses(&index, "gardne plan "), [(0, true), (1, true)]);
-    assert_eq!(guesses(&index, "arden"), [(0, false), (1, false)]);
+    // A piece of a word is a guess, however sure it is that it is there.
+    assert_eq!(guesses(&index, "arden"), [(0, true), (1, true)]);
     // Another keyboard layout is a guess too.
     assert_eq!(guesses(&index, "rfhnf"), [(2, true)]);
 }
@@ -72,19 +73,16 @@ fn any_word_is_enough_if_nothing_else_is_found_and_the_rarest_counts_most() {
 }
 
 #[test]
-fn one_word_is_not_enough_behind_a_page_with_every_word() {
-    let mut titles = vec![
+fn pages_that_lack_a_word_come_below_one_that_has_all() {
+    let titles = [
         "Half marathon training",
         "Half term",
         "Marathon",
         "Training plan",
     ];
-    let text = "half marathon training ";
-    assert_eq!(found(&index(&titles), text), [0]);
-    // A page that lacks one keeps nobody from looking further.
-    titles[0] = "Half marathon";
-    let all = found(&index(&titles), text);
-    assert_eq!((all.first(), all.len()), (Some(&0), 4));
+    let all = guesses(&index(&titles), "half marathon training ");
+    assert_eq!((all[0], all.len()), ((0, false), 4));
+    assert!(all[1..].iter().all(|(_, is_guess)| *is_guess));
 }
 
 #[test]
@@ -96,4 +94,52 @@ fn people_ask_in_german_and_in_english() {
     assert_eq!(found(&index, "wie "), [2]);
     // And next to others they still help.
     assert_eq!(found(&index, "der garten ")[0], 3);
+}
+
+/// "resume" and "résumé" are two words. Whoever types one of them is given the other one as well, and below.
+#[test]
+fn a_title_with_the_accents_that_were_typed_comes_first() {
+    let index = index(&["Résumé", "Resume a broken upload", "Résumé of Lena", "Menu"]);
+    assert_eq!(found(&index, "resume")[..2], [1, 0]);
+    assert_eq!(found(&index, "résumé"), [0, 2, 1]);
+    // Where nothing has the word otherwise, nobody has to know how it is written.
+    assert_eq!(found(&index, "RESUME OF LENA")[0], 2);
+}
+
+/// `ß` and `ø` are letters of their own, and an accent is the same one whether it is written as one with its letter or not.
+#[test]
+fn a_letter_of_its_own_is_no_accent() {
+    let index = index(&[
+        "Straße 9 Strasse",
+        "Straße",
+        "Re\u{301}sume\u{301}",
+        "Smørrebrød",
+        "Smorrebrod 2",
+    ]);
+    let whole = |text: &str| {
+        let hits = index.search(text);
+        let first = hits.first().unwrap();
+        (first.number, first.whole)
+    };
+    assert_eq!(whole("strasse"), (1, Whole::Title));
+    assert_eq!(whole("straße"), (1, Whole::Title));
+    assert_eq!(whole("résumé"), (2, Whole::Title));
+    assert_eq!(whole("re\u{301}sume\u{301}"), (2, Whole::Title));
+    assert_eq!(whole("smorrebrod"), (3, Whole::Title));
+}
+
+/// A word that only begins like the typed one is found, and stands below whatever has the word.
+#[test]
+fn salad_is_no_salary() {
+    let index = index(&[
+        "Potato salad review",
+        "Letter about the salary, and a review",
+        "Kündigung",
+        "Wie wir kündigen",
+    ]);
+    assert_eq!(found(&index, "salary review "), [1, 0]);
+    let hits = index.search("kündigen ");
+    let hits: Vec<_> = hits.iter().map(|hit| (hit.number, hit.whole)).collect();
+    // A word like it is nothing of the word, and better than nothing.
+    assert_eq!(hits, [(3, Whole::AsTyped), (2, Whole::WordMissing)]);
 }

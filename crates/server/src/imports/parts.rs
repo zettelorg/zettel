@@ -8,7 +8,7 @@ use zettel_api::{
     WIRE_LIMITS,
 };
 use zettel_db::body::NewBody;
-use zettel_db::imports::{ImportedThread, PageTimes};
+use zettel_db::imports::{ImportedProperties, ImportedThread, PageTimes};
 use zettel_doc::blocks::{ListNumbers, links, weigh};
 
 use super::blocks::{Draft, Unfit, WantedFile, Weight, change_files, line_to};
@@ -44,6 +44,7 @@ pub(super) struct Extras {
     pub(super) times: Option<PageTimes>,
     /// Oldest first.
     pub(super) threads: Vec<ImportedThread>,
+    pub(super) properties: ImportedProperties,
 }
 
 impl Extras {

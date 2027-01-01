@@ -1,0 +1,2573 @@
+[
+  {
+    "kind": "question",
+    "text": "how do I reset the router",
+    "want": ["router-reset"],
+    "also": ["dup-router"],
+    "why": "the owner's own example; page says Fritz box and Restore in its title",
+    "set": "first"
+  },
+  {
+    "kind": "question",
+    "text": "what is the wifi password for guests",
+    "want": ["wifi-guest"],
+    "also": [],
+    "why": "the page says \"code\"",
+    "set": "first"
+  },
+  {
+    "kind": "question",
+    "text": "how do I take back the last commit",
+    "want": ["git-undo"],
+    "also": [],
+    "why": "undo in the title",
+    "set": "first"
+  },
+  {
+    "kind": "question",
+    "text": "when does the lease end",
+    "want": ["p-move"],
+    "also": [
+      "tm-2025-02-03",
+      "tm-2025-02-10",
+      "tm-2025-02-17",
+      "tm-2025-02-24",
+      "tm-2025-03-03",
+      "tm-2025-03-10",
+      "tm-2025-03-17",
+      "tm-2025-03-24",
+      "tm-2025-03-31",
+      "tm-2025-04-28",
+      "tm-2025-05-05",
+      "tm-2025-05-12",
+      "tm-2025-05-19",
+      "tm-2025-05-26",
+      "tm-2025-06-02",
+      "tm-2025-06-09",
+      "tm-2025-06-16",
+      "tm-2025-06-23",
+      "tm-2025-06-30",
+      "tm-2025-07-07",
+      "tm-2025-07-14",
+      "tm-2025-07-21",
+      "tm-2025-07-28",
+      "tm-2025-08-04",
+      "tm-2025-08-11",
+      "tm-2025-08-18",
+      "tm-2025-08-25",
+      "tm-2025-09-01",
+      "tm-2025-09-15",
+      "tm-2025-09-22",
+      "tm-2025-09-29",
+      "tm-2025-10-06",
+      "tm-2025-10-13",
+      "tm-2025-10-20",
+      "tm-2025-11-03",
+      "tm-2025-11-10",
+      "tm-2025-11-17",
+      "tm-2025-11-24",
+      "tm-2025-12-08",
+      "tm-2025-12-15",
+      "tm-2025-12-22",
+      "tm-2025-12-29",
+      "tm-2026-01-05",
+      "tm-2026-01-12",
+      "tm-2026-01-26",
+      "tm-2026-02-02",
+      "tm-2026-02-09",
+      "tm-2026-02-16",
+      "tm-2026-02-23",
+      "tm-2026-03-02",
+      "tm-2026-03-09",
+      "tm-2026-03-16",
+      "tm-2026-03-23",
+      "tm-2026-03-30",
+      "tm-2026-04-06",
+      "tm-2026-04-20",
+      "tm-2026-04-27",
+      "tm-2026-05-04",
+      "tm-2026-05-11",
+      "tm-2026-05-18",
+      "tm-2026-05-25",
+      "tm-2026-06-01",
+      "tm-2026-06-08",
+      "tm-2026-06-15",
+      "tm-2026-06-22",
+      "tm-2026-06-29",
+      "tm-2026-07-06",
+      "tm-2026-07-13",
+      "tm-2026-07-27",
+      "tm-2026-08-03",
+      "tm-2026-08-10",
+      "tm-2026-08-17",
+      "tm-2026-08-24",
+      "tm-2026-08-31",
+      "tm-2026-09-07",
+      "tm-2026-09-21",
+      "tm-2026-10-05",
+      "tm-2026-10-12",
+      "tm-2026-10-19",
+      "tm-2026-10-26",
+      "tm-2026-11-02",
+      "tm-2026-11-09",
+      "tm-2026-11-16",
+      "tm-2026-11-30",
+      "tm-2026-12-07",
+      "tm-2026-12-14",
+      "tm-2026-12-21"
+    ],
+    "why": "\"Lease ends 31 May 2027\"",
+    "set": "first"
+  },
+  {
+    "kind": "question",
+    "text": "who feeds the cat",
+    "want": ["pets-sitter"],
+    "also": [],
+    "why": "\"Notes for whoever feeds the cat\"",
+    "set": "first"
+  },
+  {
+    "kind": "question",
+    "text": "how many vacation days do I get",
+    "want": ["k-leave"],
+    "also": ["dup-leave"],
+    "why": "\"28 days a year\", called Annual leave",
+    "set": "first"
+  },
+  {
+    "kind": "question",
+    "text": "what do I do when the boiler shows F28",
+    "want": ["house-boiler"],
+    "also": [],
+    "why": "exact code",
+    "set": "first"
+  },
+  {
+    "kind": "question",
+    "text": "how long does a restore take",
+    "want": ["pm-db"],
+    "also": [],
+    "why": "\"Restore ... took 50 minutes\"",
+    "set": "first"
+  },
+  {
+    "kind": "question",
+    "text": "where are the photos stored",
+    "want": ["short-where-are-the-photos"],
+    "also": [],
+    "why": "title is the question",
+    "set": "first"
+  },
+  {
+    "kind": "question",
+    "text": "why did baltic cranes leave us",
+    "want": ["r-lost"],
+    "also": [],
+    "why": "title",
+    "set": "first"
+  },
+  {
+    "kind": "question",
+    "text": "who has a spare key",
+    "want": ["house-keys"],
+    "also": [],
+    "why": "title \"Who has a key\"",
+    "set": "first"
+  },
+  {
+    "kind": "question",
+    "text": "how much is the rent",
+    "want": ["house-rent", "money-budget"],
+    "also": ["house-rent-raise"],
+    "why": "budget says Rent 1,530",
+    "set": "first"
+  },
+  {
+    "kind": "question",
+    "text": "what is error E12",
+    "want": ["api-errors"],
+    "also": [],
+    "why": "E12 radio did not join",
+    "set": "first"
+  },
+  {
+    "kind": "question",
+    "text": "wie entlüfte ich die heizung",
+    "want": ["house-heating"],
+    "also": [],
+    "why": "title in German",
+    "set": "first"
+  },
+  {
+    "kind": "question",
+    "text": "wann kommt der sperrmüll",
+    "want": ["house-waste"],
+    "also": [],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "question",
+    "text": "how do i descale the coffee machine",
+    "want": ["k-coffee"],
+    "also": [],
+    "why": "title + text",
+    "set": "first"
+  },
+  {
+    "kind": "title+text",
+    "text": "sourdough steam 250",
+    "want": ["rec-sourdough", "dup-sourdough", "cookbook"],
+    "also": [],
+    "why": "title word and text words",
+    "set": "first"
+  },
+  {
+    "kind": "title+text",
+    "text": "falcon antenna screw",
+    "want": ["p-falcon-hw"],
+    "also": [],
+    "why": "title Falcon, text antenna and screw",
+    "set": "first"
+  },
+  {
+    "kind": "title+text",
+    "text": "dentist crown",
+    "want": ["health-dentist"],
+    "also": [],
+    "why": "title and text",
+    "set": "first"
+  },
+  {
+    "kind": "title+text",
+    "text": "lisbon tram",
+    "want": ["t-lisbon"],
+    "also": [],
+    "why": "title and text",
+    "set": "first"
+  },
+  {
+    "kind": "title+text",
+    "text": "norway bergen left side",
+    "want": ["t-norway"],
+    "also": [],
+    "why": "side is not on the page",
+    "set": "first"
+  },
+  {
+    "kind": "title+text",
+    "text": "hut thunderstorm",
+    "want": ["t-hut"],
+    "also": [],
+    "why": "page is German: Gewitter",
+    "set": "first"
+  },
+  {
+    "kind": "title+text",
+    "text": "nordhavn magnets",
+    "want": ["p-falcon-pilot"],
+    "also": [],
+    "why": "title Nordhavn, text magnets",
+    "set": "first"
+  },
+  {
+    "kind": "title+text",
+    "text": "printer drum number",
+    "want": ["printer-jam"],
+    "also": [],
+    "why": "text: part number DR-2400",
+    "set": "first"
+  },
+  {
+    "kind": "title+text",
+    "text": "carrot cake owen",
+    "want": ["rec-carrot"],
+    "also": [],
+    "why": "text names Owen",
+    "set": "first"
+  },
+  {
+    "kind": "title+text",
+    "text": "backup key password manager",
+    "want": ["backup-plan"],
+    "also": [],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "title+text",
+    "text": "meeting room cable broken",
+    "want": ["k-meetingroom"],
+    "also": ["party"],
+    "why": "title and text",
+    "set": "first"
+  },
+  {
+    "kind": "title+text",
+    "text": "terravent quote 400",
+    "want": ["r-terravent"],
+    "also": ["p-fair"],
+    "why": "title and text",
+    "set": "first"
+  },
+  {
+    "kind": "title+text",
+    "text": "heron database locked",
+    "want": ["p-heron-storage"],
+    "also": [],
+    "why": "title and text",
+    "set": "first"
+  },
+  {
+    "kind": "title+text",
+    "text": "cello rental",
+    "want": ["school-form"],
+    "also": [],
+    "why": "text only, both words",
+    "set": "first"
+  },
+  {
+    "kind": "title+text",
+    "text": "japan customs form",
+    "want": ["t-visa"],
+    "also": [],
+    "why": "title and text",
+    "set": "first"
+  },
+  {
+    "kind": "half-remembered",
+    "text": "that page about bread crust chemistry",
+    "want": ["cl-bread"],
+    "also": [],
+    "why": "title \"The chemistry of a crust\"",
+    "set": "first"
+  },
+  {
+    "kind": "half-remembered",
+    "text": "thing with the wasps against moths",
+    "want": ["house-moths"],
+    "also": [],
+    "why": "\"Cards with parasitic wasps\"",
+    "set": "first"
+  },
+  {
+    "kind": "half-remembered",
+    "text": "swimming pool concert berlin",
+    "want": ["t-berlin"],
+    "also": [],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "half-remembered",
+    "text": "article about men and sauna finnish study",
+    "want": ["cl-sauna"],
+    "also": [],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "half-remembered",
+    "text": "book about the house with statues",
+    "want": ["b-piranesi"],
+    "also": [],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "half-remembered",
+    "text": "sensor killed by sandblasting",
+    "want": ["call"],
+    "also": [],
+    "why": "title says only \"Call\"",
+    "set": "first"
+  },
+  {
+    "kind": "half-remembered",
+    "text": "gateway crashes after nine days",
+    "want": ["e-memleak"],
+    "also": [],
+    "why": "\"restarts every nine days\"",
+    "set": "first"
+  },
+  {
+    "kind": "half-remembered",
+    "text": "customer lost because nobody called back",
+    "want": ["r-lost"],
+    "also": [],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "half-remembered",
+    "text": "phone that was on holiday alarm",
+    "want": ["pm-outage-aug"],
+    "also": [],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "half-remembered",
+    "text": "shelf measurements hallway",
+    "want": ["untitled-2"],
+    "also": [],
+    "why": "page without a title says Dimensions",
+    "set": "first"
+  },
+  {
+    "kind": "half-remembered",
+    "text": "gummy crumb",
+    "want": ["rec-sourdough"],
+    "also": ["cookbook"],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "half-remembered",
+    "text": "hairdresser name",
+    "want": ["misc-2"],
+    "also": [],
+    "why": "title says only \"Things\"",
+    "set": "first"
+  },
+  {
+    "kind": "form",
+    "text": "lentils soup",
+    "want": ["rec-lentil"],
+    "also": ["cookbook"],
+    "why": "plural",
+    "set": "first"
+  },
+  {
+    "kind": "form",
+    "text": "recipes for pancake",
+    "want": ["rec-pancakes"],
+    "also": ["cookbook"],
+    "why": "plural in title",
+    "set": "first"
+  },
+  {
+    "kind": "form",
+    "text": "swapping disks",
+    "want": ["nas-disk"],
+    "also": [],
+    "why": "plural",
+    "set": "first"
+  },
+  {
+    "kind": "form",
+    "text": "booked flight",
+    "want": ["t-flight"],
+    "also": [],
+    "why": "booking, flights",
+    "set": "first"
+  },
+  {
+    "kind": "form",
+    "text": "calibration of sensors",
+    "want": ["h-calibrate"],
+    "also": [],
+    "why": "Calibrating a sensor",
+    "set": "first"
+  },
+  {
+    "kind": "form",
+    "text": "soldered connectors",
+    "want": ["e-solder"],
+    "also": [],
+    "why": "Soldering connector",
+    "set": "first"
+  },
+  {
+    "kind": "form",
+    "text": "deleting old files",
+    "want": ["snip-find"],
+    "also": [],
+    "why": "delete",
+    "set": "first"
+  },
+  {
+    "kind": "form",
+    "text": "knitted jumpers",
+    "want": ["hobby-knit"],
+    "also": [],
+    "why": "Knitting: jumper",
+    "set": "first"
+  },
+  {
+    "kind": "form",
+    "text": "vaccination tetanus",
+    "want": ["health-vacc"],
+    "also": [],
+    "why": "other name vaccinations",
+    "set": "first"
+  },
+  {
+    "kind": "form",
+    "text": "replaced battery ups",
+    "want": ["ups"],
+    "also": [],
+    "why": "battery done, last changed",
+    "set": "first"
+  },
+  {
+    "kind": "form",
+    "text": "impfung",
+    "want": ["health-vacc"],
+    "also": [],
+    "why": "Impfungen",
+    "set": "first"
+  },
+  {
+    "kind": "form",
+    "text": "parkplatz",
+    "want": ["k-parking"],
+    "also": [],
+    "why": "Parkplätze",
+    "set": "first"
+  },
+  {
+    "kind": "form",
+    "text": "geburtstag hedwig",
+    "want": ["hedwig-80"],
+    "also": ["birthdays"],
+    "why": "Tante Hedwigs 80. Geburtstag",
+    "set": "first"
+  },
+  {
+    "kind": "typo",
+    "text": "sourdogh",
+    "want": ["rec-sourdough", "dup-sourdough"],
+    "also": ["rec-starter", "cookbook"],
+    "why": "letter missing",
+    "set": "first"
+  },
+  {
+    "kind": "typo",
+    "text": "calender holidays",
+    "want": ["k-leave"],
+    "also": [],
+    "why": "\"calendar\", typical spelling",
+    "set": "first"
+  },
+  {
+    "kind": "typo",
+    "text": "restic repositry locked",
+    "want": ["backup-failed"],
+    "also": [],
+    "why": "letter missing",
+    "set": "first"
+  },
+  {
+    "kind": "typo",
+    "text": "anual leave",
+    "want": ["k-leave", "dup-leave"],
+    "also": [],
+    "why": "letter missing",
+    "set": "first"
+  },
+  {
+    "kind": "typo",
+    "text": "posgres upgrade",
+    "want": ["postgres-upgrade"],
+    "also": [],
+    "why": "letter missing",
+    "set": "first"
+  },
+  {
+    "kind": "typo",
+    "text": "certifcate expired",
+    "want": ["cert-expired"],
+    "also": ["pm-outage-aug"],
+    "why": "letter missing",
+    "set": "first"
+  },
+  {
+    "kind": "typo",
+    "text": "kindergaten",
+    "want": ["kindergarten"],
+    "also": [],
+    "why": "letter missing",
+    "set": "first"
+  },
+  {
+    "kind": "typo",
+    "text": "accelorometer",
+    "want": ["cl-mems"],
+    "also": [],
+    "why": "wrong letter",
+    "set": "first"
+  },
+  {
+    "kind": "typo",
+    "text": "brandnr",
+    "want": ["c-brandner"],
+    "also": ["house-boiler"],
+    "why": "letter missing",
+    "set": "first"
+  },
+  {
+    "kind": "typo",
+    "text": "strawbery jam",
+    "want": ["rec-jam"],
+    "also": [],
+    "why": "letter missing",
+    "set": "first"
+  },
+  {
+    "kind": "typo",
+    "text": "heizung entlueften",
+    "want": ["house-heating"],
+    "also": [],
+    "why": "ue for ü",
+    "set": "first"
+  },
+  {
+    "kind": "typo",
+    "text": "recieve expenses receipt",
+    "want": ["k-expenses"],
+    "also": [],
+    "why": "misspelt word that the page does not have",
+    "set": "first"
+  },
+  {
+    "kind": "typo",
+    "text": "kubernets",
+    "want": ["short-kubernetes-just-enough"],
+    "also": [],
+    "why": "letter missing",
+    "set": "first"
+  },
+  {
+    "kind": "prefix",
+    "text": "sourd",
+    "want": ["rec-sourdough", "dup-sourdough"],
+    "also": ["rec-starter"],
+    "why": "typing",
+    "set": "first"
+  },
+  {
+    "kind": "prefix",
+    "text": "fritz",
+    "want": ["router-reset"],
+    "also": ["dup-router"],
+    "why": "typing",
+    "set": "first"
+  },
+  {
+    "kind": "prefix",
+    "text": "annual l",
+    "want": ["k-leave"],
+    "also": ["dup-leave"],
+    "why": "typing",
+    "set": "first"
+  },
+  {
+    "kind": "prefix",
+    "text": "pack",
+    "want": ["t-packing"],
+    "also": ["dup-packing"],
+    "why": "typing",
+    "set": "first"
+  },
+  {
+    "kind": "prefix",
+    "text": "falcon fi",
+    "want": ["p-falcon-fw"],
+    "also": [],
+    "why": "typing firmware",
+    "set": "first"
+  },
+  {
+    "kind": "prefix",
+    "text": "post",
+    "want": ["postgres-upgrade", "h-postmortem-tpl", "short-post"],
+    "also": [],
+    "why": "typing",
+    "set": "first"
+  },
+  {
+    "kind": "prefix",
+    "text": "steuer",
+    "want": ["money-tax"],
+    "also": ["money-tax-old"],
+    "why": "the newest declaration",
+    "set": "first"
+  },
+  {
+    "kind": "prefix",
+    "text": "road",
+    "want": ["roadmap"],
+    "also": [],
+    "why": "typing",
+    "set": "first"
+  },
+  {
+    "kind": "prefix",
+    "text": "kür",
+    "want": ["rec-pumpkin"],
+    "also": [],
+    "why": "typing",
+    "set": "first"
+  },
+  {
+    "kind": "prefix",
+    "text": "japan tr",
+    "want": ["t-japan-plan"],
+    "also": [],
+    "why": "typing",
+    "set": "first"
+  },
+  {
+    "kind": "prefix",
+    "text": "certif",
+    "want": ["p-heron-cert"],
+    "also": [],
+    "why": "typing",
+    "set": "first"
+  },
+  {
+    "kind": "synonym",
+    "text": "expen",
+    "want": ["k-expenses"],
+    "also": [],
+    "why": "half a word; the page never says expenses (first judged as a prefix by mistake, corrected after scoring)",
+    "set": "first"
+  },
+  {
+    "kind": "phrase",
+    "text": "no space left on device",
+    "want": ["docker-space"],
+    "also": [],
+    "why": "title is the phrase",
+    "set": "first"
+  },
+  {
+    "kind": "phrase",
+    "text": "\"why we wake at three\"",
+    "want": ["cl-sleep"],
+    "also": [],
+    "why": "quoted",
+    "set": "first"
+  },
+  {
+    "kind": "phrase",
+    "text": "first come first served",
+    "want": ["k-leave"],
+    "also": [
+      "tm-2025-02-03",
+      "tm-2025-02-10",
+      "tm-2025-02-17",
+      "tm-2025-02-24",
+      "tm-2025-03-03",
+      "tm-2025-03-10",
+      "tm-2025-03-17",
+      "tm-2025-03-24",
+      "tm-2025-03-31",
+      "tm-2025-04-28",
+      "tm-2025-05-05",
+      "tm-2025-05-12",
+      "tm-2025-05-19",
+      "tm-2025-05-26",
+      "tm-2025-06-02",
+      "tm-2025-06-09",
+      "tm-2025-06-16",
+      "tm-2025-06-23",
+      "tm-2025-06-30",
+      "tm-2025-07-07",
+      "tm-2025-07-14",
+      "tm-2025-07-21",
+      "tm-2025-07-28",
+      "tm-2025-08-04",
+      "tm-2025-08-11",
+      "tm-2025-08-18",
+      "tm-2025-08-25",
+      "tm-2025-09-01",
+      "tm-2025-09-15",
+      "tm-2025-09-22",
+      "tm-2025-09-29",
+      "tm-2025-10-06",
+      "tm-2025-10-13",
+      "tm-2025-10-20",
+      "tm-2025-11-03",
+      "tm-2025-11-10",
+      "tm-2025-11-17",
+      "tm-2025-11-24",
+      "tm-2025-12-08",
+      "tm-2025-12-15",
+      "tm-2025-12-22",
+      "tm-2025-12-29",
+      "tm-2026-01-05",
+      "tm-2026-01-12",
+      "tm-2026-01-26",
+      "tm-2026-02-02",
+      "tm-2026-02-09",
+      "tm-2026-02-16",
+      "tm-2026-02-23",
+      "tm-2026-03-02",
+      "tm-2026-03-09",
+      "tm-2026-03-16",
+      "tm-2026-03-23",
+      "tm-2026-03-30",
+      "tm-2026-04-06",
+      "tm-2026-04-20",
+      "tm-2026-04-27",
+      "tm-2026-05-04",
+      "tm-2026-05-11",
+      "tm-2026-05-18",
+      "tm-2026-05-25",
+      "tm-2026-06-01",
+      "tm-2026-06-08",
+      "tm-2026-06-15",
+      "tm-2026-06-22",
+      "tm-2026-06-29",
+      "tm-2026-07-06",
+      "tm-2026-07-13",
+      "tm-2026-07-27",
+      "tm-2026-08-03",
+      "tm-2026-08-10",
+      "tm-2026-08-17",
+      "tm-2026-08-24",
+      "tm-2026-08-31",
+      "tm-2026-09-07",
+      "tm-2026-09-21",
+      "tm-2026-10-05",
+      "tm-2026-10-12",
+      "tm-2026-10-19",
+      "tm-2026-10-26",
+      "tm-2026-11-02",
+      "tm-2026-11-09",
+      "tm-2026-11-16",
+      "tm-2026-11-30",
+      "tm-2026-12-07",
+      "tm-2026-12-14",
+      "tm-2026-12-21"
+    ],
+    "why": "in quotes nobody would, but as words",
+    "set": "first"
+  },
+  {
+    "kind": "phrase",
+    "text": "nine women one month",
+    "want": ["b-mom"],
+    "also": [],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "phrase",
+    "text": "not a backup but a hope",
+    "want": ["backup-plan"],
+    "also": [],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "phrase",
+    "text": "leave it alone",
+    "want": ["house-plants"],
+    "also": ["short-ports"],
+    "why": "text, all common words",
+    "set": "first"
+  },
+  {
+    "kind": "phrase",
+    "text": "jemand musste josef k verleumdet haben",
+    "want": ["b-kafka"],
+    "also": [],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "date",
+    "text": "14 march 2026",
+    "want": [
+      "j-m-2026-03-14",
+      "j-t-2026-03-14",
+      "j-o-2026-03-14",
+      "j-p-2026-03-14",
+      "j-y-2026-03-14"
+    ],
+    "also": ["e-lora"],
+    "why": "the journals of that day in five ways of writing it",
+    "set": "first"
+  },
+  {
+    "kind": "date",
+    "text": "2026-06-08",
+    "want": ["tm-2026-06-08"],
+    "also": [
+      "j-m-2025-02-08",
+      "j-m-2025-02-17",
+      "j-m-2025-02-19",
+      "j-m-2025-02-20",
+      "j-m-2025-03-01",
+      "j-m-2025-03-02",
+      "j-m-2025-03-03",
+      "j-m-2025-03-05",
+      "j-m-2025-03-06",
+      "j-m-2025-03-13",
+      "j-m-2025-03-16",
+      "j-m-2025-03-25",
+      "j-m-2025-03-30",
+      "j-m-2025-04-03",
+      "j-m-2025-04-07",
+      "j-m-2025-04-10",
+      "j-m-2025-04-16",
+      "j-m-2025-05-01",
+      "j-m-2025-05-02",
+      "j-m-2025-05-07",
+      "j-m-2025-05-17",
+      "j-m-2025-05-28",
+      "j-m-2025-06-04",
+      "j-m-2025-07-04",
+      "j-m-2025-07-05",
+      "j-m-2025-07-12",
+      "j-m-2025-07-30",
+      "j-m-2025-08-08",
+      "j-m-2025-08-15",
+      "j-m-2025-08-17",
+      "j-m-2025-09-04",
+      "j-m-2025-09-07",
+      "j-m-2025-09-12",
+      "j-m-2025-10-24",
+      "j-m-2025-11-03",
+      "j-m-2025-11-04",
+      "j-m-2025-11-12",
+      "j-m-2025-11-18",
+      "j-m-2025-11-28",
+      "j-m-2025-12-18",
+      "j-m-2026-01-06",
+      "j-m-2026-01-10",
+      "j-m-2026-01-17",
+      "j-m-2026-02-09",
+      "j-m-2026-02-11",
+      "j-m-2026-03-05",
+      "j-m-2026-03-06",
+      "j-m-2026-03-11",
+      "j-m-2026-03-14",
+      "j-m-2026-03-21",
+      "j-m-2026-04-10",
+      "j-m-2026-04-22",
+      "j-m-2026-05-02",
+      "j-m-2026-05-22",
+      "j-m-2026-05-24",
+      "j-m-2026-06-04",
+      "j-m-2026-06-22",
+      "j-m-2026-06-29",
+      "j-m-2026-07-03",
+      "j-m-2026-07-08",
+      "j-m-2026-07-15",
+      "j-m-2026-07-19",
+      "j-m-2026-07-25",
+      "j-m-2026-07-28",
+      "j-m-2026-08-01",
+      "j-m-2026-08-03",
+      "j-m-2026-08-08",
+      "j-m-2026-08-12",
+      "j-m-2026-08-14",
+      "j-m-2026-08-19",
+      "j-m-2026-08-20",
+      "j-m-2026-08-23",
+      "j-m-2026-09-26",
+      "j-m-2026-10-05",
+      "j-m-2026-10-08",
+      "j-m-2026-10-17",
+      "j-m-2026-10-29",
+      "j-m-2026-11-28",
+      "j-m-2026-11-30",
+      "j-m-2026-12-17",
+      "j-t-2025-01-12",
+      "j-t-2025-01-18",
+      "j-t-2025-01-19",
+      "j-t-2025-01-20",
+      "j-t-2025-02-10",
+      "j-t-2025-02-28",
+      "j-t-2025-03-07",
+      "j-t-2025-03-10",
+      "j-t-2025-03-16",
+      "j-t-2025-03-27",
+      "j-t-2025-03-28",
+      "j-t-2025-04-01",
+      "j-t-2025-04-02",
+      "j-t-2025-04-18",
+      "j-t-2025-04-26",
+      "j-t-2025-05-02",
+      "j-t-2025-05-05",
+      "j-t-2025-05-13",
+      "j-t-2025-06-02",
+      "j-t-2025-07-05",
+      "j-t-2025-07-07",
+      "j-t-2025-08-16",
+      "j-t-2025-08-23",
+      "j-t-2025-09-22",
+      "j-t-2025-09-24",
+      "j-t-2025-09-28",
+      "j-t-2025-09-29",
+      "j-t-2025-10-03",
+      "j-t-2025-10-04",
+      "j-t-2025-10-06",
+      "j-t-2025-10-13",
+      "j-t-2025-10-30",
+      "j-t-2025-12-01",
+      "j-t-2025-12-06",
+      "j-t-2025-12-13",
+      "j-t-2025-12-14",
+      "j-t-2026-01-10",
+      "j-t-2026-01-29",
+      "j-t-2026-02-20",
+      "j-t-2026-03-09",
+      "j-t-2026-03-12",
+      "j-t-2026-03-14",
+      "j-t-2026-03-28",
+      "j-t-2026-04-10",
+      "j-t-2026-04-15",
+      "j-t-2026-05-02",
+      "j-t-2026-05-22",
+      "j-t-2026-06-09",
+      "j-t-2026-06-12",
+      "j-t-2026-06-14",
+      "j-t-2026-07-04",
+      "j-t-2026-07-21",
+      "j-t-2026-07-22",
+      "j-t-2026-08-08",
+      "j-t-2026-09-15",
+      "j-t-2026-10-01",
+      "j-t-2026-10-12",
+      "j-t-2026-11-24",
+      "j-t-2026-12-06",
+      "j-t-2026-12-19",
+      "j-p-2025-01-01",
+      "j-p-2025-01-21",
+      "j-p-2025-01-23",
+      "j-p-2025-02-03",
+      "j-p-2025-03-05",
+      "j-p-2025-03-16",
+      "j-p-2025-04-05",
+      "j-p-2025-04-22",
+      "j-p-2025-05-02",
+      "j-p-2025-05-09",
+      "j-p-2025-05-11",
+      "j-p-2025-06-08",
+      "j-p-2025-07-26",
+      "j-p-2025-08-04",
+      "j-p-2025-08-10",
+      "j-p-2025-08-18",
+      "j-p-2025-09-12",
+      "j-p-2025-10-04",
+      "j-p-2025-10-05",
+      "j-p-2025-10-12",
+      "j-p-2025-11-16",
+      "j-p-2025-12-13",
+      "j-p-2026-01-04",
+      "j-p-2026-01-21",
+      "j-p-2026-01-28",
+      "j-p-2026-01-29",
+      "j-p-2026-02-05",
+      "j-p-2026-02-14",
+      "j-p-2026-02-27",
+      "j-p-2026-02-28",
+      "j-p-2026-03-12",
+      "j-p-2026-03-14",
+      "j-p-2026-03-19",
+      "j-p-2026-04-02",
+      "j-p-2026-04-05",
+      "j-p-2026-04-25",
+      "j-p-2026-04-30",
+      "j-p-2026-05-02",
+      "j-p-2026-05-17",
+      "j-p-2026-05-26",
+      "j-p-2026-05-31",
+      "j-p-2026-06-21",
+      "j-p-2026-06-25",
+      "j-p-2026-06-26",
+      "j-p-2026-08-07",
+      "j-p-2026-08-12",
+      "j-p-2026-08-25",
+      "j-p-2026-10-07",
+      "j-p-2026-10-24",
+      "j-p-2026-12-05",
+      "j-o-2025-01-05",
+      "j-o-2025-01-07",
+      "j-o-2025-02-07",
+      "j-o-2025-02-08",
+      "j-o-2025-02-11",
+      "j-o-2025-02-15",
+      "j-o-2025-02-21",
+      "j-o-2025-03-08",
+      "j-o-2025-03-18",
+      "j-o-2025-04-13",
+      "j-o-2025-04-15",
+      "j-o-2025-04-19",
+      "j-o-2025-05-02",
+      "j-o-2025-05-03",
+      "j-o-2025-05-25",
+      "j-o-2025-07-02",
+      "j-o-2025-07-14",
+      "j-o-2025-07-18",
+      "j-o-2025-07-28",
+      "j-o-2025-08-11",
+      "j-o-2025-08-25",
+      "j-o-2025-08-27",
+      "j-o-2025-09-09",
+      "j-o-2025-09-15",
+      "j-o-2025-09-19",
+      "j-o-2025-09-24",
+      "j-o-2025-10-28",
+      "j-o-2025-12-01",
+      "j-o-2025-12-15",
+      "j-o-2025-12-25",
+      "j-o-2026-01-13",
+      "j-o-2026-01-17",
+      "j-o-2026-01-18",
+      "j-o-2026-02-10",
+      "j-o-2026-03-14",
+      "j-o-2026-04-05",
+      "j-o-2026-04-21",
+      "j-o-2026-05-02",
+      "j-o-2026-06-04",
+      "j-o-2026-06-09",
+      "j-o-2026-06-23",
+      "j-o-2026-08-21",
+      "j-o-2026-09-03",
+      "j-o-2026-09-07",
+      "j-o-2026-09-10",
+      "j-o-2026-09-27",
+      "j-o-2026-10-15",
+      "j-o-2026-10-28",
+      "j-o-2026-11-01",
+      "j-o-2026-11-12",
+      "j-y-2025-01-12",
+      "j-y-2025-01-15",
+      "j-y-2025-02-27",
+      "j-y-2025-03-07",
+      "j-y-2025-04-09",
+      "j-y-2025-04-19",
+      "j-y-2025-05-02",
+      "j-y-2025-05-17",
+      "j-y-2025-05-18",
+      "j-y-2025-05-29",
+      "j-y-2025-06-02",
+      "j-y-2025-06-12",
+      "j-y-2025-06-19",
+      "j-y-2025-07-29",
+      "j-y-2025-08-18",
+      "j-y-2025-09-07",
+      "j-y-2025-09-12",
+      "j-y-2025-09-28",
+      "j-y-2025-10-04",
+      "j-y-2025-11-05",
+      "j-y-2025-11-08",
+      "j-y-2025-12-25",
+      "j-y-2026-01-01",
+      "j-y-2026-01-11",
+      "j-y-2026-02-16",
+      "j-y-2026-02-28",
+      "j-y-2026-03-14",
+      "j-y-2026-03-31",
+      "j-y-2026-04-07",
+      "j-y-2026-05-02",
+      "j-y-2026-05-20",
+      "j-y-2026-06-15",
+      "j-y-2026-06-20",
+      "j-y-2026-07-01",
+      "j-y-2026-07-30",
+      "j-y-2026-08-16",
+      "j-y-2026-08-21",
+      "j-y-2026-08-27",
+      "j-y-2026-09-01",
+      "j-y-2026-09-09",
+      "j-y-2026-10-01",
+      "j-y-2026-10-16",
+      "j-y-2026-10-23",
+      "j-y-2026-10-24",
+      "j-y-2026-11-13"
+    ],
+    "why": "team meeting of that Monday",
+    "set": "first"
+  },
+  {
+    "kind": "date",
+    "text": "meeting 8 june",
+    "want": ["tm-2026-06-08"],
+    "also": [],
+    "why": "without the year",
+    "set": "first"
+  },
+  {
+    "kind": "date",
+    "text": "team meeting september 2026",
+    "want": ["tm-2026-09-07", "tm-2026-09-21"],
+    "also": [],
+    "why": "any of that month",
+    "set": "first"
+  },
+  {
+    "kind": "date",
+    "text": "journal may 2",
+    "want": [
+      "j-m-2026-05-02",
+      "j-t-2026-05-02",
+      "j-o-2026-05-02",
+      "j-p-2026-05-02",
+      "j-y-2026-05-02"
+    ],
+    "also": [
+      "j-m-2025-05-02",
+      "j-t-2025-05-02",
+      "j-o-2025-05-02",
+      "j-p-2025-05-02",
+      "j-y-2025-05-02"
+    ],
+    "why": "day and month",
+    "set": "first"
+  },
+  {
+    "kind": "date",
+    "text": "outage august",
+    "want": ["pm-outage-aug"],
+    "also": [],
+    "why": "title \"6 August\"",
+    "set": "first"
+  },
+  {
+    "kind": "date",
+    "text": "14.03.2026",
+    "want": [
+      "j-t-2026-03-14",
+      "j-m-2026-03-14",
+      "j-o-2026-03-14",
+      "j-p-2026-03-14",
+      "j-y-2026-03-14"
+    ],
+    "also": [],
+    "why": "German form",
+    "set": "first"
+  },
+  {
+    "kind": "date",
+    "text": "9. januar",
+    "want": ["hedwig-80"],
+    "also": [],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "date",
+    "text": "summer party 2026",
+    "want": ["party"],
+    "also": [],
+    "why": "the year is only in the date of the page",
+    "set": "first"
+  },
+  {
+    "kind": "name",
+    "text": "ingrid",
+    "want": ["c-hallberg"],
+    "also": ["call"],
+    "why": "contact page",
+    "set": "first"
+  },
+  {
+    "kind": "name",
+    "text": "ingrid phone number",
+    "want": ["c-hallberg"],
+    "also": [],
+    "why": "page says +45 and \"call\"",
+    "set": "first"
+  },
+  {
+    "kind": "name",
+    "text": "tanabe",
+    "want": ["c-tanabe"],
+    "also": ["j-yamato"],
+    "why": "other name in Latin letters",
+    "set": "first"
+  },
+  {
+    "kind": "name",
+    "text": "田辺",
+    "want": ["c-tanabe"],
+    "also": ["j-yamato"],
+    "why": "title",
+    "set": "first"
+  },
+  {
+    "kind": "name",
+    "text": "who is chidi",
+    "want": ["c-okafor"],
+    "also": [],
+    "why": "title",
+    "set": "first"
+  },
+  {
+    "kind": "name",
+    "text": "brandner",
+    "want": ["c-brandner"],
+    "also": ["house-boiler"],
+    "why": "title",
+    "set": "first"
+  },
+  {
+    "kind": "name",
+    "text": "sofia brandt",
+    "want": ["short-auditor", "notes-1"],
+    "also": [],
+    "why": "text only",
+    "set": "first"
+  },
+  {
+    "kind": "name",
+    "text": "frau roth",
+    "want": ["c-lawyer"],
+    "also": [],
+    "why": "text; Wittmann & Roth",
+    "set": "first"
+  },
+  {
+    "kind": "name",
+    "text": "dr falkenrath",
+    "want": ["health-dentist"],
+    "also": [],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "name",
+    "text": "petra novakova",
+    "want": ["c-novak"],
+    "also": [],
+    "why": "without accents",
+    "set": "first"
+  },
+  {
+    "kind": "name",
+    "text": "plumber",
+    "want": ["c-brandner"],
+    "also": [],
+    "why": "synonym: Sanitär, Heating and water",
+    "set": "first"
+  },
+  {
+    "kind": "tag",
+    "text": "recipe soup",
+    "want": [
+      "rec-lentil",
+      "rec-pumpkin",
+      "rec-miso",
+      "short-leek-and-potato-soup",
+      "short-chicken-stock"
+    ],
+    "also": ["cookbook"],
+    "why": "two tags",
+    "set": "first"
+  },
+  {
+    "kind": "tag",
+    "text": "vegan",
+    "want": ["rec-lentil", "rec-dal"],
+    "also": [],
+    "why": "tag only",
+    "set": "first"
+  },
+  {
+    "kind": "tag",
+    "text": "#template",
+    "want": [
+      "h-postmortem-tpl",
+      "h-meeting-tpl",
+      "h-project-tpl",
+      "h-trip-tpl",
+      "laptop-setup",
+      "t-packing"
+    ],
+    "also": [],
+    "why": "as people type tags",
+    "set": "first"
+  },
+  {
+    "kind": "tag",
+    "text": "postmortem battery",
+    "want": ["pm-battery"],
+    "also": [],
+    "why": "tag + title",
+    "set": "first"
+  },
+  {
+    "kind": "tag",
+    "text": "climbing",
+    "want": ["hobby-climb"],
+    "also": ["cl-knots"],
+    "why": "tag, title",
+    "set": "first"
+  },
+  {
+    "kind": "tag",
+    "text": "insurance",
+    "want": ["house-insurance2", "house-insurance"],
+    "also": [],
+    "why": "tag; one is German",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "KX-200",
+    "want": ["p-falcon", "api-errors"],
+    "also": ["h-quote", "legal-trademark"],
+    "why": "product name",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "kx200 error codes",
+    "want": ["api-errors"],
+    "also": [],
+    "why": "without the hyphen",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "DR-2400",
+    "want": ["printer-jam"],
+    "also": [],
+    "why": "part number",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "dr2400",
+    "want": ["printer-jam"],
+    "also": [],
+    "why": "part number without the hyphen",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "HV-88120-7",
+    "want": ["house-insurance"],
+    "also": [],
+    "why": "contract number",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "X7QKLM",
+    "want": ["t-flight"],
+    "also": [],
+    "why": "booking code",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "LH716",
+    "want": ["t-flight", "t-japan-plan"],
+    "also": [],
+    "why": "flight",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "1ESY116",
+    "want": ["money-electric"],
+    "also": [],
+    "why": "meter",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "CONFIG_PM_DEVICE",
+    "want": ["p-falcon-fw"],
+    "also": [],
+    "why": "symbol",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "fetch_with_retry",
+    "want": ["snip-retry"],
+    "also": [],
+    "why": "function, is the title",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "GatewayUnreachable",
+    "want": ["snip-retry"],
+    "also": [],
+    "why": "name in code",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "gateway unreachable",
+    "want": ["snip-retry"],
+    "also": [],
+    "why": "the same as words",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "busy_timeout",
+    "want": ["p-heron-storage"],
+    "also": [],
+    "why": "in a code word",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "192.168.178.5",
+    "want": ["dns-pihole"],
+    "also": ["router-reset"],
+    "why": "address",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "0555 010 442",
+    "want": ["house-boiler", "c-brandner"],
+    "also": [],
+    "why": "phone number",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "TC-55-8819",
+    "want": ["homelab-log-2026"],
+    "also": [],
+    "why": "buried in a very long page",
+    "set": "first"
+  },
+  {
+    "kind": "identifier",
+    "text": "LX-3307",
+    "want": ["short-mems-supplier"],
+    "also": [],
+    "why": "beginning of an order code",
+    "set": "first"
+  },
+  {
+    "kind": "error",
+    "text": "x509: certificate has expired or is not yet valid",
+    "want": ["cert-expired"],
+    "also": [],
+    "why": "is the title",
+    "set": "first"
+  },
+  {
+    "kind": "error",
+    "text": "SQLITE_BUSY: database is locked",
+    "want": ["p-heron-storage"],
+    "also": [],
+    "why": "in the text",
+    "set": "first"
+  },
+  {
+    "kind": "error",
+    "text": "cannot connect to the docker daemon",
+    "want": ["docker-perm"],
+    "also": [],
+    "why": "pasted from memory; title \"trying to connect to the Docker daemon socket\"",
+    "set": "first"
+  },
+  {
+    "kind": "error",
+    "text": "invalid_grant",
+    "want": ["p-lagoon-login"],
+    "also": [],
+    "why": "in the text",
+    "set": "first"
+  },
+  {
+    "kind": "error",
+    "text": "linking with cc failed",
+    "want": ["e-ci"],
+    "also": [],
+    "why": "in the text",
+    "set": "first"
+  },
+  {
+    "kind": "error",
+    "text": "FATAL: sorry, too many clients already",
+    "want": ["pg-conn"],
+    "also": [],
+    "why": "is the title",
+    "set": "first"
+  },
+  {
+    "kind": "error",
+    "text": "out of memory killed process",
+    "want": ["e-memleak"],
+    "also": ["short-oom-in-the-photo-service"],
+    "why": "in the text",
+    "set": "first"
+  },
+  {
+    "kind": "error",
+    "text": "crashloopbackoff",
+    "want": ["short-kubernetes-just-enough"],
+    "also": [],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "common",
+    "text": "meeting notes",
+    "want": ["h-meeting-tpl"],
+    "also": [
+      "tm-2025-02-03",
+      "tm-2025-02-10",
+      "tm-2025-02-17",
+      "tm-2025-02-24",
+      "tm-2025-03-03",
+      "tm-2025-03-10",
+      "tm-2025-03-17",
+      "tm-2025-03-24",
+      "tm-2025-03-31",
+      "tm-2025-04-28",
+      "tm-2025-05-05",
+      "tm-2025-05-12",
+      "tm-2025-05-19",
+      "tm-2025-05-26",
+      "tm-2025-06-02",
+      "tm-2025-06-09",
+      "tm-2025-06-16",
+      "tm-2025-06-23",
+      "tm-2025-06-30",
+      "tm-2025-07-07",
+      "tm-2025-07-14",
+      "tm-2025-07-21",
+      "tm-2025-07-28",
+      "tm-2025-08-04",
+      "tm-2025-08-11",
+      "tm-2025-08-18",
+      "tm-2025-08-25",
+      "tm-2025-09-01",
+      "tm-2025-09-15",
+      "tm-2025-09-22",
+      "tm-2025-09-29",
+      "tm-2025-10-06",
+      "tm-2025-10-13",
+      "tm-2025-10-20",
+      "tm-2025-11-03",
+      "tm-2025-11-10",
+      "tm-2025-11-17",
+      "tm-2025-11-24",
+      "tm-2025-12-08",
+      "tm-2025-12-15",
+      "tm-2025-12-22",
+      "tm-2025-12-29",
+      "tm-2026-01-05",
+      "tm-2026-01-12",
+      "tm-2026-01-26",
+      "tm-2026-02-02",
+      "tm-2026-02-09",
+      "tm-2026-02-16",
+      "tm-2026-02-23",
+      "tm-2026-03-02",
+      "tm-2026-03-09",
+      "tm-2026-03-16",
+      "tm-2026-03-23",
+      "tm-2026-03-30",
+      "tm-2026-04-06",
+      "tm-2026-04-20",
+      "tm-2026-04-27",
+      "tm-2026-05-04",
+      "tm-2026-05-11",
+      "tm-2026-05-18",
+      "tm-2026-05-25",
+      "tm-2026-06-01",
+      "tm-2026-06-08",
+      "tm-2026-06-15",
+      "tm-2026-06-22",
+      "tm-2026-06-29",
+      "tm-2026-07-06",
+      "tm-2026-07-13",
+      "tm-2026-07-27",
+      "tm-2026-08-03",
+      "tm-2026-08-10",
+      "tm-2026-08-17",
+      "tm-2026-08-24",
+      "tm-2026-08-31",
+      "tm-2026-09-07",
+      "tm-2026-09-21",
+      "tm-2026-10-05",
+      "tm-2026-10-12",
+      "tm-2026-10-19",
+      "tm-2026-10-26",
+      "tm-2026-11-02",
+      "tm-2026-11-09",
+      "tm-2026-11-16",
+      "tm-2026-11-30",
+      "tm-2026-12-07",
+      "tm-2026-12-14",
+      "tm-2026-12-21"
+    ],
+    "why": "the page of that title",
+    "set": "first"
+  },
+  {
+    "kind": "common",
+    "text": "to do",
+    "want": ["todo-m"],
+    "also": ["todo-t"],
+    "why": "the searcher's own list",
+    "set": "first"
+  },
+  {
+    "kind": "common",
+    "text": "sensor",
+    "want": ["p-falcon", "h-calibrate", "p-falcon-cost"],
+    "also": [],
+    "why": "broad",
+    "set": "first"
+  },
+  {
+    "kind": "common",
+    "text": "backup",
+    "want": ["backup-plan"],
+    "also": [],
+    "why": "the page about backups",
+    "set": "first"
+  },
+  {
+    "kind": "common",
+    "text": "router",
+    "want": ["router-replace", "router-placement"],
+    "also": ["router-reset"],
+    "why": "titles",
+    "set": "first"
+  },
+  {
+    "kind": "common",
+    "text": "falcon",
+    "want": ["p-falcon"],
+    "also": [],
+    "why": "the page of the project itself",
+    "set": "first"
+  },
+  {
+    "kind": "common",
+    "text": "recipes",
+    "want": ["f-home-recipes"],
+    "also": ["cookbook"],
+    "why": "the folder",
+    "set": "first"
+  },
+  {
+    "kind": "rare",
+    "text": "team meeting shaker foundation",
+    "want": ["p-move"],
+    "also": [],
+    "why": "rare word among common ones",
+    "set": "first"
+  },
+  {
+    "kind": "rare",
+    "text": "sales customer penalty delay",
+    "want": ["r-terravent"],
+    "also": [],
+    "why": "\"penalty for delay\"",
+    "set": "first"
+  },
+  {
+    "kind": "rare",
+    "text": "server switch rack noctua",
+    "want": ["homelab-log-2026"],
+    "also": [],
+    "why": "rare word buried in a long page",
+    "set": "first"
+  },
+  {
+    "kind": "rare",
+    "text": "sensor passivation battery",
+    "want": ["d-battery"],
+    "also": [],
+    "why": "rare word",
+    "set": "first"
+  },
+  {
+    "kind": "rare",
+    "text": "home house hedgehog",
+    "want": ["notes-2"],
+    "also": [],
+    "why": "rare word, title \"Notes\"",
+    "set": "first"
+  },
+  {
+    "kind": "rare",
+    "text": "lab humidifier boards",
+    "want": ["e-esd"],
+    "also": [],
+    "why": "rare word",
+    "set": "first"
+  },
+  {
+    "kind": "rare",
+    "text": "the book with the glossary",
+    "want": ["b-dune"],
+    "also": [],
+    "why": "rare word",
+    "set": "first"
+  },
+  {
+    "kind": "compound",
+    "text": "suppe",
+    "want": ["rec-pumpkin"],
+    "also": ["rec-lentil"],
+    "why": "Kürbissuppe",
+    "set": "first"
+  },
+  {
+    "kind": "compound",
+    "text": "versicherung",
+    "want": ["house-insurance"],
+    "also": [],
+    "why": "Haftpflichtversicherung",
+    "set": "first"
+  },
+  {
+    "kind": "compound",
+    "text": "haftpflicht",
+    "want": ["house-insurance"],
+    "also": [],
+    "why": "beginning",
+    "set": "first"
+  },
+  {
+    "kind": "compound",
+    "text": "reparatur fahrrad",
+    "want": ["house-bike"],
+    "also": [],
+    "why": "Fahrradreparatur",
+    "set": "first"
+  },
+  {
+    "kind": "compound",
+    "text": "erhöhung miete",
+    "want": ["house-rent-raise"],
+    "also": [],
+    "why": "Mieterhöhung",
+    "set": "first"
+  },
+  {
+    "kind": "compound",
+    "text": "daten schutz",
+    "want": ["legal-gdpr"],
+    "also": [],
+    "why": "Datenschutzerklärung",
+    "set": "first"
+  },
+  {
+    "kind": "compound",
+    "text": "steuer erklärung 2025",
+    "want": ["money-tax"],
+    "also": [],
+    "why": "written apart",
+    "set": "first"
+  },
+  {
+    "kind": "compound",
+    "text": "kindergarten platz",
+    "want": ["kindergarten"],
+    "also": [],
+    "why": "Kindergartenplatz",
+    "set": "first"
+  },
+  {
+    "kind": "compound",
+    "text": "schlafsack",
+    "want": ["t-packing-hut"],
+    "also": [],
+    "why": "Hüttenschlafsack",
+    "set": "first"
+  },
+  {
+    "kind": "compound",
+    "text": "tour karwendel",
+    "want": ["t-hut"],
+    "also": [],
+    "why": "Hüttentour",
+    "set": "first"
+  },
+  {
+    "kind": "compound",
+    "text": "kartoffel salat",
+    "want": ["rec-kartoffelsalat"],
+    "also": [],
+    "why": "Kartoffelsalat",
+    "set": "first"
+  },
+  {
+    "kind": "compound",
+    "text": "vertrag",
+    "want": ["house-rent"],
+    "also": ["house-insurance", "legal-nda"],
+    "why": "Mietvertrag",
+    "set": "first"
+  },
+  {
+    "kind": "japanese",
+    "text": "味噌汁",
+    "want": ["rec-miso"],
+    "also": [],
+    "why": "title",
+    "set": "first"
+  },
+  {
+    "kind": "japanese",
+    "text": "紅葉",
+    "want": ["j-travel"],
+    "also": [],
+    "why": "inside the title",
+    "set": "first"
+  },
+  {
+    "kind": "japanese",
+    "text": "振動センサー",
+    "want": ["j-yamato"],
+    "also": [],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "japanese",
+    "text": "猫",
+    "want": ["b-soseki"],
+    "also": [],
+    "why": "title, one letter",
+    "set": "first"
+  },
+  {
+    "kind": "japanese",
+    "text": "京都の宿",
+    "want": ["j-travel"],
+    "also": [],
+    "why": "title 京都, text 宿",
+    "set": "first"
+  },
+  {
+    "kind": "japanese",
+    "text": "カレー",
+    "want": ["rec-curry"],
+    "also": [],
+    "why": "beginning of カレーライス",
+    "set": "first"
+  },
+  {
+    "kind": "japanese",
+    "text": "しきい値",
+    "want": ["j-manual"],
+    "also": [],
+    "why": "text",
+    "set": "first"
+  },
+  {
+    "kind": "japanese",
+    "text": "回転ずし",
+    "want": ["cl-kaiten"],
+    "also": [],
+    "why": "title has 寿司",
+    "set": "first"
+  },
+  {
+    "kind": "japanese",
+    "text": "miso soup",
+    "want": ["rec-miso"],
+    "also": [],
+    "why": "other name",
+    "set": "first"
+  },
+  {
+    "kind": "synonym",
+    "text": "holiday entitlement",
+    "want": ["k-leave"],
+    "also": ["dup-leave"],
+    "why": "Annual leave",
+    "set": "first"
+  },
+  {
+    "kind": "synonym",
+    "text": "salary",
+    "want": ["k-salary"],
+    "also": [],
+    "why": "Pay bands",
+    "set": "first"
+  },
+  {
+    "kind": "synonym",
+    "text": "trash collection",
+    "want": ["house-waste"],
+    "also": [],
+    "why": "Müllabfuhr",
+    "set": "first"
+  },
+  {
+    "kind": "synonym",
+    "text": "sick note",
+    "want": ["k-sick"],
+    "also": [],
+    "why": "\"When you are ill\", note of the doctor",
+    "set": "first"
+  },
+  {
+    "kind": "synonym",
+    "text": "reimbursement",
+    "want": ["k-expenses"],
+    "also": [],
+    "why": "Getting your money back",
+    "set": "first"
+  },
+  {
+    "kind": "synonym",
+    "text": "wlan passwort gäste",
+    "want": ["wifi-guest"],
+    "also": [],
+    "why": "page mostly English, other name Guest WLAN",
+    "set": "first"
+  },
+  {
+    "kind": "synonym",
+    "text": "ordering food for vegetarians",
+    "want": ["rec-lentil", "rec-dal"],
+    "also": [],
+    "why": "no such page",
+    "set": "first"
+  },
+  {
+    "kind": "synonym",
+    "text": "bicycle repair",
+    "want": ["house-bike"],
+    "also": [],
+    "why": "other name bike repair",
+    "set": "first"
+  },
+  {
+    "kind": "synonym",
+    "text": "flat battery warning beep",
+    "want": ["ups", "short-rauchmelder", "short-doorbell"],
+    "also": [],
+    "why": "beeping",
+    "set": "first"
+  },
+  {
+    "kind": "synonym",
+    "text": "movies",
+    "want": ["film-list"],
+    "also": [],
+    "why": "title",
+    "set": "first"
+  },
+  {
+    "kind": "synonym",
+    "text": "films to watch",
+    "want": ["film-list"],
+    "also": [],
+    "why": "\"Movies we want to see\"",
+    "set": "first"
+  },
+  {
+    "kind": "synonym",
+    "text": "invoice template",
+    "want": ["h-invoice"],
+    "also": [],
+    "why": "Rechnung schreiben",
+    "set": "first"
+  },
+  {
+    "kind": "synonym",
+    "text": "car rental",
+    "want": ["carsharing"],
+    "also": [],
+    "why": "Shared car",
+    "set": "first"
+  },
+  {
+    "kind": "othername",
+    "text": "org chart",
+    "want": ["k-contacts"],
+    "also": [],
+    "why": "other name",
+    "set": "first"
+  },
+  {
+    "kind": "othername",
+    "text": "churn",
+    "want": ["r-lost"],
+    "also": [],
+    "why": "other name",
+    "set": "first"
+  },
+  {
+    "kind": "othername",
+    "text": "okr",
+    "want": ["okr-q4"],
+    "also": [],
+    "why": "other name",
+    "set": "first"
+  },
+  {
+    "kind": "othername",
+    "text": "sommerfest",
+    "want": ["party"],
+    "also": [],
+    "why": "other name",
+    "set": "first"
+  },
+  {
+    "kind": "othername",
+    "text": "bill of materials",
+    "want": ["p-falcon-cost"],
+    "also": [],
+    "why": "other name",
+    "set": "first"
+  },
+  {
+    "kind": "othername",
+    "text": "nda",
+    "want": ["legal-nda"],
+    "also": [],
+    "why": "other name",
+    "set": "first"
+  },
+  {
+    "kind": "file",
+    "text": "floorplan canal.txt",
+    "want": ["p-move-canal"],
+    "also": [],
+    "why": "name of an attached file",
+    "set": "first"
+  },
+  {
+    "kind": "file",
+    "text": "receipt-washer.txt",
+    "want": ["house-washer"],
+    "also": [],
+    "why": "name of an attached file",
+    "set": "first"
+  },
+  {
+    "kind": "file",
+    "text": "warranty number of the washing machine",
+    "want": ["house-washer"],
+    "also": [],
+    "why": "text in an attached file",
+    "set": "first"
+  },
+  {
+    "kind": "comment",
+    "text": "did anybody ask about the crane",
+    "want": ["p-move-canal"],
+    "also": [],
+    "why": "words of a comment",
+    "set": "first"
+  },
+  {
+    "kind": "comment",
+    "text": "swordfish",
+    "want": ["wifi-guest"],
+    "also": [],
+    "why": "rare word that only a comment has",
+    "set": "first"
+  },
+  {
+    "kind": "loose",
+    "text": "how can I get back into the router if I forgot everything",
+    "want": ["router-reset"],
+    "also": ["dup-router"],
+    "why": "reset of the box",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "internet is slow in the office at home",
+    "want": ["wifi-slow"],
+    "also": [],
+    "why": "study = office at home",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "what was the command to throw away old docker images",
+    "want": ["docker-space"],
+    "also": [],
+    "why": "prune",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "how do I stop docker asking for sudo",
+    "want": ["docker-perm"],
+    "also": [],
+    "why": "group",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "which paint did we use in the bedroom",
+    "want": ["house-paint"],
+    "also": [],
+    "why": "\"Colours on the walls\", Bedroom",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "who do I call when the heating is broken",
+    "want": ["c-brandner", "house-boiler"],
+    "also": [],
+    "why": "emergency number",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "when is tobias's birthday",
+    "want": ["birthdays"],
+    "also": [],
+    "why": "birthdays list",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "how much notice do I have to give for the flat",
+    "want": ["house-rent"],
+    "also": [],
+    "why": "Kündigungsfrist, German page",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "what does owen react to allergic",
+    "want": ["health-allergy"],
+    "also": [],
+    "why": "Owen's allergies",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "recipe without gluten cake",
+    "want": ["rec-glutenfree"],
+    "also": [],
+    "why": "\"no wheat\", coeliac",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "how long do I bake the sourdough bread",
+    "want": ["rec-sourdough", "dup-sourdough"],
+    "also": ["cookbook"],
+    "why": "text",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "which finger exercise did the physio recommend for my back",
+    "want": ["health-back"],
+    "also": [],
+    "why": "text: physio",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "cat medicine worm",
+    "want": ["health-cat"],
+    "also": [],
+    "why": "Worming every three months",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "water the flowers while on vacation",
+    "want": ["house-plants"],
+    "also": [],
+    "why": "Watering plan, away",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "washing machine water stays in the drum",
+    "want": ["house-washer"],
+    "also": [],
+    "why": "will not drain",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "how do we decide what gets bought and who approves it",
+    "want": ["k-suppliers"],
+    "also": [],
+    "why": "Ordering things",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "hotel in kanazawa dinner time",
+    "want": ["t-hotel-kanazawa"],
+    "also": [],
+    "why": "Ryokan",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "what time does our plane leave to japan",
+    "want": ["t-flight", "t-japan-plan"],
+    "also": [],
+    "why": "15:25",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "can I work from spain for a month",
+    "want": ["k-remote"],
+    "also": [],
+    "why": "from another country of the EU",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "how are customers told about an update that went wrong",
+    "want": ["h-rollback"],
+    "also": ["pm-outage-aug", "pm-email", "pm-battery", "pm-db"],
+    "why": "text",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "why does the sensor use so much battery while sleeping",
+    "want": ["p-falcon-fw"],
+    "also": [],
+    "why": "sleep current",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "list of blink codes sensor",
+    "want": ["api-errors"],
+    "also": [],
+    "why": "Shown as blinks",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "decision mqtt http",
+    "want": ["d-adr2"],
+    "also": [],
+    "why": "title",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "mails sent twice to customers",
+    "want": ["pm-email"],
+    "also": [],
+    "why": "mailed people twice",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "novel about a cat japanese",
+    "want": ["b-soseki"],
+    "also": [],
+    "why": "other name I Am a Cat; text Japanese",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "book multitasking focus 90 minutes",
+    "want": ["b-deepwork"],
+    "also": [],
+    "why": "Ninety minutes",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "restaurant party hedwig",
+    "want": ["hedwig-80"],
+    "also": [],
+    "why": "Gasthof",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "how do i get compensation for a delayed train",
+    "want": ["t-refund"],
+    "also": ["t-berlin"],
+    "why": "Money back for late trains",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "things we still need to buy for christmas presents",
+    "want": ["gifts"],
+    "also": ["christmas"],
+    "why": "Present ideas",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "landlady phone or name",
+    "want": ["house-rent"],
+    "also": [],
+    "why": "Vermieterin: Frau Eichholz",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "where did we put the second allergy pen",
+    "want": ["health-allergy"],
+    "also": [],
+    "why": "second one at work",
+    "set": "second"
+  },
+  {
+    "kind": "loose",
+    "text": "sensor calibration steps vibration table",
+    "want": ["h-calibrate"],
+    "also": [],
+    "why": "shaker",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "router factory reset instructions restore configuration backup",
+    "want": ["router-reset"],
+    "also": ["dup-router"],
+    "why": "words an AI client piles up",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "annual leave policy vacation days carry over",
+    "want": ["k-leave"],
+    "also": ["dup-leave", "handbook"],
+    "why": "as above",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "Nordhavn Ferries pilot status issues",
+    "want": ["p-falcon-pilot"],
+    "also": [],
+    "why": "as above",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "restic backup lock error unlock",
+    "want": ["backup-failed"],
+    "also": [],
+    "why": "as above",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "Falcon KX-200 battery life power consumption",
+    "want": ["p-falcon", "p-falcon-fw", "short-battery-life-sums", "d-battery"],
+    "also": [],
+    "why": "as above",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "August outage root cause certificate expired",
+    "want": ["pm-outage-aug"],
+    "also": ["cert-expired"],
+    "why": "as above",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "Japan trip itinerary November 2026 flights hotels",
+    "want": ["t-japan-plan"],
+    "also": ["t-flight"],
+    "why": "as above",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "office relocation candidates comparison rent",
+    "want": ["p-move", "p-move-dairy", "p-move-canal"],
+    "also": [],
+    "why": "as above",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "Terravent Chidi Okafor quote amount delivery terms",
+    "want": ["r-terravent"],
+    "also": [],
+    "why": "as above",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "sourdough bread recipe ingredients temperature",
+    "want": ["rec-sourdough", "dup-sourdough"],
+    "also": ["cookbook"],
+    "why": "as above",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "expense reimbursement policy meals per diem",
+    "want": ["k-expenses"],
+    "also": [],
+    "why": "as above",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "firmware release process rollout percentage",
+    "want": ["h-release"],
+    "also": [],
+    "why": "as above",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "household monthly budget rent electricity",
+    "want": ["money-budget"],
+    "also": [],
+    "why": "as above",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "customer churn reasons Baltic Cranes",
+    "want": ["r-lost"],
+    "also": [],
+    "why": "as above",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "Priya Nandan role responsibilities",
+    "want": ["k-contacts"],
+    "also": [],
+    "why": "as above",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "WireGuard VPN setup phone QR code",
+    "want": ["vpn-wireguard"],
+    "also": [],
+    "why": "as above",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "data retention deletion privacy portal customers",
+    "want": ["legal-gdpr"],
+    "also": [],
+    "why": "page in German",
+    "set": "second"
+  },
+  {
+    "kind": "model",
+    "text": "database architecture decision tenant isolation",
+    "want": ["d-adr3"],
+    "also": [],
+    "why": "One database for all customers",
+    "set": "second"
+  }
+]

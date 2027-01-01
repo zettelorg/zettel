@@ -13,7 +13,9 @@ import {
   Minus,
   PanelTop,
   Paperclip,
+  PenLine,
   Play,
+  Sparkles,
   SquareCheck,
   SquareChevronRight,
   Table,
@@ -57,7 +59,10 @@ export const BLOCK_LOOKS: Record<BlockLook, { icon: LucideIcon; hint: string }> 
   embed: { icon: Play, hint: "A video, a map or a player" },
   table: { icon: Table, hint: "Rows and columns" },
   pageLink: { icon: FileText, hint: "Reference another page" },
+  goOn: { icon: PenLine, hint: "From what stands above" },
+  write: { icon: Sparkles, hint: "Say what it should be" },
   subpage: { icon: FilePlus, hint: "A new page inside this one" },
+  database: { icon: Table, hint: "Table, board or calendar" },
   colouredCallout: { icon: Info, hint: "A callout in this colour" },
 };
 

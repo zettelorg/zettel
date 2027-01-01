@@ -12,7 +12,7 @@ use super::logouts::RecentLogouts;
 use super::{PROVIDER, SsoConfig};
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::vault::{SecretKey, Vault};
+use crate::vault::{SecretKeys, Vault};
 use zettel_api::ApiErrorCode;
 
 const SECONDS_IN_A_DAY: u64 = 24 * 60 * 60;
@@ -37,7 +37,7 @@ impl SsoProviderState {
     ///
     /// It asks about people again only if the settings ask the provider for that (`offline_access`), and only with a
     /// secret key: what it asks with is as good as a password, and is stored.
-    pub(crate) fn new(config: SsoConfig, secret_key: Option<&SecretKey>) -> Self {
+    pub(crate) fn new(config: SsoConfig, secret_key: Option<&SecretKeys>) -> Self {
         let client = Client::new(config.settings.clone());
         let secret_key = secret_key.filter(|_| config.settings.asks_to_ask_again());
         Self {

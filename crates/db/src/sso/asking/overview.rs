@@ -31,7 +31,7 @@ impl Db {
                FROM sso_refresh_tokens t
                JOIN identities i ON i.issuer = t.issuer AND i.subject = t.subject
                JOIN users u ON u.id = i.user_id AND u.disabled_at IS NULL
-              WHERE t.issuer = $1",
+              WHERE t.issuer = $1 AND t.closed_at IS NULL",
         )
         .bind(issuer)
         .fetch_one(&mut *conn)
@@ -41,7 +41,8 @@ impl Db {
                FROM identities i JOIN users u ON u.id = i.user_id AND u.disabled_at IS NULL
               WHERE i.issuer = $1
                 AND NOT EXISTS (SELECT 1 FROM sso_refresh_tokens t
-                                 WHERE t.issuer = i.issuer AND t.subject = i.subject AND t.refused_at IS NULL)
+                                 WHERE t.issuer = i.issuer AND t.subject = i.subject AND t.refused_at IS NULL
+                                   AND t.closed_at IS NULL)
               ORDER BY u.email",
         )
         .bind(issuer)

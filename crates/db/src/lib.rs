@@ -42,6 +42,7 @@ pub mod rows;
 mod scope;
 pub mod search;
 mod secret;
+mod secret_keys;
 mod signal;
 pub mod sql;
 pub mod sso;
@@ -69,6 +70,7 @@ pub use principal::{
 pub use removal::Removed;
 pub use scope::{CameWith, Scope};
 pub use secret::{Secret, SecretHash, SessionSecret};
+pub use secret_keys::{Emptied, KeyId, KeyUse, Others};
 pub use signal::{AccountSignal, Committed, KnownTo, PageSet, Readers, WorkspaceSignal};
 pub use steps::in_time;
 pub use stub::NotBuilt;
@@ -82,12 +84,12 @@ use std::time::Duration;
 use sqlx::PgPool;
 use tokio::sync::{Notify, Semaphore, broadcast};
 use tokio_util::task::TaskTracker;
-use zettel_api::PublicLinksSwitch;
+use zettel_api::{Offered, PublicLinksSwitch};
 
 use crate::body::Told;
 use crate::last_used::LastUsed;
 use crate::previews::StoredPreviews;
-use crate::public::Opened;
+use crate::public::{LinkEnds, Opened};
 use crate::queue::Queue;
 use crate::removal::Removals;
 use crate::signal::Hub;
@@ -115,6 +117,8 @@ pub struct Db {
     imports_due: Arc<Notify>,
     /// Somebody has asked for the preview of a link: see `previews/work.rs`.
     previews_due: Arc<Notify>,
+    /// Search has to read pages again: see `search/again.rs`.
+    read_again_due: Arc<Notify>,
     removals: Removals,
     hub: Hub,
     queue: Queue,
@@ -123,6 +127,8 @@ pub struct Db {
     last_used: LastUsed,
     /// How often public links were opened, until it is stored.
     opened: Opened,
+    /// Public links that end by themselves, or need a second look.
+    link_ends: LinkEnds,
     /// Whether they open anything on this server, whatever the workspaces say.
     public_links: PublicLinksSwitch,
     /// Where browsers find this server, such as `https://notes.example.org`.
@@ -131,6 +137,8 @@ pub struct Db {
     stored_previews: StoredPreviews,
     told: Told,
     new_workspaces: NewWorkspaceRules,
+    /// Whether this server has anything to do with AI, for whoever asks who they are.
+    ai: Offered,
     /// What time it is for the ids of comments.
     clock: Clock,
     /// The comment threads about words that this server is making.
@@ -157,18 +165,21 @@ impl Db {
             dropped: Arc::default(),
             imports_due: Arc::default(),
             previews_due: Arc::default(),
+            read_again_due: Arc::default(),
             removals: Removals::default(),
             hub: Hub::new(),
             queue: Queue::default(),
             places: Places::default(),
             last_used: LastUsed::default(),
             opened: Opened::default(),
+            link_ends: LinkEnds::default(),
             public_links: PublicLinksSwitch::On,
             // The addresses of pages are paths for a handle that nobody has told of its server.
             origin: Arc::default(),
             stored_previews: StoredPreviews::Shown,
             told: Told::default(),
             new_workspaces: NewWorkspaceRules::default(),
+            ai: Offered::On,
             clock: Clock::default(),
             placings: comments::Placings::default(),
             commits: TaskTracker::new(),
@@ -192,6 +203,13 @@ impl Db {
             origin: origin.into(),
             ..self
         }
+    }
+
+    /// The same handle for a server on which AI is turned on or off. It is told to everybody who signs in. Whoever
+    /// would send something asks the setting itself.
+    #[must_use]
+    pub fn with_ai(self, ai: Offered) -> Self {
+        Self { ai, ..self }
     }
 
     /// The same handle for a server whose clock says something else.

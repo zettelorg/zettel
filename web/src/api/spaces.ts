@@ -3,7 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { keys } from "./keys";
 import { itemsOf } from "./list";
 import { request } from "./request";
-import type { AccessLevel, Space, UserId, WorkspaceId } from "./types";
+import type { AccessLevel, Space, UserId, WorkspaceId, WorkspaceRole } from "./types";
 
 /**
  * The spaces the reader can open. It is defined here, below the features, because the sidebar,
@@ -30,6 +30,25 @@ export const canEdit = {
   edit: true,
   full: true,
 } as const satisfies Record<AccessLevel, boolean>;
+
+/** Who makes spaces. The server decides again. */
+export const makesSpaces = {
+  owner: true,
+  admin: true,
+  member: false,
+  guest: false,
+} as const satisfies Record<WorkspaceRole, boolean>;
+
+/** Who can read what is in a space. */
+export const SPACE_OPENS = "Whoever can open a space can open its pages, except restricted ones.";
+
+/** What a space is, where somebody meets one or is about to make one. */
+export const spaceMeans = (workspace: string): string =>
+  `A space is a section of ${workspace} for one topic. ${SPACE_OPENS}`;
+
+/** For whoever cannot make one. */
+export const whoMakesSpaces = (workspace: string): string =>
+  `The admins of ${workspace} make new spaces.`;
 
 /** Whether `space` is the reader's own private one. */
 export function isOwnSpace(space: Space, me: UserId): boolean {

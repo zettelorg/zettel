@@ -20,7 +20,7 @@ fn gate(corpus: &Corpus, sets: Vec<(Vec<Query>, [f64; 3])>) -> Result<()> {
         let mut failed = None;
         let outcome = judge(&queries, corpus, |text| {
             let rows = index
-                .view(&lists_of_ana(), known.people())
+                .view(&lists_of_ana(zettel_index::Comments::Told), known.people())
                 .map_err(anyhow::Error::from)
                 .and_then(|view| known.search(&view, (&filters, &ana), text, SHOWN));
             let rows = rows.unwrap_or_else(|error| {
@@ -54,14 +54,14 @@ fn percent(outcome: &Outcome) -> [f64; 3] {
 #[test]
 fn texts_are_found_and_no_hidden_one_is() {
     let corpus = Corpus::new(1, PAGES).unwrap();
-    let own = (queries().unwrap(), [92.0, 93.0, 96.0]);
-    let independent = (independent_queries().unwrap(), [75.0, 84.0, 92.0]);
+    let own = (queries().unwrap(), [93.0, 96.0, 97.0]);
+    let independent = (independent_queries().unwrap(), [77.0, 86.0, 92.0]);
     gate(&corpus, vec![own, independent]).unwrap();
 }
 
 #[test]
 fn a_family_finds_its_notes() {
     let corpus = Corpus::new(1, PAGES).unwrap().with_notes().unwrap();
-    let notes = (notes_queries().unwrap(), [92.0, 95.0, 96.0]);
+    let notes = (notes_queries().unwrap(), [93.0, 95.0, 96.0]);
     gate(&corpus, vec![notes]).unwrap();
 }

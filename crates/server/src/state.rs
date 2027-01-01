@@ -96,6 +96,7 @@ impl AppState {
             content_turns: ContentTurns::default(),
             unread: Unread::with(config.memory),
             db: db
+                .with_ai(config.ai.into())
                 .with_public_links(config.public_links.into())
                 .with_origin(config.public_url.origin()),
             sso: sso.map(Arc::new),
@@ -151,6 +152,15 @@ impl AppState {
         self.but(|parts| parts.fetcher = Some(fetcher))
     }
 
+    /// The same that answers so many questions and writes so many texts at a time. The others wait.
+    #[must_use]
+    pub fn with_answers_at_once(self, places: usize) -> Self {
+        self.but(|parts| {
+            let assistant = Assistant::new(parts.config.secret_key.as_ref());
+            parts.assistant = Arc::new(assistant.with_places(places));
+        })
+    }
+
     /// The same with event sockets that a test can hold back and announce things to.
     #[cfg(test)]
     pub(crate) fn with_event_sockets(self, event_sockets: EventSockets) -> Self {
@@ -192,6 +202,13 @@ impl AppState {
     #[must_use]
     pub fn collab(&self) -> &Collab {
         &self.parts.collab
+    }
+
+    /// Whether something that somebody asked of the assistant goes on after its answer: a question, help with a text or
+    /// the check of a connection. It does from that answer on until all that comes of it is stored.
+    #[must_use]
+    pub fn is_assistant_at_work(&self) -> bool {
+        self.parts.assistant.is_at_work()
     }
 
     pub(crate) fn assistant(&self) -> &Assistant {

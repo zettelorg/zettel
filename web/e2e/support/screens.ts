@@ -3,6 +3,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { call, signIn } from "./app.ts";
 import { menuOf } from "./pages.ts";
 import { commentScreens } from "./screens-comments.ts";
+import { databaseScreens } from "./screens-databases.ts";
 import { dialogOf, type Made, press, rowDialog, type Screen } from "./screen.ts";
 import { settingsScreens } from "./settings-screens.ts";
 import { tagScreens, tagsOnPage } from "./screens-tags.ts";
@@ -128,6 +129,15 @@ export const screens: readonly Screen[] = [
   },
   {
     route: "/w/$slug/",
+    name: "the assistant, where nothing is connected",
+    open: async (page) => {
+      await showSidebar(page);
+      await press(page, "Ask the assistant");
+      return page.getByRole("complementary", { name: "Assistant" });
+    },
+  },
+  {
+    route: "/w/$slug/",
     name: "workspace menu",
     part: MENU,
     open: async (page) => {
@@ -144,6 +154,15 @@ export const screens: readonly Screen[] = [
       await press(page, /switch workspace$/);
       await page.getByRole("menuitem", { name: "New workspace…" }).click();
       return page.getByRole("dialog", { name: "New workspace" });
+    },
+  },
+  {
+    route: "/w/$slug/",
+    name: "about spaces",
+    open: async (page) => {
+      await showSidebar(page);
+      await press(page, "About spaces");
+      return page.getByRole("dialog", { name: "About spaces" });
     },
   },
   {
@@ -335,6 +354,7 @@ export const screens: readonly Screen[] = [
   },
   ...tagsOnPage,
   ...commentScreens,
+  ...databaseScreens,
   { route: PAGE, name: "in the trash", address: ({ trashed }) => trashed },
   { route: PAGE, name: "not found", address: () => `/w/family/p/${"0".repeat(32)}` },
 

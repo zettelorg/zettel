@@ -4,16 +4,17 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_ai::{Address, Endpoint, Protocol, ProviderKey, Side};
+use zettel_ai::{Address, ProviderKey, Side};
 use zettel_api::{
     AiAddress, AiCheckInput, AiConnection, AiConnectionId, AiConnectionInput, AiDestination,
-    AiKeyChange, AiKeyState, AiOverview, AiPlace, AiProvider, AiSecretKey,
+    AiKeyChange, AiKeyState, AiOverview, AiPlace, AiSecretKey,
 };
 use zettel_db::assistant::{NewKey, SealedKey, StoredConnection, WantedConnection};
 
 use super::Assistant;
 use super::checks::{self, Wanted};
 use super::vault::{self, Purpose};
+use super::way::{NoWay, Reason, on, to_provider};
 use crate::app_error::AppError;
 use crate::auth::AsInstanceAdmin;
 use crate::error::Refusals;
@@ -87,6 +88,7 @@ pub(crate) async fn add_assistant_connection(
     AsInstanceAdmin(admin): AsInstanceAdmin,
     Body(input): Body<AiConnectionInput>,
 ) -> Result<(StatusCode, Json<AiConnection>), AppError> {
+    on(&state)?;
     let id = AiConnectionId::generate();
     let ready = Ready::new(state.assistant(), id, &input)?;
     let wanted = ready.wanted(&input);
@@ -127,6 +129,7 @@ pub(crate) async fn change_assistant_connection(
     PathParams(ConnectionPath { connection_id: id }): PathParams<ConnectionPath>,
     Body(input): Body<AiConnectionInput>,
 ) -> Result<Json<AiConnection>, AppError> {
+    on(&state)?;
     let ready = Ready::new(state.assistant(), id, &input)?;
     let wanted = ready.wanted(&input);
     let changed = state.db().change_ai_connection(&admin, id, wanted).await?;
@@ -195,18 +198,16 @@ pub(crate) async fn start_assistant_check(
     PathParams(ConnectionPath { connection_id: id }): PathParams<ConnectionPath>,
     Body(input): Body<AiCheckInput>,
 ) -> Result<StatusCode, AppError> {
+    let on = on(&state)?;
     let stored = state.db().ai_connection(&admin, id).await?;
-    let key = match key_of(state.assistant(), &stored) {
-        Key::None => None,
-        Key::Open(key) => Some(key),
-        Key::Closed => return Err(UNREADABLE.into()),
-    };
-    let address = parsed(&stored.address)?;
-    let endpoint = Endpoint::new(protocol(stored.provider), &address, key);
-    let endpoint = endpoint.map_err(|broken| AppError::Internal(broken.into()))?;
+    let endpoint = to_provider(state.assistant(), on, Reason::Check(&stored));
+    let endpoint = endpoint.map_err(|why| match why {
+        NoWay::KeyClosed => UNREADABLE.into(),
+        NoWay::NoAddress(why) => about("address", why),
+        NoWay::Broken(broken) => AppError::Internal(broken.into()),
+    })?;
     let wanted = Wanted {
-        id,
-        address: stored.address,
+        connection: stored,
         endpoint,
         model: input.model,
     };
@@ -312,13 +313,6 @@ fn ai_address(address: String) -> Result<AiAddress, AppError> {
     AiAddress::try_from(address).map_err(|error| about("address", error.to_string()))
 }
 
-fn protocol(provider: AiProvider) -> Protocol {
-    match provider {
-        AiProvider::Claude => Protocol::Claude,
-        AiProvider::Compatible => Protocol::Compatible,
-    }
-}
-
 /// The key of a stored connection.
 enum Key {
     None,
@@ -360,7 +354,7 @@ fn shown(assistant: &Assistant, stored: StoredConnection) -> AiConnection {
         Key::Closed => AiKeyState::Unreadable,
     };
     AiConnection {
-        check: assistant.checks.of(stored.id),
+        check: assistant.checks.of(&stored),
         id: stored.id,
         name: stored.name,
         provider: stored.provider,

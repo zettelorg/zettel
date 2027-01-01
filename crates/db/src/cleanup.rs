@@ -88,7 +88,7 @@ pub(crate) const SSO_FOR_THE_APP: Expired = expired!(
 /// Lines of the two audit logs are left out on purpose, however old they are and whatever they are about:
 /// how long to keep a log is for the owner of the server to say. That of a workspace goes with the workspace: see
 /// `OF_WORKSPACE` in `removal.rs`.
-const ALL: [Expired; 12] = [
+const ALL: [Expired; 17] = [
     // When a session is over is also said in `principal.rs`.
     expired!(
         "sessions",
@@ -148,6 +148,45 @@ const ALL: [Expired; 12] = [
             "NOT ",
             crate::previews::life::shown_preview!("link_previews")
         )
+    ),
+    // The values first: a property that a hundred thousand pages have a value of goes in steps. Whoever restores it looks at
+    // the same thirty days (`properties/manage.rs`).
+    expired!(
+        "values of properties that were deleted",
+        "property_values",
+        "workspace_id, page_id, property_id, slot",
+        "(workspace_id, property_id) IN (SELECT workspace_id, id FROM properties
+           WHERE deleted_at <= now() - interval '30 days')"
+    ),
+    expired!(
+        "properties that were deleted",
+        "properties",
+        "workspace_id, id",
+        "deleted_at <= now() - interval '30 days' AND NOT EXISTS (
+           SELECT 1 FROM property_values v WHERE v.workspace_id = properties.workspace_id AND v.property_id = properties.id)"
+    ),
+    // The same for options, and the same thirty days (`properties/options.rs`).
+    expired!(
+        "pages that had an option which was deleted",
+        "deleted_option_pages",
+        "workspace_id, option_id, page_id",
+        "(workspace_id, option_id) IN (SELECT workspace_id, id FROM deleted_options
+           WHERE deleted_at <= now() - interval '30 days')"
+    ),
+    expired!(
+        "options that were deleted",
+        "deleted_options",
+        "workspace_id, id",
+        "deleted_at <= now() - interval '30 days' AND NOT EXISTS (
+           SELECT 1 FROM deleted_option_pages p
+            WHERE p.workspace_id = deleted_options.workspace_id AND p.option_id = deleted_options.id)"
+    ),
+    // Whoever undoes something does it soon.
+    expired!(
+        "what people took out of values",
+        "taken_values",
+        "workspace_id, page_id, property_id, user_id, token_id, slot",
+        "taken_at <= now() - interval '30 days'"
     ),
     expired!(
         "counts of what was fetched for previews",

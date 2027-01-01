@@ -126,7 +126,7 @@ fn an_archive_says_which_program_has_made_it() -> Result<()> {
     assert_eq!(of(&both)?, Some(Program::Trilium));
     assert!(Export::open(Cursor::new(zip(&both)?), &Limits::default()).is_ok());
     assert_eq!(
-        of(&[("Family/zettel/export.json", b"{}"), ("a.md", b"a")])?,
+        of(&[("Family/zettel/export.json", b"{}"), ("a.html", b"a")])?,
         None
     );
     Ok(())

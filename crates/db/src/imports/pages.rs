@@ -3,26 +3,34 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use sqlx::FromRow;
+use uuid::Uuid;
 use zettel_api::{
     FileId, FileName, Icon, ImportItemFilter, ImportOutcome, ImportWarning, ItemOrdinal, OtherName,
     PageId, PageTitle, TagId, WarningCount,
 };
 
-use super::{ImportJob, PageTimes, Progress};
+use super::properties::{Told, Waiting, put_properties, weight};
+use super::{ImportJob, ImportStage, ImportedProperties, PageTimes, Progress};
 use crate::body::{FirstBody, Writer, seed_bodies};
-use crate::codec::decode;
+use crate::codec::{decode, uuids};
 use crate::comments::{ImportedThread, put_imported_threads};
 use crate::files::{Incoming, NewFile, Purpose, Stored, put_on_pages};
+use crate::inbox::Begins;
 use crate::steps::{in_time, statement};
 use crate::tags::put_tags;
-use crate::tree::{ImportedPlace, Landed, insert_imported};
+use crate::tree::{FoundPages, ImportedPlace, Landed, insert_imported};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError};
 
 /// The tables that an import fills, each counted by a statement.
-const COUNTS: [&str; 9] = [
+const COUNTS: [&str; 14] = [
     "ANALYZE pages",
     "ANALYZE access_lists",
+    "ANALYZE databases",
+    "ANALYZE properties",
+    "ANALYZE property_options",
+    "ANALYZE database_columns",
+    "ANALYZE database_views",
     "ANALYZE property_values",
     "ANALYZE page_link",
     "ANALYZE page_projection",
@@ -40,9 +48,11 @@ pub struct ImportedPage {
     /// taken one of them away, it goes in the next.
     pub above: Vec<PageId>,
     pub text: PageText,
-    /// Pages of their own right below it, if it is too much for one.
+    /// Pages of their own right below it, if it is too much for one, or below the root page if it is a database.
     pub goes_on: Vec<PageText>,
     pub tags: Vec<TagId>,
+    /// Of its own page.
+    pub properties: ImportedProperties,
     pub outcome: PageOutcome,
     pub warnings: Vec<WarningCount>,
 }
@@ -69,10 +79,15 @@ impl ImportedPage {
         std::iter::once(&self.text).chain(&self.goes_on)
     }
 
-    /// Where its pages go: first its own, and then those below it.
+    /// Where its pages go: first its own, and then those that go on from it.
     fn places(&self) -> impl Iterator<Item = ImportedPlace<'_>> {
         let own = std::iter::once((&self.text, self.above.as_slice()));
-        let below = std::slice::from_ref(&self.text.page);
+        // What is right below a database is a row. So what goes on from its text is at the end of all that is imported.
+        let below = match self.properties.database {
+            Some(_) => self.above.get(self.above.len().saturating_sub(1)..),
+            None => Some(std::slice::from_ref(&self.text.page)),
+        };
+        let below = below.unwrap_or_default();
         let all = own.chain(self.goes_on.iter().map(move |text| (text, below)));
         all.map(|(text, above)| ImportedPlace {
             id: text.page,
@@ -136,21 +151,64 @@ async fn still_pending<'a>(
     Ok(pages.map(|(page, _)| page).collect())
 }
 
-/// Writes down that these are made, and which of the pages they name are still to come.
+/// Which of the pages above these were there before the import.
+async fn found_pages(
+    tx: &mut WorkspaceTx,
+    job: &ImportJob,
+    places: &[ImportedPlace<'_>],
+) -> Result<FoundPages, DbError> {
+    let above: BTreeSet<PageId> = places.iter().flat_map(|it| it.above).copied().collect();
+    let above: Vec<PageId> = above.into_iter().collect();
+    let all: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT page_id FROM import_items
+          WHERE workspace_id = $1 AND import_id = $2 AND state = 'existing' AND page_id = ANY($3)",
+    )
+    .bind(job.workspace.0)
+    .bind(job.import.0)
+    .bind(uuids(&above))
+    .fetch_all(tx.conn())
+    .await?;
+    let agreed = match &job.stage {
+        ImportStage::Running { choices, .. } => choices.public.iter().copied().collect(),
+        ImportStage::Listing { .. }
+        | ImportStage::Reading { .. }
+        | ImportStage::Linking { .. }
+        | ImportStage::Clearing => HashSet::new(),
+    };
+    Ok(FoundPages {
+        all: all.into_iter().map(PageId).collect(),
+        agreed,
+    })
+}
+
+/// What came of what the notes had of properties.
+#[derive(Default)]
+struct OfProperties {
+    told: Told,
+    waiting: HashMap<ItemOrdinal, Vec<Waiting>>,
+}
+
+/// Writes down that these are made, and what they name that is still to come.
 async fn mark_made(
     tx: &mut WorkspaceTx,
     job: &ImportJob,
     pages: &[&ImportedPage],
-    landed: &HashMap<PageId, Landed>,
+    (landed, of_properties): (&HashMap<PageId, Landed>, &OfProperties),
 ) -> Result<(), DbError> {
     let json =
         |value: serde_json::Result<String>| value.map_err(|error| DbError::Internal(error.into()));
     let (mut ordinals, mut states) = (Vec::<i32>::new(), Vec::new());
     let (mut warnings, mut named, mut further) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut waiting, mut weights) = (Vec::new(), Vec::new());
     for page in pages {
+        let waits = of_properties.waiting.get(&page.ordinal);
+        let waits = waits.map_or(&[][..], Vec::as_slice);
+        waiting.push(json(serde_json::to_string(waits))?);
+        weights.push(weight(waits));
         ordinals.push(decode(page.ordinal.0)?);
         states.push(page.outcome.state().as_str());
         let mut told = page.warnings.clone();
+        of_properties.told.add_to(page.ordinal, &mut told);
         let moved = ImportWarning::ParentNotImported;
         if landed.get(&page.text.page) == Some(&Landed::FurtherUp)
             && told.iter().all(|it| it.warning != moved)
@@ -168,9 +226,10 @@ async fn mark_made(
     }
     sqlx::query(
         "WITH made AS (SELECT * FROM unnest($3::integer[], $4::text[], $5::text[], $6::text[],
-                                                  $7::text[])
-                                       AS made (ordinal, state, warnings, named, further))
-         UPDATE import_items n SET state = made.state, warnings = made.warnings::jsonb,
+                                                  $7::text[], $8::text[], $9::integer[])
+                                       AS made (ordinal, state, warnings, named, further, waiting, weight))
+         UPDATE import_items n SET state = made.state, warnings = made.warnings::jsonb, values_ahead = made.waiting::jsonb,
+                ahead_weight = made.weight,
                 further_pages = ARRAY(SELECT it::uuid FROM jsonb_array_elements_text(made.further::jsonb) AS it),
                 links_ahead = ARRAY(
                   SELECT it::uuid FROM jsonb_array_elements_text(made.named::jsonb) AS it
@@ -184,6 +243,8 @@ async fn mark_made(
     .bind(warnings)
     .bind(named)
     .bind(further)
+    .bind(waiting)
+    .bind(weights)
     .execute(tx.conn())
     .await?;
     sqlx::query("UPDATE imports SET tries = 0 WHERE workspace_id = $1 AND id = $2")
@@ -268,7 +329,8 @@ impl Db {
         };
         let pages = still_pending(&mut tx, job, pages).await?;
         let places: Vec<_> = pages.iter().flat_map(|page| page.places()).collect();
-        let landed = insert_imported(&mut tx, &places).await?;
+        let there = found_pages(&mut tx, job, &places).await?;
+        let landed = insert_imported(&mut tx, &places, &there).await?;
         let landed: HashMap<PageId, Landed> =
             places.iter().map(|place| place.id).zip(landed).collect();
         let texts: Vec<&PageText> = pages.iter().flat_map(|page| page.texts()).collect();
@@ -286,7 +348,7 @@ impl Db {
             put_on_pages(&mut tx, &files).await?;
         }
         let bodies: Vec<_> = texts.iter().map(|text| (text.page, &text.body)).collect();
-        seed_bodies(&mut tx, writer, &bodies).await?;
+        seed_bodies(&mut tx, writer, Begins::Brought, &bodies).await?;
         let threads = texts
             .iter()
             .map(|text| (text.page, text.threads.as_slice()));
@@ -295,7 +357,13 @@ impl Db {
             .iter()
             .flat_map(|page| page.tags.iter().map(|tag| (page.text.page, *tag)));
         put_tags(&mut tx, &tags.collect::<Vec<_>>()).await?;
-        mark_made(&mut tx, job, &pages, &landed).await?;
+        let mut of_properties = OfProperties::default();
+        let has = pages
+            .iter()
+            .map(|page| (page.ordinal, page.text.page, &page.properties));
+        let has: Vec<_> = has.collect();
+        of_properties.waiting = put_properties(&mut tx, job, &has, &mut of_properties.told).await?;
+        mark_made(&mut tx, job, &pages, (&landed, &of_properties)).await?;
         tx.commit().await?;
         Ok(Progress::Stored)
     }

@@ -4,15 +4,20 @@
 //! HTML beside them. The ids in there mean what they name within the archive, and nothing else: whoever makes pages of it
 //! gives them ids of their own.
 
+mod names;
 mod records;
 mod sheets;
 
 use std::collections::HashMap;
 use std::io::{Read, Seek, Write};
 
-use zettel_api::{Block, DisplayName, FileId, FileName, PageId, Tag, TagId, UserId};
+use zettel_api::{
+    Block, DisplayName, FileId, FileName, PageId, PageProperty, PropertyId, Tag, TagId, TagName,
+    UserId,
+};
 use zettel_export::{
-    EntryPath as ExportPath, Manifest, Metered, PagePieces, PageRecord, PageRoom, ThreadRecord,
+    DatabasePieces, EntryPath as ExportPath, Manifest, Metered, PagePieces, PageRecord, PageRoom,
+    ThreadRecord,
 };
 
 use crate::archive::{Archive, ArchiveError, EntryPath};
@@ -21,6 +26,7 @@ use crate::foreign::Foreign;
 use crate::limits::Limits;
 use crate::tree::MetaError;
 
+pub(crate) use self::records::lack_of;
 use self::records::{Records, Unread};
 use self::sheets::{Gathered, sheets};
 pub use self::sheets::{Moved, Sheet, SheetId};
@@ -91,11 +97,17 @@ pub struct PageFile {
     pub entry: EntryPath,
 }
 
-/// What is on a page of the file, and what was said about it. All that it names is of the file.
+/// What is on a page of the file, what it has of properties, and what was said about it. All that it names is of the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pieces {
     /// `None` for a page whose content could not be read when it was exported.
     pub blocks: Option<Foreign<Vec<Block>>>,
+    /// Its values, and of a row the columns that it has none of.
+    pub properties: Foreign<Vec<PageProperty>>,
+    /// How many properties the file has beside those.
+    pub properties_left_out: usize,
+    /// `None` for a page that is no database.
+    pub database: Option<Foreign<DatabasePieces>>,
     /// Oldest first.
     pub threads: Foreign<Vec<ThreadRecord>>,
     /// How many comments the file has beside those.
@@ -108,6 +120,9 @@ impl From<PagePieces> for Pieces {
     fn from(read: PagePieces) -> Self {
         Self {
             blocks: read.blocks.map(Foreign::new),
+            properties: Foreign::new(read.properties),
+            properties_left_out: read.properties_left_out,
+            database: read.database.map(Foreign::new),
             threads: Foreign::new(read.threads),
             comments_left_out: read.comments_left_out,
             is_damaged: read.is_damaged,
@@ -126,6 +141,10 @@ pub struct ZettelExport<R> {
     by_page: HashMap<Foreign<PageId>, usize>,
     by_file: HashMap<Foreign<FileId>, usize>,
     by_entry: HashMap<EntryPath, usize>,
+    /// The database that each of its properties belongs to.
+    by_property: HashMap<Foreign<PropertyId>, Foreign<PageId>>,
+    /// See [`ZettelExport::stray`].
+    strays: HashMap<Foreign<PropertyId>, usize>,
     tags: HashMap<TagId, Tag>,
     people: HashMap<UserId, DisplayName>,
     held_bytes: usize,
@@ -156,6 +175,8 @@ impl<R: Read + Seek> ZettelExport<R> {
             }
         }
         let (missing, files, held_bytes) = (gathered.missing, gathered.files, gathered.held_bytes);
+        let by_property = gathered.by_property;
+        let strays = gathered.names.strays(&by_property);
         let sheets = sheets(gathered.pages, &manifest);
         let by_page = sheets.iter().enumerate();
         let by_page = by_page.filter_map(|(place, sheet)| match sheet.id {
@@ -172,6 +193,8 @@ impl<R: Read + Seek> ZettelExport<R> {
             by_page: by_page.collect(),
             by_file,
             by_entry,
+            by_property,
+            strays,
             sheets,
             missing,
             files,
@@ -204,17 +227,22 @@ impl<R: Read + Seek> ZettelExport<R> {
         }
     }
 
-    /// What was said about a page whose content cannot be on one: as many threads as there is room for, and how many comments
-    /// there are beside those. Nobody waits for more memory for it, and without any it only counts.
+    /// What a page has beside its content, for one whose content cannot be on a page: its properties and what was said about it,
+    /// as much as there is room for, and how much there is beside that. Nobody waits for more memory for it, and without any it
+    /// only counts.
     ///
     /// # Errors
     ///
     /// [`ImportError::Archive`] if the archive can no longer be read.
-    pub fn comments(&mut self, place: usize, room: usize) -> Result<Option<Pieces>, ImportError> {
+    pub fn beside_content(
+        &mut self,
+        place: usize,
+        room: usize,
+    ) -> Result<Option<Pieces>, ImportError> {
         let Some(record) = self.sheets.get(place).and_then(|it| it.record.clone()) else {
             return Ok(None);
         };
-        let read = |json: Metered<'_>| Ok(PageRecord::read_comments(json));
+        let read = |json: Metered<'_>| Ok(PageRecord::read_beside_content(json));
         match self.records.json(&record, PageRoom::of(room), read) {
             Ok(pieces) => Ok(Some(pieces.into())),
             Err(Unread::Lack(_) | Unread::NoRoom) => Ok(None),
@@ -282,6 +310,37 @@ impl<R> ZettelExport<R> {
     /// The tags of a page, as far as the export knows them.
     pub fn tags_of<'a>(&'a self, sheet: &'a Sheet) -> impl Iterator<Item = &'a Tag> {
         sheet.tags.iter().filter_map(|tag| self.tags.get(tag))
+    }
+
+    /// What a tag is called.
+    #[must_use]
+    pub fn tag(&self, tag: Foreign<TagId>) -> Option<&TagName> {
+        Some(&self.tags.get(tag.get())?.name)
+    }
+
+    /// The database that a property belongs to, if the export has it.
+    #[must_use]
+    pub fn home_of(&self, property: Foreign<PropertyId>) -> Option<Foreign<PageId>> {
+        self.by_property.get(&property).copied()
+    }
+
+    /// Of a property that belongs neither to the workspace of the export nor to a database in it, or of which the export does
+    /// not say it: how many others of the export are to have its name before it.
+    #[must_use]
+    pub fn stray(&self, property: Foreign<PropertyId>) -> Option<usize> {
+        self.strays.get(&property).copied()
+    }
+
+    /// Every tag that the export knows, also one that only a filter names.
+    pub fn tags(&self) -> impl Iterator<Item = &Tag> {
+        self.tags.values()
+    }
+
+    /// Whether a page of the export is a database.
+    #[must_use]
+    pub fn is_database(&self, page: Foreign<PageId>) -> bool {
+        let sheet = self.place(page).and_then(|place| self.sheets.get(place));
+        sheet.is_some_and(|sheet| sheet.is_database)
     }
 
     /// How many tags of a page the export has no name for: one that was made while it ran, for a server up to 0.3.0.

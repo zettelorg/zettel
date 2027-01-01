@@ -3,4 +3,4 @@
 /**
  * Why a question got no answer, or only a part of one.
  */
-export type AiTurnFailure = "not_reached" | "key_refused" | "no_credit" | "busy" | "model_unknown" | "too_long" | "bad_answer" | "signed_out" | "switched_off" | "not_agreed" | "other";
+export type AiTurnFailure = "not_reached" | "key_refused" | "no_credit" | "busy" | "model_unknown" | "too_long" | "bad_answer" | "signed_out" | "switched_off" | "not_agreed" | "limit_too_small" | "other";

@@ -15,6 +15,7 @@ use crate::access::list_in;
 use crate::body::{FirstBody, Writer, seed_bodies};
 use crate::editor::{EditedBy, edit_columns, edit_values};
 use crate::files::{WaitsForPage, put_on_new_page};
+use crate::inbox::Begins;
 use crate::tags::{TagsBefore, put_on_a_new_page};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Scope};
@@ -42,6 +43,25 @@ pub struct FirstText<'a> {
     pub writer: &'a Writer,
     pub body: &'a FirstBody,
     pub files: &'a [&'a WaitsForPage],
+}
+
+/// Makes a page without a text and without tags, in the transaction of the caller, and announces it.
+///
+/// # Errors
+///
+/// As for `WorkspaceTx::place`, where the caller needs `edit`. Otherwise fails if a query fails.
+pub(crate) async fn make_page(tx: &mut WorkspaceTx, new: &PageDraft) -> Result<PageId, DbError> {
+    let (place, order) = tx.place(new.place, AccessLevel::Edit).await?;
+    let id = PageId::generate();
+    let draft = Draft {
+        id,
+        position: &position_in(tx, &place, order).await?,
+        title: &new.title,
+        icon: new.icon.as_ref(),
+    };
+    let list = insert(tx, &place, draft, EditedBy::Caller).await?;
+    announce_new(tx, [(id, list)]);
+    Ok(id)
 }
 
 /// Stores a page in `place`, with the access list that applies there. Announces nothing, because the page
@@ -150,7 +170,7 @@ impl Db {
         }) = text
         {
             put_on_new_page(&mut tx, id, files).await?;
-            seed_bodies(&mut tx, writer, &[(id, body)]).await?;
+            seed_bodies(&mut tx, writer, Begins::Written, &[(id, body)]).await?;
         }
         let tags = put_on_a_new_page(&mut tx, seen, id, &new.tags).await?;
         announce_new(&mut tx, [(id, list)]);

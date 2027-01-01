@@ -12,6 +12,7 @@ use zettel_test_support::TestDb;
 use super::app::{QUESTION, TheApp};
 use super::rig::{Browser, CONNECT, Rig, START, link};
 use super::{rules, scim};
+use crate::assistant::texts;
 use crate::described;
 use crate::support::{Answer, App};
 use crate::sweep::SUCCEEDS_ELSEWHERE;
@@ -68,6 +69,9 @@ async fn what_cannot_succeed_in_the_sweep_succeeds_here() -> Result<()> {
     seen.success(&Method::POST, QUESTION, &answer)?;
     rig.db.close().await?;
     seen.success(&Method::POST, scim::HELD, &scim::synced::sweep().await?)?;
+    for (method, path, answer) in texts::read_and_stopped().await? {
+        seen.success(&method, &path, &answer)?;
+    }
 
     assert_eq!(seen.0, SUCCEEDS_ELSEWHERE.map(str::to_owned).into());
     Ok(())

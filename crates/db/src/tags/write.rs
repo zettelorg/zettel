@@ -1,9 +1,9 @@
 //! Making and changing tags, and putting them on pages.
 //!
 //! Search has the ids of the tags of each page, so whoever puts a tag on a page or takes it off calls
-//! [`touch_search`] for the page in the same transaction. A new name or colour changes nothing there. Neither
-//! does the end of a tag: its id stays in the index until the page is read again, but Postgres has the last
-//! word on which pages have a tag, and no other one ever gets that id.
+//! [`touch_search`] for the page in the same transaction. The pages are found by what their tags are called as well: so
+//! another name of a tag, and its end, has all of them read again, a little later (`search/again.rs`). Until that is done Postgres has the
+//! last word on which pages have a tag, and no other one ever gets its id. A new colour changes nothing there.
 
 use sha2::{Digest as _, Sha256};
 use sqlx::FromRow;
@@ -17,7 +17,7 @@ use super::by_name::NamedTag;
 use super::read::{TagRow, knows, lists_with_tag};
 use super::several::{TagsByPage, changed, tags_of};
 use crate::codec::decode;
-use crate::search::touch_search;
+use crate::search::{read_again_of_tag, touch_search};
 use crate::tree::{LivePage, announce_changed, position};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Constraint, Db, DbError, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
@@ -33,7 +33,7 @@ pub(super) const TOO_MANY_ON_A_PAGE: Refusal =
 
 /// The property that holds the tags. A workspace gets it with its first tag. Nobody else makes it meanwhile,
 /// because the transaction has the lock of the workspace.
-async fn property(tx: &mut WorkspaceTx) -> Result<Uuid, DbError> {
+pub(crate) async fn make_property(tx: &mut WorkspaceTx) -> Result<Uuid, DbError> {
     let workspace = tx.scope().workspace_id().0;
     let found =
         sqlx::query_scalar("SELECT id FROM properties WHERE workspace_id = $1 AND role = 'tags'");
@@ -92,9 +92,9 @@ async fn has_room(tx: &mut WorkspaceTx, property: Uuid) -> Result<(), DbError> {
     Ok(())
 }
 
-/// The colour of a tag that nobody has chosen one for. The same name always gets the same.
-fn color_of(name: &TagName) -> BlockColor {
-    let digest = Sha256::digest(name.as_str().to_lowercase());
+/// The colour of a tag or another option that nobody has chosen one for. The same name always gets the same.
+pub(crate) fn color_of(name: &str) -> BlockColor {
+    let digest = Sha256::digest(name.to_lowercase());
     let (first, all) = (usize::from(digest[0]), BlockColor::ALL);
     all[first % all.len()]
 }
@@ -124,7 +124,7 @@ pub(crate) async fn ensure_colored_tags(
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    let property = property(tx).await?;
+    let property = make_property(tx).await?;
     let positions = at_the_end(tx, property, names.len()).await?;
     let workspace = tx.scope().workspace_id().0;
     let texts: Vec<&str> = names.iter().map(|(name, _)| name.as_str()).collect();
@@ -149,7 +149,7 @@ pub(crate) async fn ensure_colored_tags(
     .bind(
         names
             .iter()
-            .map(|(name, color)| color.unwrap_or_else(|| color_of(name)).as_str())
+            .map(|(name, color)| color.unwrap_or_else(|| color_of(name.as_str())).as_str())
             .collect::<Vec<_>>(),
     )
     .bind(positions.into_iter().map(String::from).collect::<Vec<_>>())
@@ -226,12 +226,12 @@ impl Db {
     async fn create_tag_once(&self, scope: &Scope, new: &NewTag) -> Result<Tag, DbError> {
         let mut tx = self.write_in(scope).await?;
         tx.require(WorkspaceRole::Member)?;
-        let property = property(&mut tx).await?;
+        let property = make_property(&mut tx).await?;
         let position = at_the_end(&mut tx, property, 1).await?.pop();
         let tag = Tag {
             id: TagId::generate(),
             name: new.name.clone(),
-            color: new.color.unwrap_or_else(|| color_of(&new.name)),
+            color: new.color.unwrap_or_else(|| color_of(new.name.as_str())),
         };
         sqlx::query(
             "INSERT INTO property_options (workspace_id, property_id, id, name, color, position)
@@ -294,7 +294,11 @@ impl Db {
         .execute(tx.conn())
         .await?;
         announce(&mut tx, tag).await?;
+        if after.name != before.name {
+            read_again_of_tag(&mut tx, tag).await?;
+        }
         tx.commit().await?;
+        self.read_again_due.notify_one();
         Ok(after)
     }
 
@@ -314,6 +318,7 @@ impl Db {
             return Ok(());
         };
         announce(&mut tx, tag).await?;
+        read_again_of_tag(&mut tx, tag).await?;
         // The tag goes off the pages with it.
         sqlx::query("DELETE FROM property_options WHERE workspace_id = $1 AND id = $2")
             .bind(scope.workspace_id().0)
@@ -322,7 +327,9 @@ impl Db {
             .await?;
         let name = &gone.name;
         tx.audit(&WorkspaceAudit::TagDeleted { tag, name }).await?;
-        tx.commit().await
+        tx.commit().await?;
+        self.read_again_due.notify_one();
+        Ok(())
     }
 
     /// Puts a tag on a page, unless it is there. The answer has the tags of the page after that.

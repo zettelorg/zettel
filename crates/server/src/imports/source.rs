@@ -11,10 +11,12 @@ use std::borrow::Cow;
 use std::io::{Read, Seek, Write};
 use std::ops::Range;
 
-use zettel_api::{FileId, ImportReport, ItemOrdinal, PageTitle, UserId};
+use time::OffsetDateTime;
+use zettel_api::{FileId, ImportId, ImportReport, ItemOrdinal, PageTitle, UserId};
 use zettel_db::imports::NewItem;
 use zettel_import::{
-    Archive, ArchiveError, EntryPath, Export, ImportError, Limits, Program, ZettelExport,
+    Archive, ArchiveError, Asked, EntryPath, Export, ImportError, Limits, Program, Vault,
+    ZettelExport,
 };
 
 use super::blocks::{Draft, FileContent, WantedFile};
@@ -23,13 +25,15 @@ use super::parts::Extras;
 use super::session::{Places, index};
 use super::tally::Tally;
 use super::whole::NoPages;
-use super::{trilium, zettel};
+use super::{notes, trilium, zettel};
 
 /// An export that is open.
 #[derive(Debug)]
 pub(super) enum Source<R> {
     Trilium(Box<Export<R>>),
     Zettel(Box<ZettelExport<R>>),
+    /// A folder of Markdown, also one of Obsidian.
+    Notes(Box<Vault<R>>),
 }
 
 /// What is on the page of a note, however much that is.
@@ -47,6 +51,8 @@ pub(super) struct Content {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Beside<'a> {
     pub(super) places: &'a Places,
+    /// Which import it is.
+    pub(super) import: ImportId,
     /// How large a file may be.
     pub(super) max_file_bytes: u64,
     /// Whoever imports it, if their account is still there.
@@ -60,9 +66,9 @@ pub(super) struct Beside<'a> {
 /// What becomes of the comments on a page that has nothing of its content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Said {
-    /// They come along, as far as there is room.
+    /// They come along, as far as there is room, and so do the properties of the page.
     Kept,
-    /// They are only counted: it could be one of them that cannot be stored.
+    /// Both are only counted: it could be one of them that cannot be stored.
     Counted,
 }
 
@@ -119,12 +125,20 @@ pub(super) struct NextItems {
 }
 
 impl<R: Read + Seek> Source<R> {
-    /// Vets an archive, and reads what it says of its notes.
-    pub(super) fn open(reader: R, limits: &Limits) -> Result<Self, ImportError> {
+    /// Vets an archive, and reads what it says of its notes. What comes of it counts only if somebody still waits.
+    pub(super) fn open(
+        reader: R,
+        limits: &Limits,
+        is_over: IsOver<'_>,
+    ) -> Result<Self, ImportError> {
         let archive = Archive::open(reader, limits)?;
         match Program::of(&archive) {
             Some(Program::Trilium) => Ok(Export::of(archive, limits)?.into()),
             Some(Program::Zettel) => Ok(ZettelExport::of(archive, limits)?.into()),
+            Some(Program::Notes) => {
+                let now = OffsetDateTime::now_utc();
+                Ok(Vault::of(archive, limits, Asked { now, is_over })?.into())
+            }
             None => Err(ImportError::NotAnExport),
         }
     }
@@ -140,6 +154,7 @@ impl<R: Read + Seek> Source<R> {
         match self {
             Self::Trilium(export) => trilium::items(export, range, is_over),
             Self::Zettel(export) => Ok(zettel::items(export, range, is_over)),
+            Self::Notes(vault) => Ok(notes::items(vault, range, is_over)),
         }
     }
 
@@ -153,6 +168,7 @@ impl<R: Read + Seek> Source<R> {
         match self {
             Self::Trilium(export) => trilium::content(export, ordinal, unlinked, beside),
             Self::Zettel(export) => zettel::content(export, ordinal, unlinked, beside),
+            Self::Notes(vault) => notes::content(vault, ordinal, unlinked, beside),
         }
     }
 
@@ -172,6 +188,7 @@ impl<R: Read + Seek> Source<R> {
             Self::Zettel(export) => {
                 zettel::without_content(export, ordinal, unlinked, (said, beside))
             }
+            Self::Notes(vault) => notes::without_content(vault, ordinal, unlinked, beside),
         }
     }
 
@@ -184,8 +201,8 @@ impl<R: Read + Seek> Source<R> {
     ) -> Result<(Vec<String>, u64), ImportError> {
         match self {
             Self::Trilium(export) => trilium::copies(export, ordinal, files),
-            // Nobody has put a file on a page there but a person.
-            Self::Zettel(_) => Ok((Vec::new(), 0)),
+            // Nobody has put a file there but a person.
+            Self::Zettel(_) | Self::Notes(_) => Ok((Vec::new(), 0)),
         }
     }
 
@@ -197,6 +214,7 @@ impl<R: Read + Seek> Source<R> {
         match self {
             Self::Trilium(export) => export.copy_file(entry, out),
             Self::Zettel(export) => export.copy_file(entry, out),
+            Self::Notes(vault) => vault.copy_file(entry, out),
         }
     }
 }
@@ -206,6 +224,7 @@ impl<R> Source<R> {
         match self {
             Self::Trilium(export) => export.archive(),
             Self::Zettel(export) => export.archive(),
+            Self::Notes(vault) => vault.archive(),
         }
     }
 
@@ -213,6 +232,7 @@ impl<R> Source<R> {
         match self {
             Self::Trilium(export) => export.held_bytes(),
             Self::Zettel(export) => export.held_bytes(),
+            Self::Notes(vault) => vault.held_bytes(),
         }
     }
 
@@ -221,6 +241,7 @@ impl<R> Source<R> {
         match self {
             Self::Trilium(export) => trilium::List::new(export).count(),
             Self::Zettel(export) => export.sheets().len() + export.missing().len(),
+            Self::Notes(vault) => notes::count(vault),
         }
     }
 
@@ -228,7 +249,7 @@ impl<R> Source<R> {
     pub(super) fn next_items(&self, listed: usize, most: usize, most_raw: usize) -> NextItems {
         match self {
             Self::Trilium(export) => trilium::next_items(export, listed, (most, most_raw)),
-            Self::Zettel(_) => NextItems {
+            Self::Zettel(_) | Self::Notes(_) => NextItems {
                 range: listed..self.count().min(listed.saturating_add(most)),
                 raw_bytes: 0,
             },
@@ -240,6 +261,7 @@ impl<R> Source<R> {
         match self {
             Self::Trilium(export) => trilium::List::new(export).report(is_over),
             Self::Zettel(export) => zettel::report(export, is_over),
+            Self::Notes(vault) => notes::report(vault, is_over),
         }
     }
 
@@ -247,7 +269,7 @@ impl<R> Source<R> {
     pub(super) fn is_in_wrong_format(&self) -> bool {
         match self {
             Self::Trilium(export) => trilium::List::new(export).is_in_wrong_format(),
-            Self::Zettel(_) => false,
+            Self::Zettel(_) | Self::Notes(_) => false,
         }
     }
 
@@ -262,6 +284,7 @@ impl<R> Source<R> {
                 let sheet = export.sheets().get(index(ordinal))?;
                 Some(zettel::source_id(sheet).into())
             }
+            Self::Notes(vault) => Some((&*notes::leaf(vault, index(ordinal))?.id).into()),
         }
     }
 
@@ -272,6 +295,7 @@ impl<R> Source<R> {
                 Some(PageTitle::nearest(&note.title))
             }
             Self::Zettel(export) => Some(export.sheets().get(index(ordinal))?.title.clone()),
+            Self::Notes(vault) => Some(notes::leaf(vault, index(ordinal))?.title.clone()),
         }
     }
 
@@ -283,6 +307,7 @@ impl<R> Source<R> {
                 let sheet = export.sheets().get(index(ordinal))?;
                 Some(zettel::labelled(export, sheet))
             }
+            Self::Notes(vault) => notes::leaf(vault, index(ordinal)).map(notes::labelled),
         }
     }
 
@@ -294,6 +319,10 @@ impl<R> Source<R> {
                 let sheet = export.sheets().get(index(ordinal));
                 sheet.and_then(|sheet| sheet.record.as_ref())
             }
+            Self::Notes(vault) => vault
+                .leaves()
+                .get(index(ordinal))
+                .and_then(|leaf| leaf.note.as_ref()),
         };
         let size = entry.and_then(|entry| self.archive().size_of(entry));
         size.unwrap_or_default()
@@ -307,6 +336,7 @@ impl<R> Source<R> {
                 Some(attachment.id.to_string())
             }
             Self::Zettel(export) => zettel::file_in(export, entry),
+            Self::Notes(vault) => Some(vault.file_at(entry)?.id.clone()),
         }
     }
 
@@ -321,6 +351,12 @@ impl<R> Source<R> {
                 Some(sheet) => zettel::originals(sheet).to_vec(),
                 None => Vec::new(),
             },
+            Self::Notes(vault) => vec![
+                vault
+                    .leaves()
+                    .get(index(ordinal))
+                    .and_then(|leaf| leaf.note.as_ref()),
+            ],
         };
         Originals::among(self.archive(), entries.into_iter().flatten(), most_bytes)
     }
@@ -331,6 +367,8 @@ impl<R> Source<R> {
             Self::Trilium(export) => trilium::know(export, places),
             // It asks for each when it comes to a link.
             Self::Zettel(_) => {}
+            // What it names is in it.
+            Self::Notes(_) => {}
         }
     }
 }
@@ -338,6 +376,12 @@ impl<R> Source<R> {
 impl<R> From<Export<R>> for Source<R> {
     fn from(export: Export<R>) -> Self {
         Self::Trilium(Box::new(export))
+    }
+}
+
+impl<R> From<Vault<R>> for Source<R> {
+    fn from(vault: Vault<R>) -> Self {
+        Self::Notes(Box::new(vault))
     }
 }
 

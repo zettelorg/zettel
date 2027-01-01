@@ -3,27 +3,28 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{ChangedRows, NewRow, Page, PageId, RowMove, WorkspaceId};
+use zettel_api::{MoveRow, NewRow, PageId, RowDraft, RowMove, RowPage, WorkspaceId};
 
 use super::{DatabasePath, RowPath};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 /// Makes a row of a database, with the values that it has from the start.
 ///
+/// `{"page_id": "…", "title": "Order seeds", "values": {"Status": "Doing", "Due": "2026-05-01"}}`, where `page_id` is the
+/// database. Name each column as `get_database` does. The answer has the `id` and the `url` of the row.
+///
 /// The row is a page below the database, as `create_page` makes one there. `bad_request`: a value does not
-/// fit its property, or the order names no row that the caller can see. `page_trashed`: the database is in
-/// the trash.
+/// fit its property, or there is no such row to go before or after. `page_trashed`: the database is in the trash.
+/// `not_found`: the page is no database.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/rows",
     tag = "databases",
     extensions(
-        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("add")),
@@ -36,31 +37,35 @@ use crate::{ApiError, AppState};
     ),
     request_body = NewRow,
     responses(
-        (status = 201, description = "The page of the new row", body = Page),
+        (status = 201, description = "The new row", body = RowPage),
         Refusals,
         (status = 409, response = ApiError),
     )
 )]
 pub(crate) async fn create_row(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(DatabasePath { page_id: _page }): PathParams<DatabasePath>,
-    Body(_new): Body<NewRow>,
-) -> Result<(StatusCode, Json<Page>), AppError> {
-    Err(not_built())
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(DatabasePath { page_id }): PathParams<DatabasePath>,
+    Body(new): Body<NewRow>,
+) -> Result<(StatusCode, Json<RowPage>), AppError> {
+    let draft = RowDraft::read(new, page_id)?;
+    let made = state.db().create_row(&scope, page_id, &draft).await?;
+    Ok((StatusCode::CREATED, Json(made)))
 }
 
 /// Moves a row among the others, and changes the values that put it in another group, as one change.
 ///
-/// It takes `edit` on the row for its values, and on the database for the order. `bad_request`: a value
-/// does not fit its property, or the order names no row that the caller can see. `value_changed`: a text
-/// is not the one that was expected.
+/// `{"page_id": "…", "row_page_id": "…", "values": {"Status": "Doing"}, "after_page_id": "…"}`: `page_id` is the database, and
+/// `row_page_id` the row. To undo it, send the `was` of the answer.
+///
+/// It takes `edit` on the row for its values, and on the database for its place. `bad_request`: a value
+/// does not fit its property, or there is no such row to go before or after. `value_changed`: something has another value by now
+/// than `expected` says. `not_found`: the page is no row of this database.
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/rows/{row_page_id}",
     tag = "databases",
     extensions(
-        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),
@@ -72,21 +77,23 @@ pub(crate) async fn create_row(
         ("page_id" = PageId, Path),
         ("row_page_id" = PageId, Path),
     ),
-    request_body = RowMove,
+    request_body = MoveRow,
     responses(
-        (status = 200, description = "What the changed cells hold now", body = ChangedRows),
+        (status = 200, description = "The row in its new place, and what it was", body = RowPage),
         Refusals,
         (status = 409, response = ApiError),
     )
 )]
 pub(crate) async fn move_row(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(RowPath {
-        page_id: _page,
-        row_page_id: _row,
+        page_id,
+        row_page_id,
     }): PathParams<RowPath>,
-    Body(_to): Body<RowMove>,
-) -> Result<Json<ChangedRows>, AppError> {
-    Err(not_built())
+    Body(to): Body<MoveRow>,
+) -> Result<Json<RowPage>, AppError> {
+    let to = RowMove::read(&to, page_id)?;
+    let moved = state.db().move_row(&scope, (page_id, row_page_id), &to);
+    Ok(Json(moved.await?))
 }

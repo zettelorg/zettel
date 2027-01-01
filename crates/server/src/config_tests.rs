@@ -45,6 +45,22 @@ fn ai_clients_can_connect_unless_that_is_turned_off() {
 }
 
 #[test]
+fn one_switch_turns_ai_off_and_says_nothing_else() {
+    for (raw, expected) in [
+        ("", Ai::On),
+        ("on", Ai::On),
+        ("off", Ai::Off),
+        ("false", Ai::Off),
+    ] {
+        let config = read(&[DATABASE, ("ZETTEL_AI", raw)]).unwrap();
+        // The router holds AI clients to both.
+        assert_eq!((config.ai, config.mcp), (expected, Mcp::On));
+    }
+    let error = read(&[DATABASE, ("ZETTEL_AI", "never")]).unwrap_err();
+    assert!(error.to_string().contains("ZETTEL_AI"), "{error}");
+}
+
+#[test]
 fn everybody_makes_workspaces_unless_that_is_for_admins() {
     for (raw, expected) in [
         ("", WorkspaceMakers::Anyone),
@@ -108,6 +124,7 @@ fn a_variable_that_is_not_unicode_is_named_and_not_ignored() {
         "ZETTEL_OIDC_CLIENT_SECRET",
         "ZETTEL_PASSWORD_SIGN_IN",
         "ZETTEL_NEW_WORKSPACES",
+        "ZETTEL_AI",
         "ZETTEL_MCP",
         "ZETTEL_LINK_PREVIEWS",
         "ZETTEL_LINK_PREVIEWS_ALLOW",
@@ -116,6 +133,8 @@ fn a_variable_that_is_not_unicode_is_named_and_not_ignored() {
         "ZETTEL_PUBLIC_LINKS",
         "ZETTEL_SECRET_KEY",
         "ZETTEL_SECRET_KEY_FILE",
+        "ZETTEL_SECRET_KEY_BEFORE",
+        "ZETTEL_SECRET_KEY_BEFORE_FILE",
         "ZETTEL_CACHE_DIR",
     ] {
         let error = Config::read(|asked| match asked {
@@ -215,5 +234,49 @@ fn trusted_proxies_are_ranges() {
             read(&[DATABASE, ("ZETTEL_TRUSTED_PROXIES", bad)]).is_err(),
             "{bad}"
         );
+    }
+}
+
+#[test]
+fn the_keys_from_before_come_with_the_present_one_and_are_others() {
+    let key = |digits: &str| digits.repeat(32);
+    let (new, old, older) = (key("cd"), key("ab"), key("aa"));
+    let config = |vars: &[(&'static str, &str)]| {
+        let vars: Vec<_> = [DATABASE].iter().chain(vars).copied().collect();
+        read(&vars)
+    };
+    let has_changed = |vars: &[(&'static str, &str)]| {
+        let keys = config(vars).unwrap().secret_key;
+        keys.is_some_and(|keys| keys.have_changed())
+    };
+    let present = ("ZETTEL_SECRET_KEY", new.as_str());
+    let both = format!("{old} {older}\n");
+    assert!(!has_changed(&[present]));
+    // Empty is as good as not there.
+    assert!(!has_changed(&[present, ("ZETTEL_SECRET_KEY_BEFORE", " ")]));
+    assert!(has_changed(&[present, ("ZETTEL_SECRET_KEY_BEFORE", &both)]));
+
+    let file = std::env::temp_dir().join(format!("zettel-keys-{}", std::process::id()));
+    std::fs::write(&file, format!("{old}\n{older}\n")).unwrap();
+    let in_file = ("ZETTEL_SECRET_KEY_BEFORE_FILE", file.to_str().unwrap());
+    let from_file = has_changed(&[present, in_file]);
+    let twice = config(&[present, in_file, ("ZETTEL_SECRET_KEY_BEFORE", &old)]);
+    std::fs::remove_file(&file).unwrap();
+    assert!(from_file);
+
+    let words = |config: anyhow::Result<Config>| config.unwrap_err().to_string();
+    assert!(words(twice).contains("not both"));
+    let before = |keys: &str| words(config(&[present, ("ZETTEL_SECRET_KEY_BEFORE", keys)]));
+    let same = before(&format!("{old} {new}"));
+    assert!(same.contains("the same key as ZETTEL_SECRET_KEY"), "{same}");
+    let half = before(&format!("{old} hunter2"));
+    assert!(
+        half.starts_with("ZETTEL_SECRET_KEY_BEFORE must be 64"),
+        "{half}"
+    );
+    let alone = words(config(&[("ZETTEL_SECRET_KEY_BEFORE", &old)]));
+    assert!(alone.contains("and ZETTEL_SECRET_KEY is not"), "{alone}");
+    for said in [same, half, alone] {
+        assert!(!said.contains(&old) && !said.contains("hunter2"), "{said}");
     }
 }

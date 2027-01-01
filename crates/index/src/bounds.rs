@@ -19,25 +19,50 @@ const PLACES: usize = 20_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Coverage {
     Whole,
-    /// It is too long, or has too many different words. What comes first is found.
+    /// It is too long, or has too many different words. What comes first is found, and of what people say about it the
+    /// newest.
     InPart,
 }
 
+impl Coverage {
+    /// That of two things together.
+    pub(crate) const fn and(self, other: Self) -> Self {
+        match self {
+            Self::Whole => other,
+            Self::InPart => Self::InPart,
+        }
+    }
+}
+
 /// The parts of a body that are read: all of it, or what comes before the first word for which there is no
-/// room.
-pub(crate) fn within<'a>(body: &[Block<'a>]) -> (Vec<Block<'a>>, Coverage) {
+/// room. And the room that is left.
+pub(crate) fn within<'a>(body: &[Block<'a>]) -> (Vec<Block<'a>>, Coverage, usize) {
     let mut room = SEARCHED_TEXT;
     let mut read = Vec::new();
     for block in body {
         if block.text.len() > room {
             let text = cut(block.text, room);
             read.push(Block { text, ..*block });
-            return (read, Coverage::InPart);
+            return (read, Coverage::InPart, 0);
         }
         room -= block.text.len();
         read.push(*block);
     }
-    (read, Coverage::Whole)
+    (read, Coverage::Whole, room)
+}
+
+/// The comments that have room, from the last one on. No part of one is read.
+pub(crate) fn last_within<'c, 'a>(
+    comments: &'c [&'a str],
+    mut room: usize,
+) -> (&'c [&'a str], Coverage) {
+    for (at, text) in comments.iter().enumerate().rev() {
+        let Some(left) = room.checked_sub(text.len()) else {
+            return (comments.get(at + 1..).unwrap_or_default(), Coverage::InPart);
+        };
+        room = left;
+    }
+    (comments, Coverage::Whole)
 }
 
 /// The beginning of a text, at most so many bytes, without a word that would be cut in two. Where nobody
@@ -113,7 +138,7 @@ mod tests {
                 text,
             })
             .collect();
-        let (body, coverage) = within(&body);
+        let (body, coverage, _) = within(&body);
         let mut counted = Counted::new(coverage);
         let tokens = page_tokens("Title", [], body);
         let taken = tokens.filter(|token| counted.takes(token));
@@ -186,11 +211,11 @@ mod tests {
             kind: BlockKind::Text,
             text,
         });
-        let (body, coverage) = within(&texts);
+        let (body, coverage, _) = within(&texts);
         let read: Vec<&str> = body.iter().map(|block| block.text).collect();
         assert_eq!(coverage, Coverage::InPart);
         assert_eq!(read[2..], ["a "], "and nothing of what comes later");
-        let (all, coverage) = within(&texts[..2]);
+        let (all, coverage, _) = within(&texts[..2]);
         assert_eq!((all.len(), coverage), (2, Coverage::Whole));
     }
 }

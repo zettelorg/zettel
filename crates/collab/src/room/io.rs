@@ -8,7 +8,7 @@ use zettel_api::{AccessLevel, BodyPoint, PresentPerson, StorageState, UserId};
 use zettel_doc::engine::{ClientId, Config, Edit, Fault, LoadError, MessageLimits, Tree};
 
 use super::settling::{SettleNews, SettleWish, SettledSoFar};
-use crate::batch::{BatchOutcome, BodyId, EditTicket, PeerId, Receipt};
+use crate::batch::{BatchOutcome, BodyId, Brings, EditTicket, PeerId, Receipt};
 use crate::catch_up::History;
 use crate::close::CloseReason;
 use crate::document::StoredBody;
@@ -95,6 +95,7 @@ pub struct Plan {
     pub(super) bytes: usize,
     pub(super) receipt: Option<Arc<Receipt>>,
     pub(super) signed: Signed,
+    pub(super) brings: Brings,
 }
 
 /// In whose name the rows of a plan are stored.
@@ -119,6 +120,7 @@ impl Plan {
             make: Box::new(plan),
             receipt: None,
             signed: Signed::ByWhoAsked,
+            brings: Brings::New,
         }
     }
 
@@ -130,6 +132,15 @@ impl Plan {
     pub fn as_server(self) -> Self {
         Self {
             signed: Signed::ByTheServer,
+            ..self
+        }
+    }
+
+    /// The same edits, of what was on the page before and comes back.
+    #[must_use]
+    pub(crate) fn of_before(self) -> Self {
+        Self {
+            brings: Brings::Back,
             ..self
         }
     }

@@ -7,17 +7,18 @@ import { isOffer, type Action, type ActionKey } from "./actions";
  * The list of the switcher: named groups, always in this order. One more kind of result is one
  * more group here, and nothing else changes.
  *
- * What the server finds in the text of pages comes last. It arrives after everything else, and
- * what arrives late is only ever put below what is there: no row moves under a hand or a key.
+ * Pages come first, in one list, whether this browser found them by their title or the server by
+ * anything else, and what can be done comes below them. Whatever arrives late is only ever put
+ * below what is there: no row moves under a hand or a key.
  */
 export const groupIds = [
   "recent",
   "favourites",
   "pages",
-  "actions",
-  "similar",
-  "text",
   "results",
+  "similar",
+  "actions",
+  "late",
   "pick_in",
   "pick_space",
   "pick_tag",
@@ -34,9 +35,10 @@ export const groupLabels = {
   actions: "Actions",
   // Titles in which a word is missing or was taken for another: below everything that is sure.
   similar: "Similar titles",
-  text: "In page text",
   // With filters the server lists everything, whether it found a title or the text.
   results: "Results",
+  // What the server found after everything else was on screen.
+  late: "More pages",
   pick_in: "Look inside",
   pick_space: "Spaces",
   pick_tag: "Tags",
@@ -76,7 +78,7 @@ export type PageRow = Found & {
 /** A page the server found, by its text, its title or another of its names. */
 export interface TextRow {
   kind: "text";
-  group: "text" | "results";
+  group: "pages" | "results" | "late";
   key: PageId;
   hit: SearchHit;
   /**
@@ -106,7 +108,7 @@ export interface ChoiceRow {
 /** Asks for the rows that a group has and does not show. */
 export interface MoreRow {
   kind: "more";
-  group: "pages" | "text" | "results";
+  group: "pages" | "results" | "late";
   key: `more:${"pages" | "text"}`;
   label: string;
   /** They are on their way. */
@@ -141,20 +143,24 @@ export function switcherRows(groups: Groups): Row[] {
       rows.push({ kind: "page", group, key: found.page.id, ...found });
     }
   }
-  for (const action of groups.actions) {
-    const key = `action:${action.id}` as const;
-    if (listed.has(key)) continue;
-    listed.add(key);
-    rows.push({ kind: "action", group: "actions", key, action });
-  }
   for (const found of groups.similar?.pages ?? []) {
     if (listed.has(found.page.id)) continue;
     listed.add(found.page.id);
     const best = groups.similar?.best ?? false;
     rows.push({ kind: "page", group: "similar", key: found.page.id, best, ...found });
   }
+  for (const action of groups.actions) {
+    const key = `action:${action.id}` as const;
+    if (listed.has(key)) continue;
+    listed.add(key);
+    rows.push({ kind: "action", group: "actions", key, action });
+  }
   return rows;
 }
+
+/** The rows in the order of their groups, those of each group as they are. */
+export const inOrder = (rows: readonly Row[]): readonly Row[] =>
+  groupIds.flatMap((id) => rows.filter((row) => row.group === id));
 
 /** The rows under their headings: each group that has rows, in order. */
 export function groupsOf<Each extends { group: GroupId }>(rows: readonly Each[]) {
@@ -188,16 +194,17 @@ const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? 
 
 /** The rows of one kind that count as found. */
 const kinds = {
-  pages: (row: Row) => row.kind === "page" && row.group !== "similar",
+  pages: (row: Row) =>
+    (row.kind === "page" && row.group !== "similar") ||
+    (row.kind === "text" && row.group !== "results" && !row.stale),
   similar: (row: Row) => row.kind === "page" && row.group === "similar",
-  text: (row: Row) => row.kind === "text" && row.group === "text" && !row.stale,
   results: (row: Row) => row.kind === "text" && row.group === "results" && !row.stale,
   actions: (row: Row) => row.kind === "action" && !offered(row),
   choices: (row: Row) => row.kind === "choice",
 } as const;
 
 /**
- * "4 pages, 2 in page text, 1 action": what a screen reader is told about the rows. An entry that
+ * "4 pages, 2 similar titles, 1 action": what a screen reader is told about the rows. An entry that
  * makes a page of the text is no find, and is not counted, nor is a row of an earlier question.
  */
 export function described(rows: readonly Row[]): string {
@@ -205,7 +212,6 @@ export function described(rows: readonly Row[]): string {
   const said: [number, string][] = [
     [count("pages"), counted(count("pages"), "page")],
     [count("similar"), counted(count("similar"), "similar title")],
-    [count("text"), `${count("text")} in page text`],
     [count("results"), counted(count("results"), "result")],
     [count("actions"), counted(count("actions"), "action")],
     [count("choices"), `${count("choices")} to choose from`],

@@ -5,6 +5,7 @@
 mod code;
 mod dom;
 mod embed;
+mod foreign;
 mod hoist;
 mod instructions;
 mod kind;

@@ -14,6 +14,7 @@ use zettel_api::{
 use zettel_e2e::{Member, Person, Site, Stage, shipped, typed, until};
 use zettel_test_support::fixtures::words;
 use zettel_test_support::trilium::{TriliumNote, export};
+use zettel_test_support::until_some;
 
 use crate::people::run_a_program;
 
@@ -120,9 +121,9 @@ async fn status(who: &Member, import: ImportId) -> Result<ImportStatus> {
 }
 
 /// Uploads an export, and waits until the server has read what is in it.
-async fn bring(who: &Member, name: &str) -> Result<ImportId> {
+async fn bring(who: &Member, name: &str, export: Vec<u8>) -> Result<ImportId> {
     let upload = who.call("upload_import", &[]).query("name", name);
-    let import = upload.file(notes()?).get::<Import>().await?.id;
+    let import = upload.file(export).get::<Import>().await?.id;
     until("the export is read", async || {
         match status(who, import).await? {
             ImportStatus::Ready { .. } => Ok(true),
@@ -137,20 +138,27 @@ async fn bring(who: &Member, name: &str) -> Result<ImportId> {
     Ok(import)
 }
 
-/// The owner imports notes to the end. The member brings the same ones, and has not decided yet where they go.
-async fn import(stage: &Stage, owner: &Member, member: &Member) -> Result<()> {
-    let import = bring(owner, "trilium.zip").await?;
+/// Imports an export to the end, into the team's space, and returns the page that everything is under.
+pub(crate) async fn import_all(
+    stage: &Stage,
+    who: &Member,
+    (name, export): (&str, Vec<u8>),
+    tags: &[&str],
+) -> Result<PageId> {
+    let import = bring(who, name, export).await?;
+    let tags = tags.iter().map(|tag| typed(tag));
     let start = StartImport {
         parent: stage.pages.team.top(),
-        tags: vec![typed("food")?],
+        tags: tags.collect::<Result<_>>()?,
         unlinked_attachments: UnlinkedChoice::Leave,
+        earlier_folder: None,
     };
-    let start = owner.call("start_import", &[&import]).body(&start);
+    let start = who.call("start_import", &[&import]).body(&start);
     start.get::<Import>().await?;
-    until("the notes are pages", async || {
-        match status(owner, import).await? {
-            ImportStatus::Done { .. } => Ok(true),
-            ImportStatus::Running { .. } => Ok(false),
+    until_some("what is in it are pages", async || {
+        match status(who, import).await? {
+            ImportStatus::Done { root_page_id, .. } => Ok(Some(root_page_id)),
+            ImportStatus::Running { .. } => Ok(None),
             other @ (ImportStatus::Uploading
             | ImportStatus::Analysing
             | ImportStatus::Ready { .. }
@@ -158,8 +166,13 @@ async fn import(stage: &Stage, owner: &Member, member: &Member) -> Result<()> {
             | ImportStatus::Cancelled { .. }) => bail!("{other:?}"),
         }
     })
-    .await?;
-    bring(member, "later.zip").await?;
+    .await
+}
+
+/// The owner imports notes to the end. The member brings the same ones, and has not decided yet where they go.
+async fn import(stage: &Stage, owner: &Member, member: &Member) -> Result<()> {
+    import_all(stage, owner, ("trilium.zip", notes()?), &["food"]).await?;
+    bring(member, "later.zip", notes()?).await?;
     Ok(())
 }
 

@@ -10,15 +10,17 @@ use uuid::Uuid;
 use zettel_api::{AccessListId, PageId};
 
 use crate::docs::Docs;
+use crate::edition::Edition;
 use crate::effort::{Effort, MOST};
 use crate::lists::ReadableLists;
 use crate::people::People;
 use crate::schema::{Fields, id_term};
 use crate::segment::{Segment, each_doc};
 use crate::title_words::{AllTitleWords, TitleWords};
+use crate::tree::LatestTree;
 use crate::view::ReadableView;
 
-/// What was found out for the sets of lists that searched last, the latest at the end.
+/// What was found out for the sets of lists that searched last, with and without comments, the latest at the end.
 ///
 /// Finding the pages of all lists takes long in a large segment, and a segment never changes: pages are
 /// only marked as deleted. So after a commit only the new, small segments are read.
@@ -27,6 +29,7 @@ pub(crate) struct Views {
     pub(crate) limits: Limits,
     known: Mutex<Vec<(ReadableLists, Known)>>,
     title_words: Mutex<AllTitleWords>,
+    tree: LatestTree,
 }
 
 type Known = HashMap<SegmentId, Part>;
@@ -74,12 +77,14 @@ impl Views {
             limits,
             known: Mutex::default(),
             title_words: Mutex::default(),
+            tree: LatestTree::default(),
         }
     }
 
     /// Reads what every search of these segments needs, whoever searches. That is done when they are new, so
     /// that nobody who searches waits for the words of others.
     pub(crate) fn prepare(&self, searcher: &Searcher, fields: &Fields) -> tantivy::Result<()> {
+        self.tree.of(searcher)?;
         self.title_words(searcher, fields).map(drop)
     }
 
@@ -109,7 +114,7 @@ impl Views {
         let mut known = self.known(lists);
         let mut now = Known::new();
         let mut segments = Vec::new();
-        for (reader, words) in readers.iter().zip(title_words) {
+        for (reader_number, (reader, words)) in readers.iter().zip(title_words).enumerate() {
             let id = reader.segment_id();
             let part = match known.remove(&id) {
                 Some(part) if part.deleted == reader.delete_opstamp() => part,
@@ -124,7 +129,7 @@ impl Views {
             let alive = left(reader, &part.alive, without, fields)?;
             // A file that has no page for this person is none.
             if !alive.is_empty() {
-                let number = segments.len();
+                let number = (segments.len(), reader_number);
                 let shared = (Arc::clone(&codes), Arc::clone(&effort));
                 segments.push(Segment::open(number, reader, fields, alive, words, shared)?);
             }
@@ -132,7 +137,7 @@ impl Views {
         }
         self.remember(lists.clone(), now);
         Ok(ReadableView::new(
-            segments,
+            (segments, self.tree.of(searcher)?),
             (*fields, people),
             self.limits.answers,
             effort,
@@ -210,6 +215,7 @@ fn in_lists(
             each_doc(postings, |doc| docs.insert(doc));
         }
     }
+    Edition::hidden_from(lists.comments()).leave_out(reader, fields.edition, &mut docs)?;
     Ok(docs)
 }
 

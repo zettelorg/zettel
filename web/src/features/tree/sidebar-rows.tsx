@@ -79,9 +79,12 @@ export function LabelRowView({ row, top, height }: { row: LabelRow; top: number;
     <div
       aria-hidden="true"
       style={{ top, height }}
-      className="absolute inset-x-0 flex items-end px-2 pb-1.5 text-xs font-semibold text-ink-faint"
+      className={cx(
+        "absolute inset-x-0 flex px-2 text-xs text-ink-faint",
+        row.is === "heading" ? "items-end pb-1.5 font-semibold" : "items-center",
+      )}
     >
-      {row.text}
+      <span className="truncate">{row.text}</span>
     </div>
   );
 }
@@ -90,10 +93,17 @@ export interface GroupRowProps extends Placed {
   row: GroupRow;
   /** A page is held over it and would land in it. */
   drop: boolean;
+  /** The row's menu is open. */
+  menu: boolean;
 }
 
 /** A team space is a row like a page. The private space and what was shared are headings. */
-export const GroupRowView = memo(function GroupRowView({ row, drop, ...placed }: GroupRowProps) {
+export const GroupRowView = memo(function GroupRowView({
+  row,
+  drop,
+  menu,
+  ...placed
+}: GroupRowProps) {
   const { on } = placed;
   const ref = useAttached(on, row.key);
   const heading = row.group !== "team";
@@ -107,6 +117,7 @@ export const GroupRowView = memo(function GroupRowView({ row, drop, ...placed }:
       ref={ref}
       aria-label={row.name}
       data-drop={drop || undefined}
+      data-menu={menu || undefined}
       className={cx(treeRow, dropOn, heading && "items-end pb-1.5 pl-2 text-xs font-semibold")}
     >
       {!heading && <Twisty twist={row.twist} onToggle={() => on.toggle(row.key)} />}
@@ -117,6 +128,11 @@ export const GroupRowView = memo(function GroupRowView({ row, drop, ...placed }:
       {heading && <SectionTwist open={row.twist !== "closed"} />}
       {place !== null && placed.buttons && (
         <RowActions>
+          <RowButton
+            icon={Ellipsis}
+            label={`More for ${row.name}`}
+            onClick={(event) => on.menu(row.key, event.currentTarget)}
+          />
           <RowButton icon={Plus} label={`New page in ${row.name}`} onClick={add} />
         </RowActions>
       )}
@@ -160,7 +176,7 @@ export interface PageRowProps extends Placed {
 function PageLink({ node, slug, made }: { node: PageNode; slug: string; made: boolean }) {
   const content = (
     <>
-      <PageGlyph icon={node.icon} />
+      <PageGlyph icon={node.icon} kind={node.kind} />
       <RowTitle title={node.title} />
     </>
   );
@@ -184,7 +200,7 @@ function PageButtons({ row, on }: { row: PageRow; on: RowEvents }): ReactNode {
       {place !== null && (
         <RowButton
           icon={Plus}
-          label={`New page in ${name}`}
+          label={`${row.node.kind === "database" ? "New row" : "New page"} in ${name}`}
           onClick={() => on.add(row.key, place)}
         />
       )}
@@ -213,7 +229,7 @@ export const PageRowView = memo(function PageRowView(props: PageRowProps) {
       <Twisty twist={row.twist} onToggle={() => on.toggle(row.key)} />
       {renaming ? (
         <>
-          <PageGlyph icon={node.icon} />
+          <PageGlyph icon={node.icon} kind={node.kind} />
           <RenameField
             page={node.id}
             title={node.title}

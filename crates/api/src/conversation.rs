@@ -8,14 +8,15 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::blocks::small_number;
 use crate::newtypes::{composed, is_forbidden, is_invisible, redacted_debug, wire_name};
 use crate::parts::wire_list;
 use crate::signs::{Left, left};
 use crate::text::wire_text;
 use crate::words::words;
 use crate::{
-    AiConversationId, AiModelName, AiTurnId, CellKind, CellSpan, CodeLanguage, HeadingLevel, Icon,
-    Indent, PageId, PageTitle, SearchText, Timestamp, TodoState,
+    AiConversationId, AiModelName, AiTurnId, CellKind, CellSpan, CodeLanguage, Day, HeadingLevel,
+    Icon, Indent, PageId, PageTitle, SearchText, Timestamp, TodoState,
 };
 
 wire_name! {
@@ -79,9 +80,19 @@ pub struct AiConversation {
     pub used_at: Timestamp,
 }
 
+/// The question of the caller that is being answered in a workspace. There is one at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AiRunningTurn {
+    pub conversation_id: AiConversationId,
+    pub turn_id: AiTurnId,
+}
+
 wire_list! {
     /// The conversations of the caller, the one that was used last first.
-    AiConversationList of AiConversation, whole
+    AiConversationList of AiConversation, whole, {
+        /// `null` if nothing is being answered. Whoever finds one here can read along, also after a page was loaded anew.
+        running: Option<AiRunningTurn>,
+    }
 }
 
 /// A new conversation, with nothing asked in it yet.
@@ -94,6 +105,54 @@ pub struct NewAiConversation {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct AiConversationEdit {
     pub title: AiConversationTitle,
+}
+
+/// A question for the assistant, in a conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct NewAiTurn {
+    pub question: AiQuestion,
+    /// The last question of the conversation, to ask this in its place. The model is not reminded of that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub instead_of: Option<AiTurnId>,
+    /// Which day it is for whoever asks: what "today" and "this month" mean. Left out, it is the day in UTC. No other than the
+    /// day before that one or after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub today: Option<Day>,
+}
+
+small_number! {
+    /// Which state of a question somebody has seen: it is another one whenever more of the answer has come. The one of a
+    /// question that has ended is 0. Send it back as it came.
+    AiRevision(u16, "u16"), "the revision of a question", 0..=9999
+}
+
+impl AiRevision {
+    /// Of a question that has just begun.
+    pub const FIRST: Self = Self(1);
+
+    /// The one after this. After the last one it begins anew: nobody waits for so long with one of them.
+    #[must_use]
+    pub fn next(self) -> Self {
+        if self == Self::MAX {
+            Self::FIRST
+        } else {
+            Self(self.0 + 1)
+        }
+    }
+}
+
+/// A question as far as its answer has come.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AiTurnNow {
+    /// While it is `running` its `answer` has what the model has written so far, which can be taken back: the
+    /// model may look something up and begin anew.
+    pub turn: AiTurn,
+    /// Send it as `seen` to hear of the next that comes.
+    pub revision: AiRevision,
 }
 
 wire_list! {
@@ -110,7 +169,7 @@ wire_list! {
 pub struct AiTurn {
     pub id: AiTurnId,
     pub question: AiQuestion,
-    /// Empty while the question is `running`: it is stored when that ends. Also empty when the model said
+    /// Empty in a list while the question is `running`: it is stored when that ends. Also empty when the model said
     /// nothing, when the question was `interrupted`, or when its end could not be stored.
     pub answer: Vec<AiBlock>,
     pub state: AiTurnState,
@@ -130,7 +189,7 @@ pub enum AiTurnState {
     /// The model is still at it.
     Running,
     Done,
-    /// Whoever asked went away, and nothing more was asked of the model.
+    /// Whoever asked stopped it, or went away, and nothing more was asked of the model.
     Stopped,
     /// The answer was longer than a model may write at once, and ends where that was.
     CutOff,
@@ -222,6 +281,8 @@ pub enum AiTurnFailure {
     SwitchedOff,
     /// Whoever asked has taken back that their text goes to the provider.
     NotAgreed,
+    /// The question needs more than the limit of the connection for a whole day. Another day has no more room for it.
+    LimitTooSmall,
     Other,
 }
 
@@ -237,6 +298,7 @@ words! {
         SignedOut = "signed_out",
         SwitchedOff = "switched_off",
         NotAgreed = "not_agreed",
+        LimitTooSmall = "limit_too_small",
         Other = "other",
     }
 }
@@ -388,6 +450,8 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     AiConversationList::export_all(config)?;
     NewAiConversation::export_all(config)?;
     AiConversationEdit::export_all(config)?;
+    NewAiTurn::export_all(config)?;
+    AiTurnNow::export_all(config)?;
     AiConversationTurns::export_all(config)
 }
 

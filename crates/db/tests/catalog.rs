@@ -12,9 +12,11 @@ use self::only_a_bug::ONLY_A_BUG;
 
 #[path = "catalog/only_a_bug.rs"]
 mod only_a_bug;
+#[path = "catalog/sealed.rs"]
+mod sealed;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
-const GLOBAL: [&str; 28] = [
+const GLOBAL: [&str; 29] = [
     "_sqlx_migrations",
     "ai_connections",
     "ai_models",
@@ -31,6 +33,8 @@ const GLOBAL: [&str; 28] = [
     "scim_groups",
     "scim_members",
     "scim_people",
+    // What the server seals with one of them is in tables of both kinds.
+    "secret_keys",
     "server_writer",
     "sessions",
     "sso_app_sign_ins",
@@ -50,7 +54,7 @@ const GLOBAL: [&str; 28] = [
 ];
 
 /// Tables whose rows belong to one workspace.
-const TENANT: [&str; 51] = [
+const TENANT: [&str; 56] = [
     "access_grants",
     "access_lists",
     "ai_agreements",
@@ -71,6 +75,8 @@ const TENANT: [&str; 51] = [
     "database_columns",
     "database_views",
     "databases",
+    "deleted_option_pages",
+    "deleted_options",
     "files",
     "group_members",
     "groups",
@@ -98,8 +104,11 @@ const TENANT: [&str; 51] = [
     "property_options",
     "property_values",
     "public_links",
+    "search_again",
     "spaces",
+    "taken_values",
     "token_activity",
+    "token_activity_values",
     "token_reads",
     "workspace_storage",
 ];

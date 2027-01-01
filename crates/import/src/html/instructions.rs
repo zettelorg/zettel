@@ -7,6 +7,7 @@
 
 use std::borrow::Cow;
 
+use super::foreign::{Around, Tag};
 use super::tags::{End, end_of_tag, names, php, starts_php};
 use super::work::Work;
 
@@ -83,35 +84,8 @@ impl Place {
     }
 }
 
-/// Whose elements these are.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Within {
-    Html,
-    /// In a drawing or a formula nothing is text whatever it looks like, not even a `<script>`.
-    Foreign,
-}
-
-impl Within {
-    fn after(self, tag: Tag, name: &str) -> Self {
-        let is_foreign = FOREIGN.iter().any(|known| known.eq_ignore_ascii_case(name));
-        match (is_foreign, tag) {
-            (true, Tag::Start) => Self::Foreign,
-            (true, Tag::End) => Self::Html,
-            (false, Tag::Start | Tag::End) => self,
-        }
-    }
-}
-
-const FOREIGN: [&str; 2] = ["math", "svg"];
-
 /// Elements whose text is code within a line.
 const INLINE_CODE: [&str; 4] = ["code", "kbd", "samp", "tt"];
-
-#[derive(Debug, Clone, Copy)]
-enum Tag {
-    Start,
-    End,
-}
 
 /// What begins with `<?`.
 #[derive(Debug, Clone, Copy)]
@@ -156,7 +130,7 @@ struct Reader<'a> {
     note_end: usize,
     whole: usize,
     place: Place,
-    within: Within,
+    around: Around,
     room: Room,
     /// Every search is charged here. Past the limit, the rest stays as it is.
     work: Work,
@@ -172,7 +146,7 @@ impl<'a> Reader<'a> {
             note_end: note_end(html),
             whole: html.len(),
             place: Place::Text,
-            within: Within::Html,
+            around: Around::default(),
             room,
             work: Work::for_markup(html.len(), WORK_PER_BYTE),
         }
@@ -246,13 +220,16 @@ impl<'a> Reader<'a> {
             End::At(bytes) | End::Never(bytes) => bytes,
         });
         match end {
-            End::At(bytes) => self.skip(bytes)?,
+            End::At(bytes) => {
+                self.around
+                    .go_past(tag, name, markup.get(..bytes).unwrap_or(markup));
+                self.skip(bytes)?;
+            }
             End::Never(_) => return self.replace(1, ["", "&lt;", ""]),
         }
         self.place = self.place.after(tag, name);
-        self.within = self.within.after(tag, name);
         match (tag, RAW.iter().find(|raw| raw.eq_ignore_ascii_case(name))) {
-            (Tag::Start, Some(raw)) if self.within == Within::Html => {
+            (Tag::Start, Some(raw)) if self.around.is_html() => {
                 self.skip_to(|rest| raw_end(rest, raw))
             }
             (Tag::Start | Tag::End, _) => Some(()),
@@ -410,6 +387,20 @@ mod tests {
             (
                 "<svg><title>a <b</title></svg>",
                 "<svg><title>a &lt;b</title></svg>",
+            ),
+            // The end of what is not open ends nothing, and in a formula no element is only text.
+            (
+                "<math></svg><noframes><b x ",
+                "<math></svg><noframes>&lt;b x ",
+            ),
+            (
+                "<svg><math></svg><title><b x</title>",
+                "<svg><math></svg><title><b x</title>",
+            ),
+            ("<svg/><title><b x</title>", "<svg/><title><b x</title>"),
+            (
+                "<svg x=a/><title><b x</title>",
+                "<svg x=a/><title>&lt;b x</title>",
             ),
             ("<p <?php a ?>", "&lt;p [&lt;?php a ?>]"),
             (

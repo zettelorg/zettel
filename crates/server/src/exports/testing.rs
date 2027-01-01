@@ -48,6 +48,9 @@ pub(crate) fn exported(blocks: Vec<Block>, format: ExportFormat) -> Archive {
         is_public: false,
     });
     let data = PageData {
+        properties: Vec::new(),
+        database: None,
+        filter_tags: Vec::new(),
         page: Page::new(
             node,
             AboutPage {

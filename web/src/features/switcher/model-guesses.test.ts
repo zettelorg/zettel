@@ -42,7 +42,7 @@ describe("a title that only resembles what was typed", () => {
     model.type("bugdet");
     guess("bugdet", [], [budget, plan]);
     found([aHit(pie)]);
-    expect(keys()).toEqual(["text:03"]);
+    expect(keys()).toEqual(["pages:03"]);
     expect(sel(model)).toBe("03");
   });
 
@@ -58,13 +58,13 @@ describe("a title that only resembles what was typed", () => {
     expect(said(model)).not.toContain("Nothing found");
   });
 
-  it("is shown when the server has only guesses too, and a page is not listed twice", () => {
+  it("is where the server has it, when the server has only guesses too", () => {
     const { model, guess, found, keys } = start();
     model.type("bugdet");
     guess("bugdet", [], [budget]);
-    found([guessedHit(budget), guessedHit(pie)]);
-    expect(keys()).toEqual(["similar:01", "text:03"]);
-    expect(sel(model)).toBe("01");
+    found([guessedHit(pie), guessedHit(budget)]);
+    expect(keys()).toEqual(["pages:03", "pages:01"]);
+    expect(sel(model)).toBe("03");
   });
 
   it.each(["unreachable", "refused", "too_broad"] as const)(
@@ -92,15 +92,14 @@ describe("a title that only resembles what was typed", () => {
     expect(alone.keys()).toEqual(["similar:01"]);
   });
 
-  it("comes below everything that was on screen, so that no row moves", () => {
-    // The offer to make a page of what was typed is there as soon as the titles have answered.
+  it("waits with the actions, which stand below everything that is found, so that no row moves", () => {
     const offer: Offer = { id: "new_named", place: "Private", make: () => undefined };
     const { model, guess, found, keys } = start({ offers: [offer] });
     model.type("plan budgt");
     guess("plan budgt", [plan], [budget]);
-    expect(keys()).toEqual(["pages:02", "actions:ed"]);
+    expect(keys()).toEqual(["pages:02"]);
     found([guessedHit(pie)]);
-    expect(keys()).toEqual(["pages:02", "actions:ed", "similar:01", "text:03"]);
+    expect(keys()).toEqual(["pages:02", "pages:03", "actions:ed"]);
     // The page with all of it was selected, and still is.
     expect(sel(model)).toBe("02");
   });
@@ -190,7 +189,7 @@ describe("a server that takes long", () => {
     pass(GUESS_AFTER_MS);
     found([aHit(pie), aHit(budget)]);
     // Nothing went, and nothing moved. The first page with all of it is the one Enter opens.
-    expect(keys()).toEqual(["similar:01", "similar:02", "text:03"]);
+    expect(keys()).toEqual(["similar:01", "similar:02", "late:03"]);
     expect(sel(model)).toBe("03");
   });
 

@@ -1,15 +1,15 @@
-import { Plus } from "lucide-react";
+import { Plus, Table2 } from "lucide-react";
 import { lazy } from "react";
 
 import { useWorkspace } from "@/app/session";
 import { SidebarSlot } from "@/app/sidebar-slot";
-import { Icon, sidebarRow } from "@/ui";
+import { Icon, IconButton, sidebarRow, Tooltip } from "@/ui";
 
 import { parentKey } from "./model";
 import { MoveConsent } from "./MoveConsent";
 import { MoveDialog } from "./MoveDialog";
 import { PageTree } from "./PageTree";
-import { useNewPage } from "./use-new-page";
+import { useNewPagePlaces } from "./use-new-page";
 import { unfolding } from "./use-tree-commands";
 import { useTreeUi, type TreeUi } from "./use-tree-ui";
 
@@ -21,20 +21,33 @@ const SharingDialog = lazy(async () => ({
 
 /** "New page", above the tree. It is not there for a reader who may write nowhere. */
 function NewPage() {
-  const newPage = useNewPage();
-  if (newPage === null) return null;
+  const { home } = useNewPagePlaces(null);
+  if (home === null) return null;
   return (
-    <button
-      type="button"
-      className={sidebarRow}
-      // The second click of a double click was meant for the same page, not for another one.
-      onClick={(event) => {
-        if (event.detail <= 1) newPage();
-      }}
-    >
-      <Icon icon={Plus} />
-      <span className="min-w-0 flex-1 truncate">New page</span>
-    </button>
+    <div className="flex items-center gap-0.5">
+      <div className="min-w-0 flex-1">
+        <button
+          type="button"
+          className={sidebarRow}
+          // The second click of a double click was meant for the same page, not for another one.
+          onClick={(event) => {
+            if (event.detail <= 1) home.make();
+          }}
+        >
+          <Icon icon={Plus} />
+          <span className="min-w-0 flex-1 truncate">New page</span>
+        </button>
+      </div>
+      <Tooltip content="New database: a table, a board or a calendar">
+        <IconButton
+          icon={Table2}
+          label="New database"
+          onClick={(event) => {
+            if (event.detail <= 1) home.makeDatabase();
+          }}
+        />
+      </Tooltip>
+    </div>
   );
 }
 

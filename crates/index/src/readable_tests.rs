@@ -10,7 +10,7 @@ use zettel_find::{Errors, FirstLetter, Stage, Typing, Vocabulary, WordEnd};
 
 use super::*;
 use crate::testing::words_looked_at;
-use crate::{Asker, Broken, Coverage, Filters, Index, Opened, Order, Page, Version};
+use crate::{Asker, Broken, Comments, Coverage, Filters, Index, Opened, Order, Page, Version};
 
 fn id(number: u32) -> Uuid {
     Uuid::from_u128(number.into())
@@ -28,6 +28,7 @@ fn page<'a>(
         version: Version(id(number)),
         list: AccessListId(id(list)),
         space: SpaceId(id(1)),
+        parent: None,
         author: None,
         tags: &[],
         edited: time,
@@ -35,6 +36,8 @@ fn page<'a>(
         title,
         names: &[],
         body,
+        comments: &[],
+        comments_given: Coverage::Whole,
     }
 }
 
@@ -46,7 +49,10 @@ fn text(text: &str) -> [zettel_text::Block<'_>; 1] {
 }
 
 fn lists(numbers: impl IntoIterator<Item = u32>) -> ReadableLists {
-    ReadableLists::new(numbers.into_iter().map(|number| AccessListId(id(number))))
+    ReadableLists::new(
+        numbers.into_iter().map(|number| AccessListId(id(number))),
+        Comments::Told,
+    )
 }
 
 fn asker() -> Asker {
@@ -330,6 +336,24 @@ fn a_search_gives_up_only_because_of_what_the_person_can_read() {
     assert!((9..45).contains(&given_up), "{given_up}");
 }
 
+/// What waits is stored once it is much, and nobody has to say so. A page with a comment is written twice.
+#[test]
+fn a_page_with_a_comment_waits_as_two() {
+    let is_stored = |comments: &[&str]| {
+        let index = Index::in_memory().unwrap().with_limits(TIGHT);
+        let mut writer = index.writer().unwrap();
+        let sixty = text("marigolds, and more marigolds, and marigolds beside them all");
+        let page = page(1, 1, "", &sixty);
+        writer.put(&Page { comments, ..page }).unwrap();
+        // Whatever still waits is lost.
+        writer.close().unwrap();
+        let view = index.view(&lists([1]), People::default()).unwrap();
+        view.count("marigolds", WordEnd::Whole) == 1
+    };
+    assert!(!is_stored(&[]));
+    assert!(is_stored(&["ah"]));
+}
+
 /// Whichever list comes first, and however the pages are spread over the files.
 #[test]
 fn the_first_words_of_a_beginning_are_those_of_all_lists() {
@@ -466,4 +490,63 @@ fn a_page_in_part_says_so() {
     assert_eq!(found("log"), [(1, Coverage::InPart), (2, Coverage::Whole)]);
     assert_eq!(found("zebra"), [(2, Coverage::Whole)]);
     assert_eq!(found("n40000"), [(1, Coverage::InPart)]);
+}
+
+/// The text comes first, and then the newest of what people say. Whoever is not told of comments is told nothing of it.
+#[test]
+fn comments_have_the_room_that_the_text_leaves() {
+    let long = "word ".repeat(zettel_text::SEARCHED_TEXT / 10);
+    let (body, filler) = (text(&long), long.as_str());
+    let all = ["zebra", filler, "giraffe"];
+    let short = text("short");
+    let pages = [
+        Page {
+            comments: &all,
+            ..page(1, 1, "Log", &body)
+        },
+        Page {
+            comments: &all,
+            ..page(2, 1, "Log", &short)
+        },
+        // What did not fit was left out before.
+        Page {
+            comments_given: Coverage::InPart,
+            ..page(3, 1, "Log", &short)
+        },
+    ];
+    let index = Index::in_memory().unwrap();
+    let mut writer = index.writer().unwrap();
+    let put = pages.each_ref().map(|page| writer.put(page).unwrap());
+    assert_eq!(put, [Coverage::InPart, Coverage::Whole, Coverage::InPart]);
+    writer.commit().unwrap();
+    let found = |text, told| {
+        let lists = ReadableLists::new([AccessListId(id(1))], told);
+        let view = index.view(&lists, People::default()).unwrap();
+        let (filters, asker) = (Filters::default(), asker());
+        let mut search = view
+            .search(text, Typing::Finished, &filters, &asker)
+            .unwrap();
+        let step =
+            std::iter::from_fn(|| search.next(0).unwrap()).find(|step| step.stage == Stage::Typed);
+        let mut matches = search.find(&step.unwrap()).unwrap();
+        let mut of: Vec<_> = matches
+            .next_candidates()
+            .unwrap()
+            .iter()
+            .map(|found| (found.page.0.as_u128(), found.coverage))
+            .collect();
+        of.sort_by_key(|found| found.0);
+        of
+    };
+    let (part, whole) = (Coverage::InPart, Coverage::Whole);
+    assert_eq!(found("giraffe", Comments::Told), [(1, part), (2, whole)]);
+    assert_eq!(found("zebra", Comments::Told), [(2, whole)]);
+    assert_eq!(
+        found("log", Comments::Told),
+        [(1, part), (2, whole), (3, part)]
+    );
+    assert_eq!(
+        found("log", Comments::Withheld),
+        [(1, whole), (2, whole), (3, whole)]
+    );
 }

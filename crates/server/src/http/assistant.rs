@@ -20,8 +20,9 @@ use crate::openapi::operation;
 /// it, whatever it finds. One that repairs what it reads, or that writes down that something is damaged, is
 /// not for this list. The tests have their own copy, `tests/http/sweep/assistant.txt`, which is compared with
 /// what every route answers.
-const READS: [&str; 19] = [
+const READS: [&str; 22] = [
     "download_file",
+    "get_database",
     "get_page",
     "get_page_audience",
     "get_page_blocks",
@@ -30,6 +31,7 @@ const READS: [&str; 19] = [
     "list_favorites",
     "list_files",
     "list_page_backlinks",
+    "list_page_properties",
     "list_page_tree",
     "list_pages",
     "list_recent_pages",
@@ -40,6 +42,7 @@ const READS: [&str; 19] = [
     "list_trashed_pages",
     "read_page",
     "search_pages",
+    "search_rows",
 ];
 
 /// Refuses whatever the assistant asks that is not on its list. Everybody else passes.

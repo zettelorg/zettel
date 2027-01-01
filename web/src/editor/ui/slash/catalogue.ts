@@ -12,7 +12,11 @@ export type Make =
   | { is: "image" }
   | { is: "file" }
   | { is: "pageLink" }
-  | { is: "subpage" };
+  | { is: "subpage" }
+  | { is: "database" }
+  /** Help of a language model: it goes on writing, or writes what the person says. */
+  | { is: "goOn" }
+  | { is: "write" };
 
 /** A sign and a few words under the name of a block: all colours of a callout share one. */
 export type BlockLook =
@@ -37,12 +41,15 @@ export type BlockLook =
   | "table"
   | "pageLink"
   | "subpage"
+  | "database"
+  | "goOn"
+  | "write"
   | "colouredCallout";
 
 export interface BlockChoice {
   id: string;
   label: string;
-  group: "Basic blocks" | "Media and links" | "Callout colours";
+  group: "Basic blocks" | "Media and links" | "Help with writing" | "Callout colours";
   /** What it is drawn with, once that has been fetched (`looks.ts`). */
   look: BlockLook;
   /** The Markdown that makes the same block while typing. */
@@ -93,6 +100,12 @@ const MEDIA: Row[] = [
   ["table", "Table", null, "grid cells", { is: "table" }],
   ["pageLink", "Link to page", "[[", "mention reference", { is: "pageLink" }],
   ["subpage", "Sub-page", null, "child new page", { is: "subpage" }],
+  ["database", "Database", null, "rows", { is: "database" }],
+];
+
+const HELP: Row[] = [
+  ["goOn", "Continue writing", null, "ai assistant generate", { is: "goOn" }],
+  ["write", "Ask for text", null, "ai assistant write generate draft", { is: "write" }],
 ];
 
 const COLOURS: Row[] = PALETTE.map((color): Row => [
@@ -118,6 +131,7 @@ const choices = (group: BlockChoice["group"], rows: readonly Row[]): BlockChoice
 export const BLOCK_CHOICES: readonly BlockChoice[] = [
   ...choices("Basic blocks", BASIC),
   ...choices("Media and links", MEDIA),
+  ...choices("Help with writing", HELP),
   ...choices("Callout colours", COLOURS),
 ];
 

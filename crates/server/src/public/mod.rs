@@ -4,8 +4,9 @@
 //! [`Visiting`](visitor::Visiting): somebody who has shown the secret of a link, and nothing else. They ask for no
 //! cookie and no token, and answer everybody alike.
 
-mod address;
+pub(crate) mod address;
 mod answer;
+mod due;
 mod manage;
 mod read;
 mod text;
@@ -14,6 +15,7 @@ mod workspace;
 
 pub(crate) use address::Addresses;
 pub(crate) use answer::Unread;
+pub use due::run_public_links;
 
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;

@@ -117,7 +117,19 @@ describe("flatten", () => {
     const other = aSpace(3, { name: "Ben", kind: { kind: "private", owner: testId("UserId", 2) } });
     const first = aSpace(4, { name: "Atlas", sort_key: aSpace(0).sort_key });
     const rows = flatten(buildTree([]), { spaces: [other, mine, team, first], me }, new Set());
-    expect(drawn(rows)).toEqual(["# Spaces", "Atlas", "Engineering", "Private", "Ben"]);
+    expect(drawn(rows)).toEqual([
+      "# Spaces",
+      "Atlas",
+      "Engineering",
+      "Private",
+      "# No pages yet. Only you see them.",
+      "Ben",
+    ]);
+  });
+
+  it("does not call Private empty when some pages are not in the tree", () => {
+    const cut = flatten(buildTree([aNode(1)]), { ...sections, isCut: true }, new Set());
+    expect(drawn(cut)).toEqual(["# Spaces", "Engineering v", ".Page 1", "Private"]);
   });
 
   it("never lists a page twice when pages name each other as parent", () => {
@@ -127,6 +139,7 @@ describe("flatten", () => {
       "Engineering v",
       ".Page 1",
       "Private",
+      "# No pages yet. Only you see them.",
     ]);
   });
 
@@ -135,6 +148,6 @@ describe("flatten", () => {
   it("lists 100,000 open pages, each looked at a few times", () => {
     const nodes = manyNodes(100_000);
     const open = new Set(nodes.map((node) => parentKey({ in: "page", page_id: node.id })));
-    expect(flatten(buildTree(nodes), sections, open)).toHaveLength(100_000 + 3);
+    expect(flatten(buildTree(nodes), sections, open)).toHaveLength(100_000 + 4);
   });
 });

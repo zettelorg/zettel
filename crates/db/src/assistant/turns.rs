@@ -14,8 +14,12 @@
 //! - [`Db::fail_ai_turn`], which stores nothing that a provider wrote, so that nothing in an answer can keep
 //!   it from being stored.
 //! - A turn that nobody ends, because its server stopped or lost it, is `interrupted`: all of them when a
-//!   server starts ([`Db::interrupt_ai_turns`]), and those of one person that are older than a turn may get
-//!   ([`LONGEST_TURN`]) when that person asks the next question.
+//!   server starts ([`Db::interrupt_ai_turns`]), those of one person that are older than a turn may get
+//!   ([`LONGEST_TURN`]) when that person asks the next question, and one that its person stops and that no task
+//!   answers ([`Db::interrupt_ai_turn`]).
+//!
+//! **It ends once.** Each of these statements is about a turn that is `running`, so of several that come at the
+//! same moment one ends it and the others find nothing to do. The trigger `ai_turns_end_once` refuses every other one.
 //!
 //! No text of a page is stored here, only which pages the model was given something of. That is what decides
 //! later whether the answer may go to a provider again, so it is stored before the text of a page goes to the
@@ -28,11 +32,13 @@ use sqlx::types::time::OffsetDateTime;
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 use zettel_api::{
-    AiConversationId, AiQuestion, AiTurnFailure, AiTurnId, AiTurnState, ApiErrorCode, PageId,
+    AiConversationId, AiQuestion, AiTurnFailure, AiTurnId, ApiErrorCode, Offered, PageId,
     Timestamp, UserId, WorkspaceId,
 };
 
-use super::conversations::{of_caller, own};
+use super::asking::Under;
+use super::conversations::{of_caller, own, write_own};
+use super::end::TurnEnd;
 use super::stored::{AnswerText, Lookup};
 use super::usage::{Limit, NoRoom, Tokens, room};
 use super::workspace::{AssistantFor, AssistantInUse, assistant_for};
@@ -54,6 +60,9 @@ macro_rules! numbers {
 /// How many pages the model may be given something of in one turn, and how many things it may look up. Whatever
 /// runs a turn stops far below both: this is what a row can have at most.
 const MOST_GIVEN: usize = 300;
+/// How many of them only because another page names them. So however many links a page has, there is room for what a
+/// search finds.
+const MOST_ASIDE: usize = 150;
 const MOST_LOOKED_UP: usize = 200;
 
 /// How long a question may be `running`. Whatever answers one ends it well before that, waiting for its turn
@@ -82,13 +91,15 @@ pub struct AskedTurn<'a> {
 /// Why a question was not begun, though whoever asks may ask. Nothing is stored then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotBegun {
-    /// The workspace has no assistant now.
+    /// The workspace has no assistant now, or the server none at all.
     Off,
     /// The person has not agreed that their text goes where it goes now.
     NotAgreed,
     /// They or the workspace have used what they may in a day. `limit` says which of the two it was, for the
     /// log of the server: the person is not told.
     OverLimit { resets_at: Timestamp, limit: Limit },
+    /// It needs more than they or the workspace may use in a whole day. For help with a text, which is as long as it is.
+    LimitTooSmall,
 }
 
 /// A question that this server is answering: what the database knows of it, and what the answer will rest on.
@@ -107,21 +118,59 @@ pub struct RunningTurn {
     next_number: u32,
     /// The first number that this turn gives. A page with a smaller one had it before.
     first_here: u32,
+    /// How much the model reads at once, if that is known.
+    context_tokens: Option<u32>,
     /// The pages of which the model was given something in this turn, in that order.
     given: Vec<PageId>,
+    /// How many of them were given aside first.
+    aside: usize,
     looked_up: Vec<Lookup>,
 }
 
 impl RunningTurn {
     #[must_use]
+    pub fn workspace_id(&self) -> WorkspaceId {
+        self.scope.workspace_id()
+    }
+
+    #[must_use]
     pub fn id(&self) -> AiTurnId {
         self.id
+    }
+
+    /// Under what it goes to the provider.
+    pub(super) fn under(&self) -> Under<'_> {
+        Under {
+            scope: &self.scope,
+            used: &self.used,
+            agreed_at: self.agreed_at,
+        }
     }
 
     /// The connection and the model that it began with. It ends when the workspace uses another.
     #[must_use]
     pub fn used(&self) -> &AssistantInUse {
         &self.used
+    }
+
+    /// How much the model reads at once, in tokens. `None` if nobody knows.
+    #[must_use]
+    pub fn context_tokens(&self) -> Option<u32> {
+        self.context_tokens
+    }
+
+    /// The pages of [`RunningTurn::given`] with their numbers.
+    #[must_use]
+    pub fn numbered(&self) -> Vec<(u32, PageId)> {
+        let given = self.given.iter();
+        let numbered = given.filter_map(|page| Some((*self.numbers.get(page)?, *page)));
+        numbered.collect()
+    }
+
+    /// What was noted with [`RunningTurn::look_up`], in its order.
+    #[must_use]
+    pub fn looked_up(&self) -> &[Lookup] {
+        &self.looked_up
     }
 
     /// Notes that the model is given something of `page` in this turn: its title, a snippet or its text.
@@ -141,6 +190,19 @@ impl RunningTurn {
         let number = self.next_number;
         self.next_number = number.saturating_add(1);
         self.numbers.insert(page, number);
+        Some(number)
+    }
+
+    /// The same for a page that another one names: the model is given its title and nothing else. There is less room for
+    /// these.
+    #[must_use = "`None` says that nothing of the page may be given to the model"]
+    pub fn give_aside(&mut self, page: PageId) -> Option<u32> {
+        let is_new = !self.given.contains(&page);
+        if is_new && self.aside >= MOST_ASIDE {
+            return None;
+        }
+        let number = self.give(page)?;
+        self.aside += usize::from(is_new);
         Some(number)
     }
 
@@ -177,67 +239,6 @@ impl RunningTurn {
     }
 }
 
-/// How a turn ends. Every statement that ends one writes what this says, and nothing else does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TurnEnd {
-    Done,
-    Stopped,
-    CutOff,
-    Declined,
-    /// `limit` says which of the two limits of a day it was, for the log of the server. It is not stored.
-    OverLimit {
-        resets_at: Timestamp,
-        limit: Limit,
-    },
-    Failed {
-        why: AiTurnFailure,
-    },
-    /// Nobody ended it: its server stopped, or it was `running` for longer than a turn may be.
-    Interrupted,
-}
-
-impl From<TurnEnd> for AiTurnState {
-    fn from(end: TurnEnd) -> Self {
-        match end {
-            TurnEnd::Done => Self::Done,
-            TurnEnd::Stopped => Self::Stopped,
-            TurnEnd::CutOff => Self::CutOff,
-            TurnEnd::Declined => Self::Declined,
-            TurnEnd::OverLimit { resets_at, .. } => Self::OverLimit { resets_at },
-            TurnEnd::Failed { why } => Self::Failed { why },
-            TurnEnd::Interrupted => Self::Interrupted,
-        }
-    }
-}
-
-/// What the row of a turn says of its end: `state`, `failure` and `resets_at`.
-type EndColumns = (&'static str, Option<&'static str>, Option<OffsetDateTime>);
-
-impl TurnEnd {
-    fn columns(self) -> EndColumns {
-        let state = AiTurnState::from(self).word();
-        match self {
-            Self::Failed { why } => (state, Some(why.as_str()), None),
-            Self::OverLimit { resets_at, .. } => (state, None, Some(resets_at.into())),
-            Self::Done | Self::Stopped | Self::CutOff | Self::Declined | Self::Interrupted => {
-                (state, None, None)
-            }
-        }
-    }
-}
-
-impl From<NoRoom> for TurnEnd {
-    fn from(no_room: NoRoom) -> Self {
-        match no_room {
-            NoRoom::Today { limit, resets_at } => Self::OverLimit { resets_at, limit },
-            // What the call would send is more than a day allows. Tomorrow it is no less.
-            NoRoom::Never { .. } => Self::Failed {
-                why: AiTurnFailure::TooLong,
-            },
-        }
-    }
-}
-
 /// Whether the end of a turn was stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ended {
@@ -245,6 +246,21 @@ pub enum Ended {
     /// The turn was not running any more. Its conversation was deleted, its person has left, it was
     /// `interrupted`, or an end was stored before: also by an earlier try whose answer never came.
     NotThere,
+}
+
+/// How much the model reads at once, in tokens. `None` if nobody knows.
+pub(super) async fn context_of(
+    conn: &mut PgConnection,
+    used: &AssistantInUse,
+) -> Result<Option<u32>, DbError> {
+    let known: Option<Option<i64>> = sqlx::query_scalar(
+        "SELECT context_tokens FROM ai_models WHERE connection_id = $1 AND model = $2",
+    )
+    .bind(used.choice.connection_id.0)
+    .bind(used.choice.model.as_str())
+    .fetch_optional(conn)
+    .await?;
+    known.flatten().map(decode).transpose()
 }
 
 /// Whether a turn is still `running`.
@@ -285,6 +301,9 @@ impl Db {
         asked: AskedTurn<'_>,
     ) -> Result<Result<RunningTurn, NotBegun>, DbError> {
         own(scope)?;
+        if self.ai == Offered::Off {
+            return Ok(Err(NotBegun::Off));
+        }
         let mut tx = self.write_in(scope).await?;
         own(tx.scope())?;
         let (workspace, person) = (scope.workspace_id(), scope.user_id());
@@ -351,6 +370,7 @@ impl Db {
         .bind(used.choice.model.as_str())
         .execute(tx.conn())
         .await?;
+        let context_tokens = context_of(tx.conn(), &used).await?;
         let numbers: Vec<(Uuid, i32)> = sqlx::query_as(numbers!())
             .bind(workspace.0)
             .bind(asked.conversation.0)
@@ -369,7 +389,9 @@ impl Db {
             numbers,
             next_number: last.saturating_add(1),
             first_here: last.saturating_add(1),
+            context_tokens,
             given: Vec::new(),
+            aside: 0,
             looked_up: Vec::new(),
         };
         tx.commit().await?;
@@ -465,6 +487,45 @@ impl Db {
             0 => Ended::NotThere,
             _ => Ended::Stored,
         })
+    }
+
+    /// Says of a question of the caller that nobody answers it any more, if it is still running. Only for one that
+    /// this server is not answering: the answer to the request that began it was lost, or whatever ran it is gone.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NO_CONVERSATION`], and as for [`Db::ai_conversations`].
+    pub async fn interrupt_ai_turn(
+        &self,
+        scope: &Scope,
+        conversation: AiConversationId,
+        turn: AiTurnId,
+    ) -> Result<(), DbError> {
+        retry(|| self.interrupt_ai_turn_once(scope, conversation, turn)).await
+    }
+
+    async fn interrupt_ai_turn_once(
+        &self,
+        scope: &Scope,
+        conversation: AiConversationId,
+        turn: AiTurnId,
+    ) -> Result<(), DbError> {
+        let mut tx = write_own(self, scope).await?;
+        of_caller(tx.conn(), scope, conversation).await?;
+        let (state, why, resets_at) = TurnEnd::Interrupted.columns();
+        sqlx::query(
+            "UPDATE ai_turns SET state = $4, failure = $5, resets_at = $6, ended_at = now()
+              WHERE workspace_id = $1 AND conversation_id = $2 AND id = $3 AND state = 'running'",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(conversation.0)
+        .bind(turn.0)
+        .bind(state)
+        .bind(why)
+        .bind(resets_at)
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await
     }
 
     /// Says of every turn that is `running` that the server stopped in the middle of it. For the start of the

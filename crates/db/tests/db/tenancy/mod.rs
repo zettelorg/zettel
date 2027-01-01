@@ -61,6 +61,18 @@ pub(crate) async fn log(db: &TestDb, workspace: WorkspaceId) -> Result<Vec<Strin
     Ok(lines.into_iter().flatten().collect())
 }
 
+/// In every workspace a program has changed a value, and what it took can be put back.
+const TAKEN: [&str; 2] = [
+    "INSERT INTO taken_values (workspace_id, page_id, property_id, user_id, token_id, slot)
+     SELECT v.workspace_id, v.page_id, v.property_id, m.user_id, uuidv7(), uuidv7()
+       FROM property_values v JOIN memberships m ON m.workspace_id = v.workspace_id
+     ON CONFLICT DO NOTHING",
+    "INSERT INTO token_activity_values (workspace_id, activity_id, page_id, property_id, was, became)
+     SELECT v.workspace_id, a.id, v.page_id, v.property_id, '\"Then\"', '\"Now\"'
+       FROM property_values v JOIN token_activity a ON a.workspace_id = v.workspace_id
+     ON CONFLICT DO NOTHING",
+];
+
 /// Pages with text, files, tags and comments, databases with rows, columns and views, an import, the assistant and
 /// a conversation with it: for a test that needs a row of the workspace in every table.
 pub(crate) async fn furnish(db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
@@ -69,9 +81,15 @@ pub(crate) async fn furnish(db: &TestDb, workspace: &Fixture) -> Result<PageWorl
     TagWorld::create(db, workspace, &pages).await?;
     CommentWorld::create(db, workspace, &pages).await?;
     DatabaseWorld::create(db, workspace, &pages).await?;
+    for statement in TAKEN {
+        db.run(statement, &[]).await?;
+    }
     ImportWorld::create(db, workspace, &pages).await?;
     AssistantWorld::create(db, workspace).await?;
     AssistantWorld::talk(db, workspace, &workspace.member, pages.child).await?;
+    let again = "INSERT INTO search_again (workspace_id, pages) VALUES ($1::uuid, ARRAY[$2::uuid])";
+    let ids = [workspace.id.0.to_string(), pages.root.0.to_string()];
+    db.run(again, &ids.each_ref().map(String::as_str)).await?;
     Ok(pages)
 }
 

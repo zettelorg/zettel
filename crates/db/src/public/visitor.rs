@@ -233,7 +233,7 @@ impl Db {
         let sql = concat!(
             shown_cte!("ARRAY[$7::uuid]"),
             "SELECT octet_length(written.json)::bigint,
-                    CASE WHEN octet_length(written.json) <= $8 THEN written.json END
+                    CASE WHEN octet_length(written.json) <= $8::bigint THEN written.json END
                FROM shown JOIN page_projection b ON b.workspace_id = $1 AND b.page_id = shown.id
               -- `OFFSET 0`: it is written out once, and not at each place that names it.
               CROSS JOIN LATERAL (SELECT b.blocks::text AS json OFFSET 0) written"

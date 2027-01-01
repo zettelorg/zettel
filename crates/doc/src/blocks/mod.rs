@@ -18,6 +18,7 @@
 //! | the mark of a comment thread on its words  | [`comment_mark()`], [`COMMENT_RANGE`] |
 //! | a range of text as a thread names it       | [`thread_target()`]                   |
 //! | the words that each thread is about        | [`marked()`]                          |
+//! | the mentions of people, by their ids       | [`mentioned()`]                       |
 //! | the threads that a write may name          | [`KnownThreads`]                      |
 //! | how long the text is, for a person         | [`count_letters()`]                   |
 //! | how much memory blocks take                | [`held()`]                            |
@@ -70,6 +71,7 @@ mod line;
 mod lines;
 mod links;
 mod marked;
+mod mentioned;
 mod numbers;
 mod one_link;
 mod outline;
@@ -104,6 +106,7 @@ pub use line::canonical_line;
 pub use lines::lines_mut;
 pub use links::{Links, links};
 pub use marked::{MarkedWords, marked};
+pub use mentioned::{Mentioned, mentioned};
 pub use numbers::{ListNumber, ListNumbers, ListPlace};
 pub use one_link::{OneLink, ShownAs};
 pub use people::{SOMEBODY, without_people};
@@ -111,6 +114,6 @@ pub use read::read;
 pub use replace::{put_back_among, replace, replace_among};
 pub use seed::{SeedError, known, seed, seed_again, seed_with_threads};
 pub use size::held;
-pub use text::SearchText;
+pub use text::{SearchText, plain};
 pub use weight::{weigh, weigh_json};
 pub use write::{KnownThreads, WriteError, check_new, check_new_among, write, write_inside};

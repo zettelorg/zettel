@@ -177,6 +177,9 @@ there, a search does not find it by its text, and says that something may be mis
 | The same while an admin has it made anew | 30 MB       | 500 MB        |
 | Time until every page is there           | 1 second    | half a minute |
 
+These are pages without comments. One with comments is in there twice, with them and without, because whoever may not see comments
+must not find anything by them. So if people comment on every page, all of it is up to twice as much.
+
 Every update begins with an empty volume, and half a minute is not worth storage that somebody has to look after. So the chart takes an `emptyDir`. It
 is a matter of minutes with 500,000 pages (1.2 GB), or with a slow Postgres. Put a claim in its place then, and the server only reads what has changed
 while it was away:
@@ -216,7 +219,7 @@ ways, and one of them is enough.
 
 **CloudNativePG** can write its whole log to an object store, and go back to any minute:
 [its documentation](https://cloudnative-pg.io/documentation/current/backup/) says how. If your sign-in provider is asked about people again, read
-[what that means after going back](backup.md#people-who-are-gone), and give a Zettel on a second cluster beside the real one no `ZETTEL_SECRET_KEY`.
+[what that means after going back](backup.md#people-who-are-gone), and give a Zettel on a second cluster beside the real one no `ZETTEL_SECRET_KEY` and no `ZETTEL_SECRET_KEY_BEFORE`.
 
 **Or a file every night.** This makes one at a quarter past three, reads it back, and keeps the newest 14, in a volume of its own. The files are the same as
 those of `scripts/backup.sh`, so they also go from Docker to Kubernetes and back:

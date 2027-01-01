@@ -10,24 +10,29 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use time::OffsetDateTime;
-use zettel_api::{InParts, PageId, SearchCertainty, SearchRank, SearchResponse};
+use zettel_api::{
+    InParts, PageId, QueryRead, SearchCertainty, SearchCount, SearchRank, SearchResponse,
+};
 use zettel_db::search::Confirmed;
-use zettel_find::constants::{CANDIDATES, ENOUGH, LEAST_ROUNDS, ROUNDS};
+use zettel_find::constants::{CANDIDATES, ENOUGH, FULL, ROUNDS};
 use zettel_find::{
-    Authorship, Certainty, Days, Favourite, Found, FoundBy, Hit, Reading, Stage, Standing, Step,
+    Authorship, Certainty, Content, Days, Favourite, FoundBy, Hit, Judged, Stage, Standing, Step,
+    TermSet, Terms, Whole,
 };
 use zettel_index::{
-    Asker, Broken, Candidate, Coverage, Dated, Filters, Index, Order, People, ReadableLists,
-    ReadableView, Respelling, Search,
+    Asker, Broken, Candidate, Coverage, Dated, Elsewhere, Filters, Index, Judges, Order, People,
+    Ranked, ReadableLists, ReadableView, Respelling, Which, ranked,
 };
 
-use super::judge::{judge, missing};
+use super::hits::as_typed;
+use super::judge::{as_text, judge, missing, words_of};
 use super::marks::Marks;
 use super::wanted::{By, Wanted};
 use crate::cpu::{Asking, InVain};
 
 /// How many results are looked for at once, and shown unless somebody wants fewer.
 pub(super) const SHOWN: usize = SearchResponse::MOST as usize;
+const _: () = assert!(SHOWN == FULL, "the index counts what is shown");
 
 /// Asks the database which pages may be shown.
 pub(super) type Database = Asking<Vec<PageId>, Vec<Confirmed>>;
@@ -70,6 +75,8 @@ pub(super) struct Results {
     pub(super) rows: Vec<Row>,
     /// Whether others come after these, all of which may be shown.
     pub(super) has_more: bool,
+    pub(super) query: QueryRead,
+    pub(super) complete: SearchCount,
     /// How much work it was.
     pub(super) effort: u64,
     /// In how many files it was looked. Like the effort for the log and for nobody else.
@@ -84,17 +91,8 @@ pub(super) struct Row {
     /// The other name that it was found by.
     pub(super) name: Option<String>,
     pub(super) detail: Detail,
-    pub(super) how: How,
+    pub(super) whole: Whole,
     pub(super) marks: Arc<Marks>,
-}
-
-/// How a page answers what was typed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum How {
-    AsTyped,
-    /// With words that are written alike, or read on another keyboard layout.
-    ReadOtherwise,
-    WithoutSome,
 }
 
 /// What is to be said about a result besides its place.
@@ -104,6 +102,14 @@ pub(super) struct Detail {
     /// What was asked for and is not there.
     pub(super) missing: Vec<String>,
     pub(super) is_in_text: bool,
+    /// The title of a page above has some of it.
+    pub(super) is_above: bool,
+    pub(super) elsewhere: Elsewhere,
+    /// The length of its text.
+    pub(super) words: u32,
+    /// The same as that of a page that says the same. Not for a list by date: it has its order from somebody who wants
+    /// that one.
+    pub(super) content: Option<Content>,
     pub(super) is_in_part: bool,
 }
 
@@ -115,7 +121,12 @@ pub(super) fn look(index: &Index, look: &Look, database: &mut Database) -> Resul
         database,
         known: HashMap::new(),
     };
-    let (mut rows, mut has_more) = match look.wanted.order {
+    let Rows {
+        mut rows,
+        mut has_more,
+        query,
+        complete,
+    } = match look.wanted.order {
         By::Rank => by_rank(&view, &mut pages)?,
         By::Date(order) => by_date(&view, order, &mut pages)?,
     };
@@ -125,6 +136,8 @@ pub(super) fn look(index: &Index, look: &Look, database: &mut Database) -> Resul
     Ok(Results {
         rows,
         has_more,
+        query,
+        complete,
         effort: view.effort(),
         files: view.files(),
     })
@@ -179,73 +192,63 @@ pub(super) fn days_since(then: OffsetDateTime, now: OffsetDateTime) -> Days {
     Days::new((now - then).as_seconds_f64() / 86_400.0)
 }
 
-type Rows = (Vec<Row>, bool);
+/// The rows, and what there is to say of all of them.
+struct Rows {
+    rows: Vec<Row>,
+    has_more: bool,
+    query: QueryRead,
+    complete: SearchCount,
+}
 
 // ── The best first ────────────────────────────────────────────────────────────────────────────────
 
-/// The pages that were found so far, those that count and nobody else's.
-struct Ranking<'a, 'b> {
+/// The results as they are found, with what the database says of them.
+struct Best<'a, 'b> {
     pages: &'a mut Pages<'b>,
-    found: Found<PageId>,
     details: HashMap<PageId, Detail>,
 }
 
 fn by_rank(view: &ReadableView, pages: &mut Pages<'_>) -> Result<Rows, Stop> {
     let look = pages.look;
     let wanted = &look.wanted;
-    let mut ranking = Ranking {
+    let mut search = view.search(&wanted.text, wanted.typing, &look.filters, &look.asker)?;
+    let which = match wanted.after {
+        None => Which::First,
+        Some(_) => Which::Later,
+    };
+    let mut results = Best {
         pages,
-        found: Found::default(),
         details: HashMap::new(),
     };
-    let mut search = view.search(&wanted.text, wanted.typing, &look.filters, &look.asker)?;
-    while let Some(step) = search.next(ranking.found.len())? {
-        ranking.take_step(&search, &step)?;
-    }
-    Ok(ranking.rows())
+    let ranked = ranked(&mut search, which, &mut results)?;
+    let read = search.steps().terms();
+    let read = read.map(|terms| query_read(terms, &wanted.text));
+    Ok(results.rows(&ranked, read.unwrap_or_default()))
 }
 
-impl Ranking<'_, '_> {
-    fn take_step(&mut self, search: &Search<'_>, step: &Step) -> Result<(), Stop> {
-        let mut matches = search.find(step)?;
-        self.found.begin(step.clone());
-        for round in 1..=ROUNDS {
-            let candidates = matches.next_candidates()?;
-            let candidates = candidates.into_iter();
-            let candidates: Vec<_> = candidates.filter(|it| self.found.wants(it.page)).collect();
-            self.pages.confirm(candidates.iter().map(|it| it.page))?;
-            for candidate in candidates {
-                self.add(step, candidate);
-            }
-            if (round >= LEAST_ROUNDS && self.has_enough()) || !matches.has_more() {
-                break;
-            }
-        }
-        Ok(())
-    }
+impl Judges for Best<'_, '_> {
+    type Stop = Stop;
 
-    /// Whether the next candidates of a step cannot matter.
-    ///
-    /// For a later part all candidates are looked at: those that were found so far may all belong before it.
-    fn has_enough(&self) -> bool {
-        self.pages.look.wanted.after.is_none() && self.found.len() > SHOWN
+    fn prepare(&mut self, pages: &[PageId]) -> Result<(), Stop> {
+        self.pages.confirm(pages.iter().copied())
     }
 
     /// Adds a page, if the database agrees that it is a result.
-    fn add(&mut self, step: &Step, candidate: Candidate) {
+    fn judge(&mut self, step: &Step, candidate: Candidate) -> Option<(Judged, FoundBy)> {
         let Candidate {
             page,
             body,
+            above,
             coverage,
             respelled,
+            elsewhere,
+            words,
+            content,
         } = candidate;
-        let Some(confirmed) = self.pages.get(page) else {
-            return;
-        };
+        let confirmed = self.pages.get(page)?;
         let standing = self.pages.standing(confirmed);
-        let Some((score, by)) = judge(step, confirmed, body.as_ref(), standing) else {
-            return;
-        };
+        let has = (body.as_ref(), above);
+        let (judged, by) = judge(step, confirmed, has, standing)?;
         let detail = self.details.entry(page).or_default();
         if detail.spelled.is_empty() {
             detail.spelled = respelled;
@@ -253,20 +256,27 @@ impl Ranking<'_, '_> {
         detail.is_in_part |= coverage == Coverage::InPart;
         detail.is_in_text |= body
             .as_ref()
-            .is_some_and(|body| body.per_term.iter().any(|share| !share.is_none()));
-        if how(step) == How::WithoutSome {
-            detail.missing = missing(step, confirmed, body.as_ref());
-        }
-        self.found.add(page, score, by);
+            .is_some_and(|body| body.per_term.iter().any(Option::is_some));
+        detail.elsewhere = elsewhere;
+        detail.words = words;
+        detail.content = content;
+        detail.is_above |= !above.is_empty();
+        detail.missing = match judged.whole {
+            Whole::WordMissing => missing(step, confirmed, has),
+            Whole::Title | Whole::AsTyped | Whole::Respelled | Whole::Scattered => Vec::new(),
+        };
+        Some((judged, by))
     }
+}
 
-    fn rows(mut self) -> Rows {
+impl Best<'_, '_> {
+    fn rows(mut self, ranked: &Ranked, read: QueryRead) -> Rows {
         let after = self.pages.look.wanted.after;
         let typed = &self.pages.look.wanted;
         let is_wanted = |hit: &Hit<PageId>| after.is_none_or(|after| comes_after(hit, after));
         let mut marks: Vec<(Step, Arc<Marks>)> = Vec::new();
         let mut rows = Vec::new();
-        for (hit, step) in self.found.best(SHOWN + 1, is_wanted) {
+        for (hit, step) in ranked.found.best(SHOWN + 1, is_wanted) {
             let known = marks.iter().find(|(known, _)| known == step);
             let marks = match known {
                 Some((_, marks)) => Arc::clone(marks),
@@ -282,13 +292,50 @@ impl Ranking<'_, '_> {
                 rank: rank(&hit),
                 name: confirmed.and_then(|page| name(page, hit.by)),
                 detail: self.details.remove(&hit.key).unwrap_or_default(),
-                how: how(step),
+                whole: hit.whole,
                 marks,
             });
         }
         let has_more = rows.len() > SHOWN;
         rows.truncate(SHOWN);
-        (rows, has_more)
+        let pages = u32::try_from(ranked.found.sure()).unwrap_or(u32::MAX);
+        Rows {
+            rows,
+            has_more,
+            query: QueryRead {
+                not_found: ranked
+                    .unanswered
+                    .as_ref()
+                    .map(|(terms, which)| terms_in(terms, *which))
+                    .unwrap_or_default(),
+                ..read
+            },
+            complete: if ranked.is_all {
+                SearchCount::All { pages }
+            } else {
+                SearchCount::AtLeast { pages }
+            },
+        }
+    }
+}
+
+/// These terms of a query, in words.
+fn terms_in(terms: &Terms, which: TermSet) -> Vec<String> {
+    let terms = terms.terms.iter().enumerate();
+    let terms = terms.filter(|(at, _)| which.has(*at));
+    terms.map(|(_, term)| as_text(term)).collect()
+}
+
+/// What of a query no page has to have, and what none may have.
+fn query_read(terms: &Terms, typed: &str) -> QueryRead {
+    let ignored = terms.terms.iter().filter(|term| !term.is_required());
+    let excluded = terms.excluded.iter().map(|form| words_of(form).join(" "));
+    QueryRead {
+        ignored: ignored
+            .map(|term| as_typed(typed, &as_text(term)))
+            .collect(),
+        excluded: excluded.map(|words| as_typed(typed, &words)).collect(),
+        not_found: Vec::new(),
     }
 }
 
@@ -311,27 +358,14 @@ fn rank(hit: &Hit<PageId>) -> SearchRank {
 
 /// Whether a page has its place after another: see `SearchRank`.
 fn comes_after(hit: &Hit<PageId>, (rank, page): (SearchRank, PageId)) -> bool {
-    let SearchRank::Best { certainty, score } = rank else {
+    let SearchRank::Best { score, .. } = rank else {
         return false;
     };
-    let is_guessed = |certainty| matches!(certainty, SearchCertainty::Guessed);
-    let of_hit = hit.certainty == Certainty::Guessed;
-    is_guessed(certainty)
-        .cmp(&of_hit)
-        .then(hit.score.get().total_cmp(&score))
+    hit.score
+        .get()
+        .total_cmp(&score)
         .then(page.cmp(&hit.key))
         .is_lt()
-}
-
-fn how(step: &Step) -> How {
-    match (step.stage, &step.terms.reading) {
-        (Stage::OneDropped | Stage::TwoDropped | Stage::Rarest, _) => How::WithoutSome,
-        (Stage::Respelled, _) | (_, Reading::OtherLayout(_)) => How::ReadOtherwise,
-        (
-            Stage::Title | Stage::InTitle | Stage::Typed | Stage::InParts | Stage::Inside,
-            Reading::AsTyped,
-        ) => How::AsTyped,
-    }
 }
 
 // ── By date ───────────────────────────────────────────────────────────────────────────────────────
@@ -375,15 +409,12 @@ fn by_date(view: &ReadableView, order: Order, pages: &mut Pages<'_>) -> Result<R
 fn is_in_step(pages: &Pages<'_>, step: &Step, page: PageId) -> bool {
     match step.stage {
         Stage::Title | Stage::InTitle => pages.get(page).is_some_and(|confirmed| {
-            judge(step, confirmed, None, pages.standing(confirmed)).is_some()
+            let has = (None, TermSet::NONE);
+            judge(step, confirmed, has, pages.standing(confirmed)).is_some()
         }),
-        Stage::Typed
-        | Stage::InParts
-        | Stage::Inside
-        | Stage::Respelled
-        | Stage::OneDropped
-        | Stage::TwoDropped
-        | Stage::Rarest => true,
+        Stage::Typed | Stage::InParts | Stage::Inside | Stage::Respelled | Stage::SomeMissing => {
+            true
+        }
     }
 }
 
@@ -433,10 +464,22 @@ fn rows_by_date(pages: &Pages<'_>, order: Order, found: Vec<PageId>, marks: &Arc
             is_in_text: true,
             ..Detail::default()
         },
-        how: How::AsTyped,
+        whole: Whole::AsTyped,
         marks: Arc::clone(marks),
     };
-    (dated.into_iter().take(SHOWN).map(row).collect(), has_more)
+    // What is left is not all of it on a later part, and nobody knows how much came before.
+    let is_all = !has_more && pages.look.wanted.after.is_none();
+    let count = u32::try_from(dated.len()).unwrap_or(u32::MAX);
+    Rows {
+        rows: dated.into_iter().take(SHOWN).map(row).collect(),
+        has_more,
+        query: QueryRead::default(),
+        complete: if is_all {
+            SearchCount::All { pages: count }
+        } else {
+            SearchCount::AtLeast { pages: count }
+        },
+    }
 }
 
 /// As fine as the database has it.

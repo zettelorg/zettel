@@ -6,6 +6,7 @@
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Take};
 
 use flate2::read::DeflateDecoder;
+use time::{Date, Month, Time};
 use zip::CompressionMethod;
 use zip::read::ZipFileEntry;
 
@@ -22,6 +23,7 @@ pub(super) struct Entry {
     pub(super) size: u64,
     checksum: u32,
     packing: Packing,
+    modified: Option<i64>,
 }
 
 /// How the content is packed.
@@ -40,6 +42,7 @@ impl From<&ZipFileEntry<'_>> for Entry {
             packed_bytes: entry.compressed_size(),
             size: entry.size(),
             checksum: entry.crc32(),
+            modified: modified(entry),
             packing: if entry.compression() == CompressionMethod::Stored {
                 Packing::Stored
             } else if entry.compression() == CompressionMethod::Deflated {
@@ -51,7 +54,29 @@ impl From<&ZipFileEntry<'_>> for Entry {
     }
 }
 
+/// When the file was changed last, in seconds since 1970. The directory of a ZIP says it without a time zone, and it is
+/// taken for UTC: that is no more than half a day beside it.
+fn modified(entry: &ZipFileEntry<'_>) -> Option<i64> {
+    let local = entry.last_modified()?;
+    let month = Month::try_from(local.month()).ok()?;
+    let date = Date::from_calendar_date(local.year().into(), month, local.day()).ok()?;
+    let time = Time::from_hms(local.hour(), local.minute(), local.second()).ok()?;
+    Some(date.with_time(time).assume_utc().unix_timestamp())
+}
+
 impl Entry {
+    pub(super) fn modified(&self) -> Option<i64> {
+        self.modified
+    }
+
+    /// Its size and its checksum in one number: another content has another one, nearly always.
+    pub(super) fn sum(&self) -> i64 {
+        let (sum, size) = (self.checksum.to_be_bytes(), self.size.to_be_bytes());
+        let [.., s0, s1, s2, s3] = size;
+        let [c0, c1, c2, c3] = sum;
+        i64::from_be_bytes([c0, c1, c2, c3, s0, s1, s2, s3])
+    }
+
     pub(super) fn may_be_same(&self, other: &Self) -> bool {
         (self.size, self.checksum) == (other.size, other.checksum)
     }

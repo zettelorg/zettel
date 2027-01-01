@@ -128,7 +128,8 @@ impl Draft {
         }
         match kind {
             BlockKind::Heading => self.stored.push(HEADING),
-            BlockKind::Text => {}
+            // Neither of the last two is a part of a body.
+            BlockKind::Text | BlockKind::Tag | BlockKind::Comment => {}
         }
         self.stored.push_str(line.get(..end).unwrap_or_default());
         self.length += end;
@@ -141,7 +142,9 @@ fn unmarked(line: &str) -> String {
     line.replace(HEADING, "")
 }
 
-fn plain(line: &[Inline]) -> String {
+/// A line of text as search has it: without its marks, and with a space for each mention and each link to a page.
+#[must_use]
+pub fn plain(line: &[Inline]) -> String {
     let text = line.iter().map(|inline| match inline {
         Inline::Text { text, .. } => text.as_str(),
         Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => " ",

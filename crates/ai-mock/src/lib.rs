@@ -1,11 +1,15 @@
 //! A provider of language models for tests, on a free port of 127.0.0.1. No model is behind it.
 //!
 //! It speaks the Messages API of Anthropic and chat completions, asks for its key like a real one, and writes down
-//! what it gets. Told to [misbehave](MockModels::misbehave), it does so with every answer from then on.
+//! what it gets. Offered tools that find and read pages, it searches for what it was asked, reads the first page that
+//! was found, asks it for its rows if it is a database, and answers with the beginning of what it got, unless a [script](MockModels::script) says something else. Told to [misbehave](MockModels::misbehave), it does so with every answer from then on.
 
 mod answers;
+mod reads;
 
+use std::collections::VecDeque;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context as _, Result};
@@ -16,6 +20,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use serde_json::Value;
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 /// The key that it asks for.
@@ -57,8 +62,26 @@ pub enum Misbehaviour {
     LongLine,
     /// A failure in the middle of an answer that began well.
     FailInside,
-    /// Knows only `max_tokens`, as older programs do.
+    /// Begins an answer, and never goes on.
+    Pause,
+    /// Knows only `max_tokens`, and no way to ask for the count of the tokens, as older programs do.
     OnlyMaxTokens,
+    /// Refuses an answer that may have more tokens than this.
+    AtMost(u32),
+}
+
+/// What a model does in one answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    Call {
+        name: String,
+        input: Value,
+    },
+    Say(String),
+    /// It says this, and has written as much as it may.
+    CutOff(String),
+    /// It would not answer.
+    Decline,
 }
 
 #[derive(Debug)]
@@ -66,6 +89,9 @@ struct Shared {
     needs_key: bool,
     misbehaviour: Mutex<Option<Misbehaviour>>,
     got: Mutex<Vec<Got>>,
+    script: Mutex<VecDeque<Step>>,
+    door: Mutex<Option<Arc<Semaphore>>>,
+    held: AtomicUsize,
 }
 
 /// A running provider. Dropping it stops it.
@@ -104,6 +130,9 @@ impl MockModels {
             needs_key,
             misbehaviour: Mutex::default(),
             got: Mutex::default(),
+            script: Mutex::default(),
+            door: Mutex::default(),
+            held: AtomicUsize::new(0),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.context("no port")?;
         let address = listener.local_addr()?;
@@ -135,6 +164,37 @@ impl MockModels {
         *lock(&self.shared.misbehaviour) = how.into();
     }
 
+    /// What it does in its next answers, one after the other. A request that it refuses uses up none. After the
+    /// last one it goes by itself again.
+    pub fn script(&self, steps: impl IntoIterator<Item = Step>) {
+        lock(&self.shared.script).extend(steps);
+    }
+
+    /// From now on it writes down what it is asked, and answers only when it is [let go](MockModels::let_go).
+    pub fn hold(&self) {
+        *lock(&self.shared.door) = Some(Arc::new(Semaphore::new(0)));
+    }
+
+    /// Answers one request, the one that is held or the next one.
+    pub fn let_go(&self) {
+        if let Some(door) = &*lock(&self.shared.door) {
+            door.add_permits(1);
+        }
+    }
+
+    /// Answers whatever is held, and holds nothing from now on.
+    pub fn let_go_of_all(&self) {
+        if let Some(door) = lock(&self.shared.door).take() {
+            door.close();
+        }
+    }
+
+    /// How many requests are held at this moment.
+    #[must_use]
+    pub fn held(&self) -> usize {
+        self.shared.held.load(Ordering::SeqCst)
+    }
+
     /// Every request so far.
     #[must_use]
     pub fn got(&self) -> Vec<Got> {
@@ -152,6 +212,15 @@ async fn answer(State(shared): State<Arc<Shared>>, request: Request) -> Response
         headers: parts.headers.clone(),
         body: body.clone(),
     });
+    let door = lock(&shared.door).clone();
+    if let Some(door) = door {
+        shared.held.fetch_add(1, Ordering::SeqCst);
+        if let Ok(place) = door.acquire().await {
+            place.forget();
+        }
+        shared.held.fetch_sub(1, Ordering::SeqCst);
+    }
     let how = lock(&shared.misbehaviour).clone();
-    answers::answer(&route, &parts.headers, &body, shared.needs_key, how).await
+    let step = || lock(&shared.script).pop_front();
+    answers::answer(&route, &parts.headers, &body, shared.needs_key, how, step).await
 }

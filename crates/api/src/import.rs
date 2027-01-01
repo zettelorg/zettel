@@ -52,6 +52,13 @@ pub enum ImportStatus {
         /// outcome says what became of each note.
         existing: u32,
         room: ImportRoom,
+        /// An earlier import that looks like one of the same folder. Whoever starts this one says with `earlier_folder` whether
+        /// it goes on there. `existing` and `room` are those of the proposal. Only a folder of Markdown or a vault of Obsidian has
+        /// it: a program that makes exports gives each note an id, so there nobody has to be asked.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        earlier: Option<EarlierFolder>,
         /// When it is dropped, with its archive, if nobody has started it.
         dropped_at: Timestamp,
     },
@@ -160,6 +167,10 @@ pub enum ImportSource {
     Trilium,
     /// This server or another one.
     Zettel,
+    /// A folder with notes in Markdown, of any program.
+    Markdown,
+    /// One that is a vault of Obsidian.
+    Obsidian,
 }
 
 /// What an import would do. Every note of the export is counted once, as `importable` or as `skipped`. In an export of
@@ -221,10 +232,47 @@ pub struct ImportRoom {
     pub free_mib: u32,
 }
 
+/// An import of what can be the same folder of notes, some time ago. The notes of a folder have no ids, so this is a
+/// guess, by their paths and by what they say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct EarlierFolder {
+    /// The one that most notes agree with.
+    pub import_id: ImportId,
+    /// When it was uploaded.
+    pub at: Timestamp,
+    /// What happens if nobody says anything else. `go_on` if nothing in the folder has changed, or if at least three notes and half
+    /// of the smaller folder say the same as then.
+    pub proposal: EarlierFolderChoice,
+    pub go_on: ImportNeeds,
+    pub as_new: ImportNeeds,
+}
+
+/// What an import finds and takes, by what somebody chooses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct ImportNeeds {
+    /// How many notes have a page already. Those pages stay as they are.
+    pub existing: u32,
+    /// How many files, which no note shows, are new in folders whose page is there. They go on a page of their own.
+    pub new_files: u32,
+    pub room: ImportRoom,
+}
+
+/// What an import does if an earlier one looks like the same folder.
+///
+/// - `go_on`: a note that has a page since then gets no second one. New notes go where they are in the folder, so also below
+///   pages that are there, and whoever can open those can open them.
+/// - `as_new`: every note gets a new page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum EarlierFolderChoice {
+    GoOn,
+    AsNew,
+}
+
 /// Notes of one type.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct TypeCount {
-    /// As Trilium calls it, such as `text` or `mindMap`. In an export of Zettel `page` or `space`.
+    /// As Trilium calls it, such as `text` or `mindMap`. In an export of Zettel `page`, `database` or `space`.
     pub note_type: String,
     pub importable: u32,
     pub skipped: u32,
@@ -234,7 +282,7 @@ pub struct TypeCount {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct TagCandidate {
     pub name: TagName,
-    /// How many of the pages would have it.
+    /// How many of the pages would have it. 0 for a tag that only a filter of a database names.
     pub pages: u32,
     /// The colour that a tag had where it comes from. It has it here as well, unless there is a tag with this name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -290,6 +338,12 @@ pub struct StartImport {
     #[serde(deserialize_with = "some_labels")]
     pub tags: Vec<TagName>,
     pub unlinked_attachments: UnlinkedChoice,
+    /// Whether to go on with the import that the report names as `earlier`. Left out, the proposal there counts. It is only for a
+    /// folder of notes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub earlier_folder: Option<EarlierFolderChoice>,
 }
 
 impl StartImport {
@@ -399,6 +453,10 @@ words!(ImportItemFilter {
 /// - `clone_without_original`: it is a further place of a note that is not in the export.
 /// - `shared_file`: its file is the content of another note.
 /// - `unreadable`: what the export says of the page is damaged.
+/// - `unsafe_name`: a file in a folder of notes has a name that no path can have.
+/// - `unpacks_too_far`: one of those unpacks to more than two hundred times its size in the ZIP. So does a picture of one
+///   colour, and so does an attack.
+/// - `no_file`: one of those is a link to something else, or a device.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
 )]
@@ -416,6 +474,9 @@ pub enum ImportSkip {
     SharedFile,
     UnknownPacking,
     Unreadable,
+    UnsafeName,
+    UnpacksTooFar,
+    NoFile,
 }
 words!(ImportSkip {
     UnsupportedType = "unsupported_type",
@@ -430,6 +491,9 @@ words!(ImportSkip {
     SharedFile = "shared_file",
     UnknownPacking = "unknown_packing",
     Unreadable = "unreadable",
+    UnsafeName = "unsafe_name",
+    UnpacksTooFar = "unpacks_too_far",
+    NoFile = "no_file",
 });
 
 wire_list! {

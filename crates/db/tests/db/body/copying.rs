@@ -61,7 +61,7 @@ async fn tree_of(server: &Server, body: &BodyRef) -> Result<zettel_doc::engine::
     Ok(load(&stored.content, ClientId::random())?.tree()?)
 }
 
-async fn copy(server: &Server, page: PageId) -> Result<PageId> {
+pub(super) async fn copy(server: &Server, page: PageId) -> Result<PageId> {
     let (db, scope) = (server.db(), &server.scope);
     let plan = db.plan_copy(scope, page, SubpageCopy::All).await?;
     let text = text_of(server, &plan).await?;

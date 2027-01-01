@@ -1,4 +1,5 @@
 import type {
+  CommentAuthor,
   EditedThrough,
   Editor,
   KeptVersion,
@@ -113,3 +114,7 @@ const losses: Partial<Record<MarkdownLoss, string>> = {
 export function lossWords(lost: readonly MarkdownLoss[]): string {
   return lost.flatMap((loss) => losses[loss] ?? []).join(" ");
 }
+
+/** " through Claude" for what a program wrote with somebody's token, such as a comment. */
+export const throughOf = (by: CommentAuthor): string =>
+  by.kind === "person" && by.through !== null ? ` through ${programName(by.through)}` : "";

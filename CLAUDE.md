@@ -16,18 +16,22 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   page also by its address in the app.
 - `crates/text` (`zettel-text`): the text analyzer (words, folding, stemming, queries, snippets). Its
   output is stored: bump `ANALYZER_VERSION` with any change to that output.
-- `crates/find` (`zettel-find`): matching and ranking titles. The browser runs the same code:
+- `crates/find` (`zettel-find`): matching and ranking, for titles and texts. What stands for a typed word is an `Evidence`
+  (`evidence.rs`), the one place that says what is sure, what is a guess, and which comes first; every number is in `constants.rs`,
+  and `order_tests.rs` has what holds for any order. The browser runs the same code:
   `crates/find-wasm` wraps it, and `mise run build:find` writes `web/src/lib/title-index/wasm/`, which
   is generated and **not** committed. Every task that compiles `web/` runs it by itself.
 - `crates/doc` (`zettel-doc`): page content: `engine/` (the Yjs document), `schema/`, `blocks/` (a document as
   blocks and back), `markdown/` (`Rendered::parts` cuts a long text for a model), `media` (what a file is, by its bytes), `embeds` (which links are
   shown in a frame, and the one list of their sites), `words/` (finding a heading, a quote or a piece by what it says). A change to `schema::describe()` is a
   new `DOC_SCHEMA_VERSION`.
-- `crates/index` (`zettel-index`): the search index of a workspace, and finding pages in it as one person may see it.
-  `crates/search-eval` measures whether it finds the right page: tests only.
+- `crates/index` (`zettel-index`): the search index of a workspace, and finding pages in it as one person may see it. The titles
+  above a page answer for it as far up as this person can read (`tree.rs`). A page with comments is stored twice, with them and without (`edition.rs`), and
+  whoever is not told what people say has a view of the second, so nothing else has to leave a comment out. The loop of a search is `ranked`, for the server and the evaluation alike. `crates/search-eval` measures whether it finds the right
+  page, kind by kind and at every entrance: tests only. Half of its queries are held out: fit nothing to them (its `README.md`).
 - `crates/collab` (`zettel-collab`): an open page as a state machine (`Room`), the frames of its socket and what
   is saved together. `crates/{text,find,doc,collab}` are pure: no I/O, no async and no clock of their own.
-- `crates/import` (`zettel-import`): reads the exports of Trilium and of Zettel itself, which are untrusted, and says what is in them.
+- `crates/import` (`zettel-import`): reads the exports of Trilium and of Zettel itself, and folders of notes, which are untrusted, and says what is in them.
   `Program::of` tells whose an archive is, `Archive` and `Limits` are the same for all, and each program has a reader of its own. That of Trilium
   knows no blocks. That of Zettel (`zettel/`) reads the sidecar types of `zettel-export`, a page in pieces (`read_back.rs` there), each as a `Metered`: whoever wants one says how much memory it may take, and there is no other way to its bytes
   (`zettel/records.rs`).
@@ -35,6 +39,12 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   more `Source` with a folder beside `trilium/` and `zettel/`. An id in a file names something in that file and never becomes an id in the database: it is a `Foreign`, and
   a test has the list of who may open one. A time from a file is a `PastTime`. **Whatever Zettel exports it imports**: a
   new limit of either side gets its case in `crates/export/tests/export/reliable.rs`, and no entry is packed tighter than `MOST_RATIO`.
+  **A folder of Markdown**, also a vault of Obsidian, is `vault/`: it says what each note is and where each link leads, by paths. What its texts say is read by
+  `read_foreign` in `crates/doc/src/markdown/foreign/`, which goes through the one parser and gives [`Changed`] for whatever a page says in another way. Such a note
+  is known by its path: `existing_cte!` in `crates/db/src/imports/existing.rs` says when two imports are of one folder. What becomes of properties is
+  one function, `crates/server/src/imports/notes/properties.rs`. The made-up vault with every feature is in `crates/test-support/src/vault.rs`, and what becomes of it in
+  `crates/server/tests/http/imports/vault.txt`. Whether a folder is that of an earlier import, the server proposes and a person decides (`imports/existing.rs` in `crates/db`):
+  nothing goes below a page that is there without that.
 - `crates/export` (`zettel-export`): what a workspace is as files in one ZIP: the names (`Name`, which only a `Folder`
   makes, with the room that the longest path leaves it), the `Plan` of where each page goes, a page as Markdown or HTML, the files for Zettel (`sidecar`: the
   types that a reader of an export has too) and the ZIP itself, written piece by piece. It is pure as well, and
@@ -62,9 +72,17 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   server asks it about them again; the comment of `asking/mod.rs` says when a refusal disables somebody; `scim/` is the list that it
   sends by itself, and its comment says who wins when the two differ; nobody loses anything by its silence, and whatever takes something
   from many people waits for an admin (`scim/hold.rs`)), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
-  `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page or about words in its text: whoever reads the page reads them, by `readable_threads!`. One about words is there once its mark is stored, and until then it is `placing`: every statement that names `comment_threads`, `comments` or `notifications` says `there!` or `not_there!`, which `tests/db/comments/there.rs` holds), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
-  `search::touch_search`.
-  `properties/`, `rows/` and `databases/` are for what pages have values of. A database is a page that the table
+  `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page or about words in its text: whoever reads the page reads them, by `readable_threads!`. One about words is there once its mark is stored, and until then it is `placing`: every statement that names `comment_threads`, `comments` or `notifications` says `there!` or `not_there!`, which `tests/db/comments/there.rs` holds), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now. A mention in the text of a page has a row in `page_mentions` for as long as the page is there, which holds that it tells once: `mentions.rs` stores it with the projection and finds who wrote it in the log, and `telling.rs` tells, a minute later, or within an hour of the page being shared. What one writer mentions somebody for on one page is told one by one, and is one entry where the inbox is read (`is_entry!`). Whatever stores a text without an entry of the log says with `Begins` whether its mentions are new), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag or a comment, calls
+  `search::touch_search`, or `read_again_of_tag` for what very many pages have: that only writes down which ones (`search_again`), and the server has them read
+  again later, a thousand at a time (`crates/server/src/search/again.rs`).
+  `properties/`, `rows/` and `databases/` are for what pages have values of (`docs/databases.md` says it for people). `KnownProperties` (`properties/known.rs`) is the
+  one place that says which properties somebody knows and which one a name means, and `change_values` the one that writes a value, but for tags: it takes a `Cell`, typed by the kind of the
+  property. A filter is a `Test` (`databases/row_test.rs`), whose comparison goes with its operand, and a setup that was stored is read as `Resolved`, without whatever is gone or hidden. Which rows
+  a view has is decided in memory (`rows/judge.rs`, `rows/order.rs`), of the few facts that `rows/facts.rs` reads of every row. A new kind of property is an arm in each of these, and in
+  `rows/model.rs` of the tests, which answers random questions a second time. Which page may have a value of which property is
+  `Known::rank`, that no database has two columns of one name `columns_are_told_apart`, and what a change says is looked up for all of its pages at once (`Finder`, `Resolver::find`): one
+  statement for each kind of thing, which `plans/how_many.rs` counts. What somebody takes out of a value is in `taken_values`, so that they can put it back without a word about what they cannot
+  see. An option that was deleted is in `deleted_options`, and no other statement has to know of it. An ordered list with its places in a table is a `ListInOrder`, which says where a thing stood. A database is a page that the table
   `databases` lists, and its rows are the pages directly below it: `Db::tree_page` leaves out the rows of a database that
   the caller can open, and not what is below a row, `Db::every_page` has them, and `Db::pages_by_id` gives the one that
   is named. A row of a database that the caller cannot open is in the tree like any page below something hidden.
@@ -87,8 +105,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `ONLY_FOUND` (`definition.rs`), whose tools are in no list, and are found and run. Which list has a tool under its own name is one
   function, `is_listed` (`docs/mcp.md` says what no list has, and a test compares). `ALWAYS_THERE` are the few that Claude Code loads from the start. `run_tool` runs every tool, and `run_read_tool` only what reads. The tests there go
   over the routes as they are and as they will be once every one is built.
-- `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. So far
-  it only checks a connection. Where a provider may be is not said there but by `zettel-reach`, which it depends on and on no other app crate but `zettel-tls`. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
+- `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. It checks a
+  connection, and makes one call of a conversation with tools (`Endpoint::chat`), whose text is heard as it comes. What a model wrote goes
+  back to it as it came (`Round`). A small difference between programs that speak chat completions is a `Dialect` or a case in `compatible/reading.rs`. Where a provider may be is not said there but by `zettel-reach`, which it depends on and on no other app crate but `zettel-tls`. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
   the provider for tests, never a dependency of an app crate but for those. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
   (`sort_all_objects`) before you write it to a file, a model or a person.
 - `crates/cli` (`zettel-cli`, binary `ztl`): the command line. It has a command for every route, made from
@@ -100,8 +119,18 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `collab/` (rooms and sockets around `zettel-collab`), `mcp/` (what is around the endpoint), `activity/` (what
   programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a
   public link gets), and one for the handlers of each area. `assistant/` has the connections to those providers: only an admin of the server enters an address, because it can
-  be in the network of the server. `vault.rs` seals with `ZETTEL_SECRET_KEY` what the server has to read again, each kind with a key of its own
-  (`Sealing`): the keys of those providers, and the addresses of public links. `sso/app.rs` signs somebody in to the desktop app through a browser: the browser
+  be in the network of the server. It answers questions as well: `turns.rs` has the routes, `run.rs` asks the model and looks up what it wants to know until there is an
+  end, `talk.rs` says what goes along, `look.rs` has its tools (`ask.rs` reads what a model says to a database, `rows.rs` asks and answers, `totals.rs` adds up; every word of `ask_tool.rs` goes along with each call, and a small model has little room), and `live.rs` what is being answered now, which its person reads by asking again and again what is
+  new. Four types say what is allowed, and a test keeps every other way out: `AiOn` (the switch `ZETTEL_AI` is on), `MaySend` (the database lets this one call go,
+  for a person who has agreed), `to_provider` (`way.rs`, the one place that makes an `Endpoint`), and `ReadPage` (`inside.rs`, a page of which a route has said
+  something: only such a one becomes a source). `inside.rs` alone makes a request `Channel::Assistant`. Help with a marked text (`texts.rs`, `help.rs`) goes through the same `Under` in `zettel-db`, which alone makes a `MaySend`, and
+  the same `course.rs`; nothing of it is stored. A `Course` is a place among those that are answered now: whoever has one asks for the go-ahead then and not before. `Masked` in `zettel-doc` puts a number in the place of each address before the text goes out, and takes no other back. Whatever of a result does not fit is not given: `look.rs`
+  notes a page as given when it is written down for the model, and `talk.rs` forgets what it has looked up when one of those is gone. A question ends once: every statement that ends one asks for
+  `running`, and the trigger `ai_turns_end_once` holds it. `vault.rs` seals with `ZETTEL_SECRET_KEY` what the server has to read again, each kind with a key of its own
+  (`Sealing`): the keys of those providers, the addresses of public links, and the refresh tokens of people. `Vault::try_open` says with which key a thing
+  opens (`Tried`), and `sealing.rs` seals again what one from before has sealed (`ZETTEL_SECRET_KEY_BEFORE`): only a `Resealed` takes the place of a sealed thing, and only where that
+  still is as it was read. A new kind of `Sealing` gets its place in the way through all of them (`after`, `SealedWalk`), which does not
+  compile without it, and its column a line in `crates/db/tests/catalog/sealed.rs`, or an old key goes while something is under it. `sso/app.rs` signs somebody in to the desktop app through a browser: the browser
   gets a question and then a code, never a session, and the app exchanges the code. There is no way to ask how such an attempt stands, and none may be added: whoever began it could
   have sent its address to somebody else. `scim/` is where a program of the provider writes that list, with a secret that opens nothing else: its routes are in no document, so no tool and no
   command is made of them, and `crates/oidc-mock/src/scim.rs` sends what authentik does. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
@@ -454,7 +483,7 @@ may call (`answers_a_change` in `crates/ops/src/rules.rs`).
    the line of the token (`was_…` and `became_…` in `token_activity`): nothing is put back over what somebody has written since.
 7. `mise run gen`, and add a new type to the part of `web/src/api/types.ts` that has its first letter (`web/src/api/wire/`). A change also needs its line in
    `web/src/api/done-before.ts`, which says where its answer is once more (one about properties or a database in
-   `done-before-databases.ts`, a part of that table). That shows how things are now: if a screen takes
+   `done-before-databases.ts` and one about the assistant in `done-before-assistant.ts`, parts of that table). That shows how things are now: if a screen takes
    it for what it has sent, compare the two there, as for the title of a page.
 8. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
    to a file: compare it, and copy it to `crates/cli/tests/commands.txt`.
@@ -468,7 +497,10 @@ ends for good as soon as nobody with full access answers for it: a transaction t
 in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on. Whoever can open a page is
 told when a link begins to show it or stops, so that the mark on it is right without a reload: `agree_to_publish` and the end of a link say so
 themselves, and anything else that changes what a link shows calls `tell_marks` (`crates/db/src/public/marks.rs`), always: a page has
-several links, and nobody asks first what the others show, because one of them may be ending at that moment.
+several links, and nobody asks first what the others show, because one of them may be ending at that moment. A link whose time is over is taken away at that moment by
+`run_public_links` (`crates/db/src/public/due.rs`), and never by a list, which only leaves out what is not good. Whatever ends links without the lock of the workspace, as the end of an
+account does, has that worker look once more with the lock (`WriteTx::look_again_at_links`). A change to a link says only what somebody has changed, each beside what they saw there (`sayLinkChange` in
+`web/src/api/link-change.ts`), and `take_in_hand` alone gives a link another keeper, with the line that names both.
 
 **A page has several links, and the address of each is a secret that is kept.** A visitor is found by a hash of it. Beside the hash the server keeps
 the address, sealed with `ZETTEL_SECRET_KEY` or, without that key, as it is (`KeptAddress`), so that a person with full access to the page, with a session, can copy it again: nobody else gets one, no token, no AI client and
@@ -505,7 +537,8 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   that takes the keyboard from another frame tells the page nothing. `docs/embeds.md` says it for people, with what the
   three engines do with such a frame.
 - **Bodies:** where the app has its own idea of what a request says, one function in `web/src/api/` writes the body: `sayPlace`,
-  `sayGrant` (`grant.ts`), `sayFilters` (`search.ts`).
+  `sayGrant` (`grant.ts`), `sayFilters` (`search.ts`). A value, an option or a property that takes the place of another one goes with the one that its
+  person saw (`expected`): `Seen` (`seen.ts`) makes a request without it one that `tsc` refuses.
 - **Places:** the tree thinks of a place as a parent and an order (`PagePlace`). Only `web/src/api/place.ts` makes a request
   of it, and it always says the parent, also beside another page: that one can be somewhere else before somebody says yes. The same file reads the
   place in an answer (`parentRefOf`) and says where a page will be (`placeIn`). There is one type for a page, `PageNode` as it comes over the wire: an answer about one
@@ -522,8 +555,9 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
 - **Errors:** `errorBehaviour` in `api/errors.ts` says who shows each code: `sign_in`, `toast`, `page`,
   or `inline`, which the form shows itself with `errorCode`, `errorMessage` and `error.body.field`. Put
   `meta: { handles: ["conflict"] }` on a mutation that explains a `toast` code itself.
-- **Copies:** whatever makes a second piece of content in the editor, such as "Duplicate", a paste or a drop, makes it
-  with `asCopy` (`web/src/editor/schema/copy.ts`): a copy has no comment on it, and each of its mentions is a new one.
+- **Copies:** whatever makes a second piece of content in the editor, such as "Duplicate", makes it with `asCopy`
+  (`web/src/editor/schema/copy.ts`): a copy has no comment on it, and each of its mentions is a new one. A paste or a drop goes through
+  `asArrived` there: a mention keeps its id if the page does not have it any more, as after a cut, and is a new one otherwise.
   Dragged text is the same text only while it is still what is selected, and the clipboard gets no mark of a comment.
 - **Text goes where its neighbours go.** Yjs cannot move text: an Enter, a join, a page link in a line and a program delete it and write
   it again. What somebody types into it meanwhile follows the letters that it was typed beside: `leftBehind.ts` and
@@ -542,6 +576,28 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   nothing else to do (`editor/ui/lazy.ts`). A menu that opens while typing has its names from the start, and its signs from
   `format/formatParts.ts`. Tables and the simple marks are our own (`schema/table.ts`, `schema/simpleMarks.ts`), because Tiptap's bring
   Markdown and column widths along.
+- **Help with a text** is in the editor (`editor/ui/help`, a file of its own that the first help fetches), which knows only `TextHelp`: `features/text-help` asks the server.
+  A suggestion is on the page only after a press, as the step `help`. **After Replace the page is what was before the marked letters, exactly the suggestion, and what was
+  behind them**: `plan.ts` decides the final blocks first, and `apply.ts` changes the page from the end to the beginning. `replaced.test.ts` holds it with what `Masked::changed` really
+  gives (`text-help.json` of `gen`). `line.ts` changes a line word by word (`pieces.ts`), and a table by its rows, so that a word that stays is the same
+  letters; what changes its place is built from what it was (`rebuilt`). It belongs to the letters that were marked (`followed.ts`), and only `focus.ts` moves the keyboard: never from the page.
+- **The assistant** (`features/assistant`) is loaded when somebody opens it first. An answer is `AiBlock`s, drawn by `answer.tsx` as characters: nothing there makes a
+  link, a picture or a frame of what a model wrote, but links to the pages that the server names. The shell has one panel (`PanelSlot`): of several the last one asked for is shown.
+- **Databases** (`features/databases`, `docs/tables.md` for people): `rows/store.ts` reads the rows of a view part by part and **asks one question at a time**, so that each
+  answer is newer than what is there; a row that has changed is asked about with the last one that has been read, which tells whether it belongs above. `rows/shown.ts` keeps the row that
+  the person is in, or one that is being made or dragged, where it is (`Fixed`), whatever the server says of its place. `desk.ts` is the one way to change a row:
+  it sends, says it to every list, and keeps the `was` for undo (`steps.ts`; many changes as one are a `Group`), in the order in which the person did it and not in that of the answers
+  (`History.now`). `rows.property.test.tsx` moves rows, writes and takes back while answers are on their way.
+  **A value that somebody writes is stored, on its way, or kept and shown**, and one class decides which: `ValueWrites` (`features/properties/writes.ts`), for a cell and for a value under the
+  title of a page. It is sent with what it may replace, never without: "Use mine" says what the person was shown. A change that failed is carried on in the next one of its cell (`held.ts`),
+  one without an answer is looked at before it goes again, and each cell has a draft for each tab (`cell-drafts.ts`), which another tab takes over once that one is gone
+  (`left-behind.ts`, by a lock). What is typed over a value that is not stored yet stands beside it (`cells.ts`). An editor speaks to it by `useCellEditing` alone, saves only what was touched,
+  and says when it is gone from the screen (`onGone`): whoever takes a field away keeps its text so. `writes.property.test.ts` holds the class to that with random tabs, answers and other people, and
+  `table.property.test.tsx` the table: a new way to write a value, or to change a table under somebody's hands, gets its event there. `VITE_ROUNDS` runs more of them.
+  What the app writes as text it reads back as the same value: a number only by `numbers.ts`, which is tried in many languages.
+  What a request says is in `web/src/api/{values,rows,views}.ts`.
+  Filters and order are the person's own (`OwnSetup`) until they are saved. What only a database looks like is in `databases.css`, which comes with its code: a class of
+  Tailwind that nothing else has is in what every first page loads. Tests play `DatabaseServer` (`testing/server.ts`).
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.
@@ -597,7 +653,7 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
 - **Codegen is one-way.** Change the Rust types in `crates/api`, run `mise run gen`, and commit the
   output. Never hand-edit `api/openapi.json`, `web/src/api/generated/**` or
   `web/src/editor/contract/generated/**`; `check:gen` fails on any drift. A limit that the UI has to know is in
-  `WIRE_LIMITS`, and in `web/src/api/limits.ts`, which `tsc` compares with it.
+  `WIRE_LIMITS`, and in `web/src/api/limits.ts` (`assistant-limits.ts` for the assistant), which `tsc` compares with it.
 - **ts-rs is the only source of wire types.** Every type that crosses the HTTP boundary (bodies,
   errors, and everything they contain) lives in `crates/api`, derives serde + `ToSchema` + `TS`,
   and is reachable from `zettel_api::export_typescript`. `crates/server/tests/wire_types.rs` fails

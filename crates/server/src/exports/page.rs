@@ -1,9 +1,9 @@
 //! One page of an export, read when its turn comes, by the functions that every reader of a page goes through.
 
-use zettel_api::{FileId, PageId, PartOf, StoredFile};
+use zettel_api::{Database, FileId, PageId, PageKind, PartOf, StoredFile};
 use zettel_db::{Db, DbError, PageAccess, PagePlace, Refusal, Scope};
 use zettel_doc::markdown::Names;
-use zettel_export::{PageContent, PageData};
+use zettel_export::{DatabaseRecord, PageContent, PageData};
 
 use super::threads::Threads;
 
@@ -64,9 +64,26 @@ async fn read_live(state: &AppState, access: PageAccess) -> Result<Read, AppErro
         db.page(&access),
         db.tags_on_page(&access),
         files(db, &access),
+        db.page_properties(&access),
         Threads::begin(db, &access)
     );
-    let (page, tags, files, threads) = asked?;
+    let (page, tags, files, properties, threads) = asked?;
+    let database = match page.kind {
+        PageKind::Page => None,
+        PageKind::Database => {
+            let Database { columns, views, .. } = db.database(&access).await?;
+            Some(DatabaseRecord { columns, views })
+        }
+    };
+    let named = database.as_ref().map(DatabaseRecord::tags_in_filters);
+    let filter_tags = match named.filter(|named| !named.is_empty()) {
+        Some(named) => {
+            let mut known = db.tags(access.scope()).await?;
+            known.retain(|tag| named.contains(&tag.id));
+            known
+        }
+        None => Vec::new(),
+    };
     let (content, names, claim) = match read_for_export(state, &access).await? {
         Found::Whole((Content { blocks, .. }, claim)) => {
             let mut book = NameBook::new(db, access.scope());
@@ -80,6 +97,9 @@ async fn read_live(state: &AppState, access: PageAccess) -> Result<Read, AppErro
         page,
         tags,
         files,
+        properties: properties.items,
+        database,
+        filter_tags,
         content,
         names,
         threads: match threads {

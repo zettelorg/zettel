@@ -25,6 +25,7 @@ rustix = { workspace = true, features = ["fs", "process"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+time = { workspace = true }
 tokio = { workspace = true, features = ["fs", "io-std", "io-util", "sync", "time"] }
 toml_edit = { workspace = true }
 unicode-width = { workspace = true }
@@ -33,6 +34,7 @@ uuid = { workspace = true }
 zettel-api = { workspace = true }
 zettel-ops = { workspace = true }
 zettel-tls = { workspace = true }
+zip = { workspace = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }

@@ -38,6 +38,7 @@ import type {
   PublicLinkId,
   PublicLinkSecret,
   ResetToken,
+  RowPlace,
   ScimSecret,
   SearchCursor,
   SessionId,
@@ -49,6 +50,8 @@ import type {
   OptionId,
   PropertyId,
   ViewId,
+  ViewVersion,
+  TextHelpId,
   ThreadId,
   Timestamp,
   TokenActivityId,
@@ -98,6 +101,8 @@ export interface WireIds {
   OptionId: OptionId;
   PropertyId: PropertyId;
   ViewId: ViewId;
+  ViewVersion: ViewVersion;
+  TextHelpId: TextHelpId;
   ThreadId: ThreadId;
   TokenActivityId: TokenActivityId;
   TreeItemId: TreeItemId;
@@ -141,6 +146,7 @@ interface WireTexts {
   Position: Position;
   PublicLinkSecret: PublicLinkSecret;
   ResetToken: ResetToken;
+  RowPlace: RowPlace;
   ScimSecret: ScimSecret;
   SearchCursor: SearchCursor;
   SetupToken: SetupToken;
@@ -172,7 +178,8 @@ const shapes = {
   PublicLinkSecret: token,
   ResetToken: token,
   ScimSecret: token,
-  // The server makes every one, and reads its own. Here it is only what a test's server answers with.
+  // The server makes these, and reads its own. Here they are only what a test's server answers with.
+  RowPlace: /^[0-9A-Za-z_=-]{1,200}$/,
   SearchCursor: /^[0-9A-Za-z_=-]{1,200}$/,
   SetupToken: token,
   // Microseconds and the id of a page, as a test or a saved answer holds a place in the trash.
@@ -296,6 +303,10 @@ export function socketEvent(frame: unknown): WorkspaceEvent | null {
   const listsPages = events[type as WorkspaceEvent["type"]];
   const ids = "page_ids" in event && Array.isArray(event.page_ids) ? event.page_ids : null;
   if (listsPages && !ids?.every(isId)) return null;
+  // `null` says that it can be any of them.
+  if ("database_ids" in event && event.database_ids !== null) {
+    if (!Array.isArray(event.database_ids) || !event.database_ids.every(isId)) return null;
+  }
   return event as WorkspaceEvent;
 }
 
@@ -381,10 +392,7 @@ export function restoredTreeHead(saved: unknown): SavedTreeHead | null {
   return whole ? (saved as SavedTreeHead) : null;
 }
 
-/**
- * One part of a saved tree, or `null` when it is no list. Like the rest of a copy, what is inside
- * was a response once, and the head's `buster` drops a tree of another build.
- */
+/** One part of a saved tree, or `null` when it is no list. The head's `buster` drops that of another build. */
 export function restoredPages(saved: unknown): PageNode[] | null {
   return Array.isArray(saved) ? (saved as PageNode[]) : null;
 }

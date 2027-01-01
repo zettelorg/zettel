@@ -19,6 +19,8 @@ export interface NewPagePlace {
   name: string;
   /** Makes the page there, and opens it: without a title, or called `title`. */
   make: (title?: string) => void;
+  /** Makes a database there, and opens it. */
+  makeDatabase: () => void;
 }
 
 /** Where a new page can go for somebody who looks at a page: inside it, and where they keep their own. */
@@ -43,22 +45,17 @@ export function useNewPagePlaces(open: PageId | null): NewPagePlaces {
     const named = title === undefined ? undefined : asPageTitle(title);
     create.mutate({ parent, order: { to: "last" }, title: named });
   };
+  const inside = (name: string, parent: ParentRef): NewPagePlace => ({
+    name,
+    make: makeIn(parent),
+    makeDatabase: () => create.mutate({ parent, order: { to: "last" }, kind: "database" }),
+  });
   return {
     here:
       page === undefined || !canEdit[page.level]
         ? null
-        : { name: called(page), make: makeIn({ in: "page", page_id: page.id }) },
+        : inside(called(page), { in: "page", page_id: page.id }),
     home:
-      home === undefined
-        ? null
-        : { name: spaceLabel(home, me), make: makeIn({ in: "space", space_id: home.id }) },
+      home === undefined ? null : inside(spaceLabel(home, me), { in: "space", space_id: home.id }),
   };
-}
-
-/**
- * Makes a page where the person keeps their own, and opens it: without a title, or called `title`.
- * `null` for a reader who may write nowhere, and until the spaces are known.
- */
-export function useNewPage(): ((title?: string) => void) | null {
-  return useNewPagePlaces(null).home?.make ?? null;
 }

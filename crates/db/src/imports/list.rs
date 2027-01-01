@@ -12,8 +12,9 @@ use zettel_api::{
     ItemOrdinal, PageId, PartOf, ReportedLabels, UserId, WorkspaceRole,
 };
 
+use super::existing::{Charges, Existing, existing};
 use super::over::WAITS;
-use super::start::{Existing, existing};
+use super::properties::{Expected, expected};
 use crate::codec::decode;
 use crate::tenancy::{person, read_all};
 use crate::tree::part;
@@ -124,21 +125,30 @@ impl ImportRow {
         })
     }
 
-    /// `existing` is about an import that is ready.
-    fn status(&mut self, existing: &Existing) -> Result<ImportStatus, DbError> {
+    /// What is there already is about an import that is ready.
+    fn status(
+        &mut self,
+        (existing, expected): &(Existing, Expected),
+    ) -> Result<ImportStatus, DbError> {
         Ok(match self.status.as_str() {
             "uploading" => ImportStatus::Uploading,
             "analysing" => ImportStatus::Analysing,
-            "ready" => ImportStatus::Ready {
-                report: self.report()?,
-                existing: decode(existing.notes)?,
-                room: import_room(
-                    self.files_charge - existing.files_charge,
-                    self.unlinked_charge - existing.unlinked_charge,
-                    self.free,
-                )?,
-                dropped_at: (there(self.ready_at)? + WAITS).into(),
-            },
+            "ready" => {
+                let (now, earlier) = existing.needs(Charges {
+                    files: self.files_charge,
+                    unlinked: self.unlinked_charge,
+                    free: self.free,
+                })?;
+                let mut report = self.report()?;
+                expected.add_to(&mut report.warnings)?;
+                ImportStatus::Ready {
+                    report,
+                    existing: now.existing,
+                    room: now.room,
+                    earlier,
+                    dropped_at: (there(self.ready_at)? + WAITS).into(),
+                }
+            }
             "importing" => ImportStatus::Running {
                 root_page_id: PageId(there(self.root_page_id)?),
                 done: decode(self.made)?,
@@ -165,10 +175,10 @@ impl ImportRow {
 }
 
 impl ImportRow {
-    fn shown(mut self, existing: &Existing) -> Result<Import, DbError> {
+    fn shown(mut self, there: &(Existing, Expected)) -> Result<Import, DbError> {
         let row = &mut self;
         Ok(Import {
-            status: row.status(existing)?,
+            status: row.status(there)?,
             id: ImportId(row.id),
             file: row.file()?,
             created_at: row.created_at.into(),
@@ -278,14 +288,17 @@ async fn with_existing(
     row: ImportRow,
 ) -> Result<Import, DbError> {
     // Everybody has one that is ready, at most.
-    let existing = match row.created_by.filter(|_| row.status == "ready") {
+    let there = match row.created_by.filter(|_| row.status == "ready") {
         Some(creator) => {
             let import = (scope.workspace_id(), ImportId(row.id));
-            existing(conn, import, UserId(creator)).await?
+            (
+                existing(&mut *conn, import, UserId(creator)).await?,
+                expected(conn, import, UserId(creator)).await?,
+            )
         }
-        None => Existing::default(),
+        None => Default::default(),
     };
-    row.shown(&existing)
+    row.shown(&there)
 }
 
 impl Db {

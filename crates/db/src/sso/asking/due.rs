@@ -73,7 +73,7 @@ impl Db {
          FROM sso_refresh_tokens t
          JOIN identities i ON i.issuer = t.issuer AND i.subject = t.subject
          JOIN users u ON u.id = i.user_id AND (u.disabled_at IS NULL OR u.disabled_by_provider)
-        WHERE t.issuer = $1
+        WHERE t.issuer = $1 AND t.closed_at IS NULL
      ), tried AS MATERIALIZED (
        SELECT * FROM known WHERE last_refused_at > now() - $7 AND NOT is_suspended
      ), could_show AS MATERIALIZED (

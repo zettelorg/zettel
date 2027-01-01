@@ -6,6 +6,7 @@
 //! the caller allows.
 
 mod meter;
+mod properties;
 mod shape;
 
 use std::fmt;
@@ -18,12 +19,15 @@ use serde::de::{
     DeserializeSeed, Deserializer, Error as _, IntoDeserializer as _, MapAccess, SeqAccess, Visitor,
 };
 use zettel_api::{
-    Block, Icon, OtherName, PageId, PageTitle, Placement, Position, SpaceId, TagId, Timestamp,
+    Block, Icon, OtherName, PageId, PageProperty, PageTitle, Placement, Position, SpaceId, TagId,
+    Timestamp,
 };
 use zettel_doc::blocks::held;
 
 use self::meter::{Cost, GROWN, Skipped};
 pub use self::meter::{Metered, PageRoom};
+use self::properties::{ColumnHeads, ValueHeads};
+pub use self::properties::{DatabasePieces, PropertyHead};
 use crate::sidecar::{FileRecord, Manifest, NotRead, PageRecord, ThreadRecord, Versions};
 
 /// What the file of a page says of it before what is on it: the fields of a [`PageRecord`] that whoever reads it back has a
@@ -43,6 +47,12 @@ pub struct PageHead {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub files: Vec<FileRecord>,
+    /// The properties that the page has a value of. The values come with its page.
+    #[serde(skip)]
+    pub properties: Vec<PropertyHead>,
+    /// For a database, its columns. The rest of what it is made of comes with its page.
+    #[serde(skip)]
+    pub database: Option<Vec<PropertyHead>>,
 }
 
 /// What is on a page, and what is said about it.
@@ -50,6 +60,11 @@ pub struct PageHead {
 pub struct PagePieces {
     /// `None` for a page whose content could not be read when it was exported.
     pub blocks: Option<Vec<Block>>,
+    pub properties: Vec<PageProperty>,
+    /// How many properties the file has beside those.
+    pub properties_left_out: usize,
+    /// `None` for a page that is no database.
+    pub database: Option<DatabasePieces>,
     pub threads: Vec<ThreadRecord>,
     /// How many comments there are in the file that are not in `threads`, because there was no room for them or the file is
     /// damaged there.
@@ -142,23 +157,49 @@ impl PageRecord {
         }
     }
 
-    /// Reads what was said about a page whose content cannot be on one, as much as there is room for, and counts the rest.
-    /// Without any room it only counts.
+    /// Reads what a page has beside its content, for one whose content cannot be on a page: its properties, and what was said
+    /// about it. As much as there is room for: the rest is counted. Without any room it only counts.
     #[must_use]
-    pub fn read_comments(json: Metered<'_>) -> PagePieces {
-        let read = Read::of(json, Wanted::Comments);
+    pub fn read_beside_content(json: Metered<'_>) -> PagePieces {
+        let read = Read::of(json, Wanted::BesideContent);
         match read.ended {
             Ok(()) => PagePieces {
                 is_damaged: read.parsed.is_err() && !read.is_spent,
                 ..read.pieces
             },
             // These may be other words than somebody has written.
-            Err(_not_these_bytes) => PagePieces {
-                comments_left_out: read.pieces.comments_left_out + said(&read.pieces.threads),
-                threads: Vec::new(),
-                blocks: None,
-                is_damaged: true,
-            },
+            Err(_not_these_bytes) => read.pieces.only_counted(),
+        }
+    }
+}
+
+impl PagePieces {
+    /// Of a file whose bytes are others: what there was, and nothing of it.
+    fn only_counted(self) -> Self {
+        let parts = |it: DatabasePieces| it.columns.len() + it.views.len() + it.left_out;
+        Self {
+            blocks: None,
+            properties_left_out: self.properties_left_out + self.properties.len(),
+            properties: Vec::new(),
+            database: self.database.map(|it| DatabasePieces {
+                left_out: parts(it),
+                ..DatabasePieces::default()
+            }),
+            comments_left_out: self.comments_left_out + said(&self.threads),
+            threads: Vec::new(),
+            is_damaged: true,
+        }
+    }
+
+    /// Notes what the file has beside what is here.
+    fn count(&mut self, cost: &Cost) {
+        let there = cost.counted();
+        self.comments_left_out = there.comments.saturating_sub(said(&self.threads));
+        self.properties_left_out = there.properties.saturating_sub(self.properties.len());
+        if there.is_database {
+            let found = self.database.get_or_insert_default();
+            let read = found.columns.len() + found.views.len();
+            found.left_out = there.of_database.saturating_sub(read);
         }
     }
 }
@@ -170,7 +211,7 @@ fn said(threads: &[ThreadRecord]) -> usize {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Wanted {
     All,
-    Comments,
+    BesideContent,
 }
 
 /// What came of reading the file of a page to its end.
@@ -201,7 +242,7 @@ impl Read {
         let is_spent = cost.is_spent();
         // Whatever was wrong: a file whose bytes are others says so at its end alone.
         let ended = meter.finish();
-        pieces.comments_left_out = cost.comments().saturating_sub(said(&pieces.threads));
+        pieces.count(&cost);
         Self {
             pieces,
             has_content,
@@ -237,22 +278,33 @@ impl<'de> Visitor<'de> for HeadOf<'_> {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<(), A::Error> {
+        let (mut database, mut properties) = (None, Vec::new());
         let before = BeforeContent {
             map,
             cost: self.cost,
             has_files: false,
+            database: &mut database,
+            properties: &mut properties,
         };
-        *self.to = Some(PageHead::deserialize(MapAccessDeserializer::new(before))?);
+        let head = PageHead::deserialize(MapAccessDeserializer::new(before))?;
+        *self.to = Some(PageHead {
+            properties,
+            database,
+            ..head
+        });
         Ok(())
     }
 }
 
-/// The fields of the file of a page without what is on it. The files are the last field before that: whoever wrote it in
-/// another order has the content passed over.
+/// The fields of the file of a page without what is on it. The files, and what the page has of properties, are the last ones
+/// before that: whoever wrote it in another order has the content passed over.
 struct BeforeContent<'a, A> {
     map: A,
     cost: &'a Cost,
     has_files: bool,
+    /// Both are read here: of each property there is only what it is called.
+    database: &'a mut Option<Vec<PropertyHead>>,
+    properties: &'a mut Vec<PropertyHead>,
 }
 
 impl<'de, A: MapAccess<'de>> MapAccess<'de> for BeforeContent<'_, A> {
@@ -266,6 +318,12 @@ impl<'de, A: MapAccess<'de>> MapAccess<'de> for BeforeContent<'_, A> {
             match &*field {
                 "content" if self.has_files => return Ok(None),
                 "content" | "threads" => self.map.next_value_seed(Skipped(self.cost))?,
+                "properties" => {
+                    *self.properties = self.map.next_value_seed(ValueHeads(self.cost))?;
+                }
+                "database" => {
+                    *self.database = self.map.next_value_seed(ColumnHeads(self.cost))?;
+                }
                 name => {
                     self.has_files |= name == "files";
                     return seed.deserialize(field.into_deserializer()).map(Some);
@@ -284,13 +342,15 @@ impl<'de, A: MapAccess<'de>> MapAccess<'de> for BeforeContent<'_, A> {
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(field_identifier, rename_all = "snake_case")]
 enum Field {
+    Properties,
+    Database,
     Content,
     Threads,
     #[serde(other)]
     Other,
 }
 
-/// Reads the content and the threads.
+/// Reads what a page has of properties, the content and the threads.
 struct PageOf<'a> {
     cost: &'a Cost,
     wanted: Wanted,
@@ -320,7 +380,9 @@ impl<'de> Visitor<'de> for PageOf<'_> {
                         bytes.saturating_mul(2) + GROWN * size_of::<ThreadRecord>()
                     },
                 })?,
-                Field::Content | Field::Other => map.next_value_seed(Skipped(self.cost))?,
+                Field::Properties | Field::Database | Field::Content | Field::Other => {
+                    properties::read(&mut map, field, (&mut *self.pieces, self.cost))?;
+                }
             }
             self.cost.settle(0);
         }

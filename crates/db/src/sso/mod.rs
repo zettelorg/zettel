@@ -33,7 +33,10 @@ mod sign_in;
 
 pub use app::{AppAttempt, AppClaim, AppClaimed, AppGets, AppPerson, AppWaits, HeldAppSignIn};
 pub(crate) use asking::distrust_token;
-pub use asking::{AskedAbout, Asking, Heard, LEASE, OFTEN, Refused, SELDOM, SealedRefreshToken};
+pub use asking::{
+    AskedAbout, Asking, Heard, LEASE, OFTEN, Refused, SELDOM, SealedRefreshToken, StoredToken,
+    TokenWalk,
+};
 pub use attempts::{AttemptState, NewPurpose, SsoAttempt, SsoPurpose};
 pub(crate) use given_up::keep_after_all;
 pub use links::{ConfirmedBy, HeldConnection, PendingSecret};

@@ -1,8 +1,9 @@
 //! Searching for a text, step by step.
 
 use zettel_find::{Stage, Step, Steps, Typing};
+use zettel_text::{option_of, title_words};
 
-use crate::answers::Answers;
+use crate::answers::{Answers, Counts, answers};
 use crate::broken::{Broken, reading};
 use crate::dated::{Dated, Order, dated};
 use crate::matches::Matches;
@@ -13,7 +14,7 @@ use crate::wanted::{Asker, Filters, LookIn, Within};
 ///
 /// ```ignore
 /// let mut search = view.search(text, typing, &filters, &asker)?;
-/// while let Some(step) = search.next(found.len())? {
+/// while let Some(step) = search.next(found.sure())? {
 ///     let mut matches = search.find(&step)?;
 ///     found.begin(step.clone());
 ///     // Ask the database about each candidate, give what it knows to `step.judge`, and the score to
@@ -40,7 +41,7 @@ impl ReadableView {
         asker: &Asker,
     ) -> Result<Search<'_>, Broken> {
         let within = self.within(filters, asker)?;
-        let steps = Steps::new(text, typing, self);
+        let steps = Steps::new(&with_options(text, self), typing, self);
         self.check()?;
         Ok(Search {
             view: self,
@@ -71,9 +72,9 @@ impl ReadableView {
 }
 
 impl Search<'_> {
-    /// The next step that is needed, if `found` pages are left of those that were found so far.
-    pub fn next(&mut self, found: usize) -> Result<Option<Step>, Broken> {
-        let step = self.steps.next(found, self.view);
+    /// The next step that is needed, if `sure` pages are left of those that were found so far and are sure.
+    pub fn next(&mut self, sure: usize) -> Result<Option<Step>, Broken> {
+        let step = self.steps.next(sure, self.view);
         // A step that was made of wrong counts is none.
         self.view.check()?;
         Ok(step)
@@ -87,10 +88,10 @@ impl Search<'_> {
 
     /// The pages that a step finds, those that are likely to score best first.
     pub fn find(&self, step: &Step) -> Result<Matches<'_>, Broken> {
-        reading(|| Matches::new(self, self.answers(step)?, step))
+        reading(|| Matches::new(self, self.answers(step, Counts::Any)?, step))
     }
 
-    /// The first `most` pages after `after` that a step finds, by date. Whether a page is a result, only
+    /// The first `most` pages after `after` that a step finds and that are sure, by date. Whether a page is a result, only
     /// [`Step::judge`] can say.
     pub fn find_by_date(
         &self,
@@ -100,7 +101,7 @@ impl Search<'_> {
         most: usize,
     ) -> Result<Vec<Dated>, Broken> {
         reading(|| {
-            let answers = self.answers(step)?;
+            let answers = self.answers(step, Counts::Sure)?;
             let docs = answers.iter().map(|answers| &answers.docs);
             Ok(dated(
                 self.view.segments.iter().zip(docs),
@@ -111,20 +112,38 @@ impl Search<'_> {
         })
     }
 
-    fn answers(&self, step: &Step) -> tantivy::Result<Vec<Answers>> {
+    fn answers(&self, step: &Step, counts: Counts) -> tantivy::Result<Vec<Answers>> {
         let look_in = match step.stage {
             Stage::Title | Stage::InTitle => LookIn::Titles,
             Stage::Typed
             | Stage::InParts
             | Stage::Inside
             | Stage::Respelled
-            | Stage::OneDropped
-            | Stage::TwoDropped
-            | Stage::Rarest => self.look_in,
+            | Stage::SomeMissing => self.look_in,
         };
-        let segments = self.view.segments.iter().zip(&self.within);
-        segments
-            .map(|(segment, within)| Answers::new(self.view, segment, &within.docs, step, look_in))
-            .collect()
+        answers(self.view, &self.within, step, (look_in, counts))
     }
+}
+
+/// A text in which no dash stands before an option of a command. `docker run -it` leaves nothing out where a page has just
+/// that, and `laptop rules -it` does: no page has that option behind that word.
+fn with_options(text: &str, view: &ReadableView) -> String {
+    let mut before: Option<String> = None;
+    let mut read = String::with_capacity(text.len());
+    for piece in text.split_inclusive(char::is_whitespace) {
+        let word = piece.trim_end();
+        let is_option = |rest: &str| {
+            let option = option_of(rest).zip(before.as_deref());
+            option.is_some_and(|(option, before)| view.has_option(before, &option))
+        };
+        read.push_str(match piece.strip_prefix('-') {
+            Some(rest) if is_option(rest.trim_end()) => rest,
+            Some(_) | None => piece,
+        });
+        if !word.is_empty() {
+            let words = title_words(word).words;
+            before = words.last().map(|last| last.text().to_owned());
+        }
+    }
+    read
 }

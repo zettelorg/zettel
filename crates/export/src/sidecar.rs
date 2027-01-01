@@ -6,11 +6,14 @@
 //!
 //! `docs/export.md` describes the format for other programs.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use zettel_api::{
-    Block, Comment, Editor, ExportFormat, FileId, FileName, Icon, OtherName, PageId, PageTitle,
-    Person, Placement, Position, SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId,
-    ThreadAnchor, ThreadId, ThreadStatus, Timestamp, UserId, WorkspaceId, WorkspaceName,
+    Block, Comment, Editor, ExportFormat, FileId, FileName, Icon, IdText, OtherName, PageId,
+    PageProperty, PageTitle, Person, Placement, Position, Property, PropertyId, PropertyKind,
+    PropertyRef, SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId, ThreadAnchor, ThreadId,
+    ThreadStatus, Timestamp, UserId, View, WorkspaceId, WorkspaceName,
 };
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
@@ -83,7 +86,7 @@ pub struct Manifest {
     pub workspace: WorkspaceRecord,
     /// The spaces that the reader could open.
     pub spaces: Vec<SpaceRecord>,
-    /// The tags that the pages have.
+    /// The tags that the pages have, and those that the filters of a database name.
     pub tags: Vec<Tag>,
     /// The people that the pages name, as far as the reader could know them.
     pub people: Vec<Person>,
@@ -173,6 +176,13 @@ pub struct PageRecord {
     /// knows, or that account is gone.
     pub edited_by: Option<Editor>,
     pub files: Vec<FileRecord>,
+    /// What the page has of its properties, as the API says it to this reader: of a row, every column of its database. A
+    /// file without it is of a server that knew none, up to 0.3.1.
+    #[serde(default)]
+    pub properties: Vec<PageProperty>,
+    /// What the page is made of, if it is a database. Its rows are the pages whose parent it is.
+    #[serde(default)]
+    pub database: Option<DatabaseRecord>,
     pub content: PageContent,
     /// The threads of comments on the page, as far as the reader could read them: open and resolved ones
     /// together, oldest first. It is the last field, because a page with many is written thread by thread.
@@ -181,6 +191,34 @@ pub struct PageRecord {
     /// `app_version` of the manifest says who wrote). It is read as a page with no threads in it.
     #[serde(default)]
     pub threads: Vec<ThreadRecord>,
+}
+
+/// The columns and the views of a database, as the API says them to this reader. It names no property that was deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatabaseRecord {
+    pub columns: Vec<Property>,
+    pub views: Vec<View>,
+}
+
+impl DatabaseRecord {
+    /// The tags that the filters of its views name, by their ids. Nothing else says what they are called.
+    #[must_use]
+    pub fn tags_in_filters(&self) -> BTreeSet<TagId> {
+        let columns = self.columns.iter();
+        let columns = columns.filter(|column| column.kind == PropertyKind::Tags);
+        let columns: Vec<PropertyId> = columns.map(|column| column.id).collect();
+        let tests = self.views.iter().flat_map(|view| {
+            let inside = view.filter_groups.iter().flat_map(|group| &group.filters);
+            view.filters.iter().chain(inside)
+        });
+        let tests = tests.filter(|test| {
+            let property = test.property.as_ref().and_then(PropertyRef::id);
+            property.is_some_and(|id| columns.contains(&id))
+        });
+        let words = tests.filter_map(|test| test.value.as_ref()?.listed());
+        let ids = words.flatten().filter_map(|word| IdText::Id.read(word));
+        ids.map(TagId).collect()
+    }
 }
 
 /// A thread of comments on a page: what the API says of it to this reader, with all of its comments. Where the

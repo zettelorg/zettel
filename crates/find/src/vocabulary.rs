@@ -18,8 +18,11 @@ pub trait Vocabulary {
     /// How many pages have `word`, or for [`WordEnd::Open`] a word that begins with it.
     fn count(&self, word: &str, end: WordEnd) -> u32;
 
-    /// How many pages have a word with this stem, as [`zettel_text::stem`] gives it.
+    /// How many pages have a word with this in common with its inflections, as [`zettel_text::inflected`] gives it.
     fn count_forms(&self, stem: &str) -> u32;
+
+    /// How many pages have a word with this [`stem`](zettel_text::stem), or of which [`kin`](zettel_text::kin) leaves it.
+    fn count_akin(&self, word: &str) -> u32;
 
     /// The words that `word` may be a misspelling of, in any order: those within `most` errors, but
     /// not the word itself. For [`WordEnd::Open`] it is compared with the best beginning of each,
@@ -75,6 +78,9 @@ pub(crate) fn count_form(form: &Form, words: &dyn Vocabulary) -> u32 {
     match form {
         Form::Word(word) => words.count(&word.text, word.end),
         Form::Stem(stem) => words.count_forms(stem),
+        Form::Akin(word) => words.count_akin(word),
+        // Which titles there are is not known.
+        Form::Initials(_) => 0,
         Form::Phrase(phrase) => least(
             &mut phrase
                 .iter()

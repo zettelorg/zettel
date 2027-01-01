@@ -4,30 +4,29 @@
 //! get in: nothing is sent but through our connection, never twice and never to another address, an answer has an
 //! end, a message goes back as it came, and no request tells what machine it is from.
 
+mod chat;
+
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use anthropic::transport::{AttemptOptions, Body, HttpClient, TransportError, http};
-use anthropic::types::beta::messages::{
-    BetaMessageParam, BetaTool, BetaToolInputSchema, MessageCreateParams,
-};
 use anthropic::types::models::ModelListParams;
 use anthropic::{CallError, Client, ClientBuilder, StreamError};
 use http_body_util::{BodyExt as _, LengthLimitError, Limited};
-use serde_json::json;
 use url::Url;
 
-use crate::answer::{Answer, MOST_TOKENS, Question, TOOL, TOOL_ABOUT};
 use crate::endpoint::FoundModel;
 use crate::network::Network;
 use crate::{Address, Broken, ProviderKey, Trouble};
+
+pub(crate) use self::chat::Written;
 
 /// The largest event of a stream, in bytes. The SDK allows 64 MiB, and several answers come at the same time.
 const EVENT: usize = 1 << 20;
 /// The largest answer, also in many small events.
 const ANSWER: usize = 4 << 20;
-/// For one answer from beginning to end, also if it never stops coming.
-const WHOLE_ANSWER: Duration = Duration::from_secs(5 * 60);
+/// For one answer from beginning to end, also if it never stops coming. `Endpoint` ends each before that.
+const WHOLE_ANSWER: Duration = Duration::from_secs(10 * 60);
 /// As many models as one request can list.
 const LISTED: i64 = 1000;
 
@@ -43,9 +42,17 @@ pub(crate) struct Claude {
     lost: Lost,
 }
 
-type Lost = Arc<Mutex<Option<Trouble>>>;
+/// What became of the last request.
+#[derive(Debug, Default)]
+struct Last {
+    trouble: Option<Trouble>,
+    /// The provider said that it answers, whatever came after that.
+    has_agreed: bool,
+}
 
-fn lock(lost: &Lost) -> MutexGuard<'_, Option<Trouble>> {
+type Lost = Arc<Mutex<Last>>;
+
+fn lock(lost: &Lost) -> MutexGuard<'_, Last> {
     lost.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -68,18 +75,19 @@ impl HttpClient for Straight {
         let request = http::Request::from_parts(parts, reqwest::Body::from(bytes));
         let request = reqwest::Request::try_from(request);
         let request = request.map_err(|_error| TransportError::other("the request is none"))?;
-        *lock(&self.lost) = None;
+        *lock(&self.lost) = Last::default();
         let answer = self.network.execute(request).await.map_err(|error| {
-            *lock(&self.lost) = Some(error.why());
+            lock(&self.lost).trouble = Some(error.why());
             TransportError::connect(error)
         })?;
+        lock(&self.lost).has_agreed = answer.status().is_success();
         let lost = Arc::clone(&self.lost);
         // The SDK counts what it reads as a whole, and each event, but not all events together.
         let answer = http::Response::from(answer).map(|body| Limited::new(body, ANSWER));
         let answer = answer.map(|body| {
             body.map_err(move |error| {
                 if error.is::<LengthLimitError>() {
-                    *lock(&lost) = Some(Trouble::BadAnswer);
+                    lock(&lost).trouble = Some(Trouble::BadAnswer);
                 }
                 error
             })
@@ -171,23 +179,6 @@ impl Claude {
         Ok(models.collect())
     }
 
-    pub(crate) async fn ask(&self, question: Question<'_>) -> Result<Answer, Broken> {
-        let text = BetaMessageParam::user(question.text);
-        let mut params = MessageCreateParams::new(question.model, [text], i64::from(MOST_TOKENS));
-        if question.has_tool {
-            params = params.add_tool(tool()?);
-        }
-        let messages = self.client.beta().messages();
-        let stream = messages.create_stream(&params).accumulate().await;
-        let stream = stream.map_err(|error| self.broken(&error))?;
-        let message = stream.final_message().await;
-        let message = message.map_err(|error| self.broken_off(&error))?;
-        Ok(Answer {
-            text: message.text(),
-            called_the_tool: message.tool_uses().any(|call| call.name == TOOL),
-        })
-    }
-
     fn broken(&self, error: &CallError) -> Broken {
         match error {
             CallError::Api(refusal) => {
@@ -220,20 +211,9 @@ impl Claude {
     }
 
     fn why_lost(&self) -> Broken {
-        let lost = *lock(&self.lost);
+        let lost = lock(&self.lost).trouble;
         lost.unwrap_or(Trouble::NotReached).into()
     }
-}
-
-fn tool() -> Result<BetaTool, Broken> {
-    let schema = json!({
-        "type": "object",
-        "properties": { "word": { "type": "string" } },
-        "required": ["word"],
-    });
-    let schema = BetaToolInputSchema::try_from(schema);
-    let schema = schema.map_err(|_error| Trouble::BadAnswer)?;
-    Ok(BetaTool::new(TOOL, schema).description(TOOL_ABOUT))
 }
 
 #[cfg(test)]

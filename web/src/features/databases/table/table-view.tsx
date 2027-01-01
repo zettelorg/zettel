@@ -1,0 +1,182 @@
+import { useEffect, useMemo, useState } from "react";
+
+import { useWorkspace } from "@/app/session";
+import { useKnown } from "@/features/properties";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+
+import { useShown } from "../context";
+import { useKeptFocus } from "../use-kept-focus";
+import { useIsFiltered } from "../no-rows";
+import { ALL } from "../rows/model";
+import { Table, type TableContext } from "./context";
+import type { Line } from "./lines";
+import { HeaderRow } from "./header-row";
+import { LineOf, type LineState } from "./row-lines";
+import { useColumnEvents } from "./use-column-events";
+import { type GridState, useGrid } from "./use-grid";
+import { type TableLines, useLines } from "./use-lines";
+import { usePaste } from "./use-paste";
+import { useScrolling } from "./use-scrolling";
+import { useTableActions } from "./use-table-actions";
+
+/** As tall as `--db-row-h`, and taller where a finger has to meet it. */
+const HEIGHT = 38;
+const TOUCHED_HEIGHT = 44;
+/** How many lines one press of Page Down goes on, or as many as there are in view. */
+const PAGE = 15;
+/** The room of the button behind the last column. */
+const BEHIND = 40;
+
+/** Whatever its values say by now, the row that the person is in stays where it is. */
+function useHeldRow(line: Line | undefined, isInside: boolean): void {
+  const { sheet } = useShown();
+  const row = isInside && line?.is === "row" ? line : null;
+  const [id, set] = [row?.id ?? null, row?.set ?? ALL];
+  useEffect(() => sheet.hold(id, set), [sheet, id, set]);
+  useEffect(() => () => sheet.hold(null, ALL), [sheet]);
+}
+
+type Where = Pick<GridState, "cursor" | "range" | "editing"> & Pick<TableLines, "columns">;
+
+/** Where the person is, for the line at `index`. */
+function stateOf(where: Where, isInside: boolean, index: number, key: string): LineState {
+  const { cursor, range, editing, columns } = where;
+  const isRange = isInside && cursor !== null && cursor.at !== cursor.to;
+  const isMarked = isRange && range !== null && index >= range.lines[0] && index <= range.lines[1];
+  const isAt = key === cursor?.at.line;
+  return {
+    active: isAt ? columns.findIndex(({ id }) => id === cursor.at.column) : null,
+    marked: isMarked ? range.columns : null,
+    editing:
+      editing?.cell.line === key ? { column: editing.cell.column, start: editing.start } : null,
+  };
+}
+
+/**
+ * A database as a table: a grid that is gone through with the arrows and written in where it stands. Only the rows near the
+ * eye are drawn, and they are read part by part as somebody scrolls.
+ */
+export function TableView() {
+  const { database, view, desk, sheet, rows, editable, isTouched, placeOf, onOpen } = useShown();
+  const { id: workspace } = useWorkspace();
+  const height = useMediaQuery("(pointer: coarse)") ? TOUCHED_HEIGHT : HEIGHT;
+  const table = useLines();
+  const { lines, columns, seen } = table;
+  const grid = useGrid(lines, columns, PAGE);
+  const { box, cursor, range, editing } = grid;
+  const at = cursor?.at ?? null;
+  const { attach, totalHeight, drawn, activeLine } = useScrolling({
+    lines,
+    columns,
+    height,
+    at,
+    isUsed: grid.isUsed,
+    rows: sheet.rows,
+  });
+  const [isInside, setInside] = useState(false);
+  useHeldRow(activeLine, isInside && grid.isUsed);
+  const isFiltered = useIsFiltered();
+  const isEmpty = !isFiltered && rows.count === 0 && !lines.some(({ is }) => is === "row");
+  const known = useKnown(seen);
+  const { linesNow } = table;
+  const paste = usePaste({
+    workspace,
+    desk,
+    sheet,
+    grid,
+    lines,
+    linesNow,
+    columns,
+    known,
+    placeOf,
+  });
+  const marked = useMemo(
+    () =>
+      lines
+        .slice(Math.max(0, range?.lines[0] ?? 0), (range?.lines[1] ?? -1) + 1)
+        .flatMap((line) => (line.is === "row" ? [line.id] : [])),
+    [lines, range?.lines],
+  );
+  const kept = useKeptFocus(box, (_, table_) =>
+    editing === null ? table_.querySelector<HTMLElement>("[data-active]") : null,
+  );
+  const events = useColumnEvents(columns, grid.focus);
+  const actions = useTableActions({ table, grid, paste, active: activeLine });
+
+  const context: TableContext = {
+    desk,
+    sheet,
+    view: rows,
+    columns,
+    groupedBy: database.columns.find(({ id }) => id === view.group_by),
+    editable,
+    seen,
+    isTouched,
+    onOpen,
+    onCell: actions.onCell,
+    onReach: actions.onReach,
+    onDone: grid.done,
+    placeOf,
+    onNew: actions.onNew,
+    onFold: table.fold,
+    marked,
+    onShift: actions.onShift,
+    onBack: grid.focus,
+  };
+  const width = columns.reduce((sum, column) => sum + column.width, editable ? BEHIND : 0);
+  return (
+    <Table value={context}>
+      <div ref={attach} className="db-table">
+        <div
+          ref={box}
+          role="grid"
+          // The keyboard goes to one of its cells.
+          tabIndex={-1}
+          aria-label={database.title || "Untitled"}
+          aria-rowcount={lines.length + 1}
+          aria-colcount={columns.length + (editable ? 1 : 0)}
+          aria-multiselectable="true"
+          aria-readonly={!editable}
+          {...actions.events}
+          onFocus={(event) => {
+            kept.onFocus(event);
+            setInside(true);
+          }}
+          onBlur={(event) => {
+            const { relatedTarget: to, currentTarget } = event;
+            kept.onBlur(event);
+            // An editor beside its cell is drawn elsewhere, and is still in it.
+            if (!currentTarget.contains(to)) setInside(editing !== null);
+          }}
+          style={{ width, minWidth: "100%" }}
+          className="relative outline-none"
+        >
+          <HeaderRow
+            columns={columns}
+            height={height}
+            at={at}
+            onReach={actions.onReach}
+            events={events}
+            pull={table.pull}
+          />
+          <div style={{ height: totalHeight }} className="relative">
+            {drawn.map(({ index, top }) => {
+              const line = lines[index];
+              return line === undefined ? null : (
+                <LineOf
+                  key={line.key}
+                  line={line}
+                  isEmpty={isEmpty}
+                  index={index}
+                  style={{ top, height }}
+                  state={stateOf({ cursor, range, editing, columns }, isInside, index, line.key)}
+                />
+              );
+            })}
+          </div>
+        </div>
+      </div>
+      {events.dialogs}
+    </Table>
+  );
+}

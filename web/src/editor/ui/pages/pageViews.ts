@@ -59,7 +59,7 @@ class PageName {
   private draw(): void {
     const entry = this.id === null ? null : (this.pages?.find(this.id) ?? null);
     this.title.textContent = shownTitle(entry);
-    this.icon.replaceChildren(entry?.icon ?? glyph("file"));
+    this.icon.replaceChildren(entry?.icon ?? glyph(entry?.isDatabase ? "table" : "file"));
     this.link.toggleAttribute("data-unreadable", entry === null);
     if (entry && this.pages) this.link.href = this.pages.href(entry.id);
     else this.link.removeAttribute("href");

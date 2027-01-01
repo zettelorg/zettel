@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { PAGE_TITLE_MAX } from "@/api/single-line";
 import type { PageId } from "@/api/types";
-import { PageHeading } from "@/lib/page-heading";
+import { headingLook, PageHeading } from "@/lib/page-heading";
 import { Button, FormError } from "@/ui";
 
 import { shownName, UNTITLED } from "./names";
@@ -69,6 +69,8 @@ export interface TitleFieldProps {
   page: PageId;
   /** The title as the tree has it. */
   title: string;
+  /** Beside another page it is no heading of the screen, and the window is not called after it. */
+  stands?: "on_its_page" | "beside";
 }
 
 /**
@@ -81,7 +83,7 @@ export interface TitleFieldProps {
  * The field is a text area as tall as its text: an invisible copy of the text in the same cell of
  * a grid gives both their height, so a long title wraps instead of scrolling away.
  */
-export function TitleField({ page, title }: TitleFieldProps) {
+export function TitleField({ page, title, stands = "on_its_page" }: TitleFieldProps) {
   const { session, state, shown } = useTitle(page, title);
   const field = useRef<HTMLTextAreaElement>(null);
   // A page without a title is there to be named: whoever arrives can type at once.
@@ -106,34 +108,43 @@ export function TitleField({ page, title }: TitleFieldProps) {
     session.flush();
   }
 
+  const text = (
+    <>
+      <textarea
+        ref={field}
+        rows={1}
+        aria-label="Title"
+        dir="auto"
+        value={shown}
+        placeholder={UNTITLED}
+        spellCheck
+        onChange={(event) => session.typed(event.currentTarget.value)}
+        onCompositionStart={() => session.composing(true)}
+        onCompositionEnd={() => session.composing(false)}
+        onBlur={() => session.flush()}
+        onKeyDown={onKeyDown}
+        className={`${cell} resize-none overflow-hidden bg-transparent outline-none`}
+      />
+      <span aria-hidden="true" dir="auto" className={`${cell} invisible`}>
+        {shown === "" ? UNTITLED : shown}{" "}
+      </span>
+    </>
+  );
   return (
     <>
-      <PageHeading
-        title={shownName(shown)}
-        place={page}
-        arrival={arrival}
-        size="page"
-        className="grid"
-      >
-        <textarea
-          ref={field}
-          rows={1}
-          aria-label="Title"
-          dir="auto"
-          value={shown}
-          placeholder={UNTITLED}
-          spellCheck
-          onChange={(event) => session.typed(event.currentTarget.value)}
-          onCompositionStart={() => session.composing(true)}
-          onCompositionEnd={() => session.composing(false)}
-          onBlur={() => session.flush()}
-          onKeyDown={onKeyDown}
-          className={`${cell} resize-none overflow-hidden bg-transparent outline-none`}
-        />
-        <span aria-hidden="true" dir="auto" className={`${cell} invisible`}>
-          {shown === "" ? UNTITLED : shown}{" "}
-        </span>
-      </PageHeading>
+      {stands === "on_its_page" ? (
+        <PageHeading
+          title={shownName(shown)}
+          place={page}
+          arrival={arrival}
+          size="page"
+          className="grid"
+        >
+          {text}
+        </PageHeading>
+      ) : (
+        <h2 className={`${headingLook("screen")} grid`}>{text}</h2>
+      )}
       <Notice
         state={state}
         onRetry={() => session.flush()}

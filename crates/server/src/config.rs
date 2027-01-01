@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use anyhow::{Context as _, bail, ensure};
 use ipnet::IpNet;
 use url::Url;
-use zettel_api::{PasswordSignIn, PublicLinksSwitch};
+use zettel_api::{Offered, PasswordSignIn, PublicLinksSwitch};
 use zettel_db::WorkspaceMakers;
 
 use crate::memory::Memory;
@@ -16,7 +16,7 @@ use crate::redacted::Redacted;
 use crate::secret_setting::secret_setting;
 use crate::setting_names;
 use crate::sso::{SsoConfig, read_config};
-use crate::vault::SecretKey;
+use crate::vault::{SecretKey, SecretKeys};
 
 /// Default listen address when `ZETTEL_BIND` is unset.
 const DEFAULT_BIND: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 8080);
@@ -38,7 +38,9 @@ pub struct Config {
     pub password_sign_in: PasswordSignIn,
     /// Who makes workspaces, besides the admins of the server (`ZETTEL_NEW_WORKSPACES`).
     pub new_workspaces: WorkspaceMakers,
-    /// Whether AI clients can connect (`ZETTEL_MCP`).
+    /// Whether this server has anything to do with AI (`ZETTEL_AI`): the assistant, and AI clients.
+    pub ai: Ai,
+    /// Whether AI clients can connect (`ZETTEL_MCP`). Where [`Config::ai`] is off they cannot, whatever this says.
     pub mcp: Mcp,
     /// Whether the server fetches what links lead to, and from where (`ZETTEL_LINK_PREVIEWS…`).
     pub link_previews: LinkPreviews,
@@ -47,13 +49,33 @@ pub struct Config {
     /// Whether pages can be read without an account, by a link (`ZETTEL_PUBLIC_LINKS`).
     pub public_links: PublicLinks,
     /// What keys of providers and the addresses of public links are sealed with (`ZETTEL_SECRET_KEY`). Without it
-    /// the server keeps no such key, and the addresses as they are.
-    pub secret_key: Option<SecretKey>,
+    /// the server keeps no such key, and the addresses as they are. With the keys that were set before it
+    /// (`ZETTEL_SECRET_KEY_BEFORE`).
+    pub secret_key: Option<SecretKeys>,
     /// Where the search indexes are kept (`ZETTEL_CACHE_DIR`). They can be made again at any time, and have the
     /// words of all pages in them.
     pub cache_dir: PathBuf,
     /// What the process may use (`ZETTEL_MEMORY`). By default, what its container or the machine has.
     pub memory: Memory,
+}
+
+/// Every feature that has to do with AI, with one switch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Ai {
+    #[default]
+    On,
+    /// Nothing is sent to a language model, whatever is set up, and no AI client can connect. What was set up and
+    /// asked before is kept.
+    Off,
+}
+
+impl From<Ai> for Offered {
+    fn from(ai: Ai) -> Self {
+        match ai {
+            Ai::On => Self::On,
+            Ai::Off => Self::Off,
+        }
+    }
 }
 
 /// The endpoint for AI clients, `/api/mcp`.
@@ -147,18 +169,14 @@ impl Config {
         database_url(text("DATABASE_URL", std::env::var_os("DATABASE_URL"))?)
     }
 
-    /// `ZETTEL_SECRET_KEY` alone, or the file that has it, for whoever looks at what is sealed with it.
+    /// `ZETTEL_SECRET_KEY` and `ZETTEL_SECRET_KEY_BEFORE` alone, or the files that have them, for whoever looks at what is
+    /// sealed with them.
     ///
     /// # Errors
     ///
-    /// Fails if it is set and is no secret key.
-    pub fn secret_key_from_env() -> anyhow::Result<Option<SecretKey>> {
-        let key = std::env::var_os("ZETTEL_SECRET_KEY");
-        let file = std::env::var_os("ZETTEL_SECRET_KEY_FILE");
-        secret_key(
-            text("ZETTEL_SECRET_KEY", key)?,
-            text("ZETTEL_SECRET_KEY_FILE", file)?,
-        )
+    /// Fails if one is set and is no secret key.
+    pub fn secret_key_from_env() -> anyhow::Result<Option<SecretKeys>> {
+        secret_keys(|name| text(name, std::env::var_os(name)))
     }
 
     /// `ZETTEL_BIND` alone, for whoever only asks the server.
@@ -195,6 +213,7 @@ impl Config {
                 .map(|word| parse_makers(&word))
                 .transpose()?
                 .unwrap_or_default(),
+            ai: switch("ZETTEL_AI", var("ZETTEL_AI")?, Ai::On, Ai::Off)?.unwrap_or_default(),
             mcp: switch("ZETTEL_MCP", var("ZETTEL_MCP")?, Mcp::On, Mcp::Off)?.unwrap_or_default(),
             link_previews: previews::read_config(var)?,
             embeds: switch(
@@ -211,7 +230,7 @@ impl Config {
                 PublicLinks::Off,
             )?
             .unwrap_or_default(),
-            secret_key: secret_key(var("ZETTEL_SECRET_KEY")?, var("ZETTEL_SECRET_KEY_FILE")?)?,
+            secret_key: secret_keys(var)?,
             cache_dir: match var("ZETTEL_CACHE_DIR")?.map(PathBuf::from) {
                 None => default_cache(),
                 Some(folder) if folder.is_absolute() => folder,
@@ -238,6 +257,7 @@ impl Config {
             sso: None,
             password_sign_in: PasswordSignIn::Everyone,
             new_workspaces: WorkspaceMakers::Anyone,
+            ai: Ai::On,
             mcp: Mcp::On,
             link_previews: LinkPreviews::default(),
             embeds: Embeds::On,
@@ -249,13 +269,39 @@ impl Config {
     }
 }
 
-fn secret_key(value: Option<String>, file: Option<String>) -> anyhow::Result<Option<SecretKey>> {
-    let (name, file_name) = ("ZETTEL_SECRET_KEY", "ZETTEL_SECRET_KEY_FILE");
-    let in_file = file.is_some();
-    let secret = secret_setting((name, value), (file_name, file))?;
-    let name = if in_file { file_name } else { name };
-    let key = secret.map(|secret| SecretKey::parse(name, &secret));
-    key.transpose()
+fn secret_keys(
+    var: impl Fn(&str) -> anyhow::Result<Option<String>>,
+) -> anyhow::Result<Option<SecretKeys>> {
+    let read = |name: &'static str, file: &'static str| {
+        let in_file = var(file)?;
+        let said_by = if in_file.is_some() { file } else { name };
+        let secret = secret_setting((name, var(name)?), (file, in_file))?;
+        anyhow::Ok(secret.map(|secret| (said_by, secret)))
+    };
+    let present = read("ZETTEL_SECRET_KEY", "ZETTEL_SECRET_KEY_FILE")?;
+    let present = present.map(|(name, secret)| SecretKey::parse(name, &secret));
+    let present = present.transpose()?;
+    let Some((name, before)) = read("ZETTEL_SECRET_KEY_BEFORE", "ZETTEL_SECRET_KEY_BEFORE_FILE")?
+    else {
+        return Ok(present.map(SecretKeys::from));
+    };
+    let present = present.with_context(|| {
+        format!(
+            "{name} is set, and ZETTEL_SECRET_KEY is not. Put the new key there: what the old one has sealed is sealed again \
+             with it"
+        )
+    })?;
+    let keys = before
+        .split_whitespace()
+        .map(|key| SecretKey::parse(name, key));
+    let keys = SecretKeys::from(present).after(keys.collect::<anyhow::Result<_>>()?);
+    let keys = keys.with_context(|| {
+        format!(
+            "{name} has the same key as ZETTEL_SECRET_KEY. It is for the one that was there before, and the new one belongs \
+             into ZETTEL_SECRET_KEY"
+        )
+    })?;
+    Ok(Some(keys))
 }
 
 fn default_cache() -> PathBuf {

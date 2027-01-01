@@ -6,12 +6,12 @@ import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
 import { atTop, pageInTrash, pagesInTrash } from "@/test/pages";
 
-import { drag } from "./drag-testing";
+import { drag } from "@/test/drag";
 import { aChild, aNode } from "./testing";
 import { addressOf, aPage, engineering, mine, openTree, P, row, W } from "./view-testing";
 
 vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", async () => {
-  const { fakeAdapter } = await import("./drag-testing");
+  const { fakeAdapter } = await import("@/test/drag");
   return fakeAdapter;
 });
 

@@ -6,7 +6,13 @@ mod finding;
 #[cfg(test)]
 mod hidden;
 #[cfg(test)]
+mod long;
+#[cfg(test)]
+mod ranking;
+#[cfg(test)]
 mod scan;
+#[cfg(test)]
+mod split;
 #[cfg(test)]
 mod support;
 #[cfg(test)]

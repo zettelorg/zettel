@@ -107,6 +107,16 @@ function Bar({ secret, path, page }: WhereProps) {
   );
 }
 
+/** A page without a text. A database has none as a rule, and is not empty: what is in it is listed below. */
+function Blank({ secret, page, shows }: BelowProps & Pick<PublicPage, "shows">) {
+  const isWhole = shows === "page_and_below";
+  const below = useInfiniteQuery({ ...belowQuery(secret, page), enabled: isWhole });
+  const isEmpty = !isWhole || below.data?.length === 0;
+  return isEmpty ? (
+    <p className="text-base text-ink-muted">Nothing is written on this page.</p>
+  ) : null;
+}
+
 interface BelowProps {
   secret: PublicLinkSecret;
   page: PageId;
@@ -116,6 +126,16 @@ interface BelowProps {
 function Below({ secret, page }: BelowProps) {
   const below = useInfiniteQuery(belowQuery(secret, page));
   const pages = below.data ?? [];
+  if (below.isLoadingError) {
+    return (
+      <div role="alert" className="mt-8 text-sm">
+        <p className="mb-3">The pages inside could not be loaded.</p>
+        <Button loading={below.isFetching} onClick={() => void below.refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
   if (pages.length === 0) return null;
   return (
     <nav aria-labelledby="pages-inside" className="mt-8 border-t border-line pt-5">
@@ -219,7 +239,7 @@ function Shown({ secret, shown, arrived }: ShownProps) {
             </h1>
           </header>
           {blocks.length === 0 ? (
-            <p className="text-base text-ink-muted">Nothing is written on this page.</p>
+            <Blank secret={secret} page={page.page_id} shows={shows} />
           ) : (
             <Blocks blocks={blocks} sources={sources} />
           )}

@@ -164,7 +164,7 @@ export function SwitcherDialog({ model, here, open, since, onClose }: SwitcherDi
       onEnter={(target) => model.enter(target)}
       onChoose={(row) => choose(row, "here")}
       onKey={key}
-      note={notesFor({ view, onDropFilters: () => model.removeChip(null) })}
+      note={notesFor({ view, onDropFilter: (chip) => model.removeChip(chip) })}
       announcement={view.announcement}
       footer={<Footer rows={view.dimmed ? [] : view.rows} />}
     />

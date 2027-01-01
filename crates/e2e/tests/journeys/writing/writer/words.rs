@@ -36,6 +36,7 @@ impl Writer {
     ) -> Result<[Fate; 2]> {
         // Nothing of this is for a program.
         self.assistant = None;
+        self.name_changes();
         let mut dice = dice(1);
         let begin = loop {
             if let Some(begin) = self.book.think_of(Book::COMMENT_WORDS, &mut dice) {

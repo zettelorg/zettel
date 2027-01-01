@@ -26,6 +26,10 @@ lets anybody read one page without an account, with the pages below it if you wa
 several, one for each reader, and you can end one without ending the others. Several
 workspaces on one server know nothing of each other.
 
+**Keep topics apart.** A workspace is a group of people and their pages. In it are spaces, which are its sections, one for each
+topic, and every member has a **Private** of their own, whose pages nobody else can open unless they are shared. For another topic with the same people make
+a space. Another workspace is for other people.
+
 ![The dialog that shares a page, with who can open it and what they may do](docs/images/share.png)
 
 **In the dark, too.**
@@ -34,18 +38,19 @@ workspaces on one server know nothing of each other.
 
 And also: sign-in with Authentik or another OIDC provider, groups and guests, a REST API with a
 [command line](docs/ztl.md) for all of it, and an [MCP server](docs/mcp.md), so that AI assistants can work with your
-notes, with your rights. On a phone or a computer the browser can [install it](docs/install.md#as-an-app-on-a-phone-or-a-computer),
+notes, with your rights. An [assistant of its own](docs/assistant.md) answers questions from your pages, with a language model that you choose, and
+can be turned off for good. On a phone or a computer the browser can [install it](docs/install.md#as-an-app-on-a-phone-or-a-computer),
 with an icon and a window of its own. For Linux, macOS and Windows there is an [app](docs/desktop.md) as well, with a key that
 opens quick capture from anywhere.
 
 ## How far it is
 
-**It is young, and there is no release yet.** What is above works today, and so does bringing your notes over from Trilium or another Zettel, with
-their tree, pictures, files, links and labels. Every page has a history: who wrote what, what changed, and the way back to an older version.
+**It is young.** What is above works today, and so does [bringing your notes over](docs/import.md) from Trilium, another
+Zettel, Obsidian or a folder of Markdown, with their tree, pictures, files, links and labels. Every page has a history: who wrote what, what changed, and the way back to an older version.
 And everything that you can open comes out again, as Markdown or HTML in one ZIP, with its pictures and files.
-You can [comment](docs/comments.md) on a page or on some words of it, mention people, and be told of answers.
-What is not there: bringing notes from other programs, databases, and an assistant of its own. All of that is planned. Until
-there is a first release, make a backup before each update, and keep a copy of what matters.
+You can [comment](docs/comments.md) on a page or on some words of it, mention people, and be told of answers. An [assistant](docs/assistant.md)
+answers questions from the pages that you can open, once an admin has connected a language model. A page can be a
+[database](docs/tables.md) too, shown as a table, a board or a calendar. Make a backup before each update, and keep a copy of what matters.
 
 ## Run it
 
@@ -85,8 +90,10 @@ in [docs/install.md](docs/install.md) first.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
 - [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, how much people with a public link can take, and how many pages one export has.
 - [docs/export.md](docs/export.md): take your notes out as Markdown or HTML, and what is in the archive.
-- [docs/import.md](docs/import.md): bring notes in from Trilium, or pages from another workspace or server, and importing the same file again.
+- [docs/import.md](docs/import.md): bring notes in from Obsidian, a folder of Markdown or Trilium, or pages from another workspace or server, and importing the same file again.
 - [docs/html-blocks.md](docs/html-blocks.md): blocks that show HTML, in which nothing runs.
+- [docs/tables.md](docs/tables.md): databases in the app: tables, boards, calendars and the properties of a page.
+- [docs/databases.md](docs/databases.md): the same for programs and AI assistants.
 - [docs/embeds.md](docs/embeds.md): previews of links and videos of other sites, and what they tell those sites.
 - [docs/capture.md](docs/capture.md): quick capture, a small screen that saves a thought to your private space.
 - [docs/desktop.md](docs/desktop.md): the app for Linux, macOS and Windows, with quick capture from anywhere, and what it stores.

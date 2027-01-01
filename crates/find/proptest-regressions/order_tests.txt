@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 97ef98636dd703f27579d77531001fb16ffe0969484f13f1915ccfd850a5dc67 # shrinks to page = Page { title: "", text: [None, None, Some((Whole, Times { all: 1, headings: 0, tags: 0, comments: 0 }))], nearness: 0.0, words: 0, above: TermSet(2) }, at = 1, more = (Initials, Times { all: 1, headings: 0, tags: 0, comments: 0 }), pages = [1, 1, 1]

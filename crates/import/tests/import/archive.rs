@@ -95,7 +95,8 @@ fn each_cap_has_its_own_error() -> Result<()> {
 #[test]
 fn zip_bombs_are_refused_before_unpacking() -> Result<()> {
     let zeros = vec![0; usize::try_from(RATIO_FLOOR_BYTES)? + 1];
-    let bomb = zip_with(CompressionMethod::Deflated, &[("a", &zeros)])?;
+    let files: [(&str, &[u8]); 2] = [("a", &zeros), ("!!!meta.json", b"")];
+    let bomb = zip_with(CompressionMethod::Deflated, &files)?;
     assert!(bomb.len() < 10_000);
     assert!(matches!(
         open(bomb, Limits::default()),
@@ -124,7 +125,7 @@ fn many_small_bombs_are_refused_together() -> Result<()> {
 
 #[test]
 fn unsafe_names_are_refused() -> Result<()> {
-    let bytes = zip(&[("ok", b""), ("aaaaaaaa", b"")])?;
+    let bytes = zip(&[("!!!meta.json", b""), ("aaaaaaaa", b"")])?;
     for (name, problem) in [
         ("../../ab", PathProblem::Traversal),
         ("aa/../bb", PathProblem::Traversal),
@@ -162,14 +163,23 @@ fn duplicate_names_are_refused() -> Result<()> {
 
 #[test]
 fn symlinks_and_undecodable_names_are_left_out() -> Result<()> {
-    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-    writer.add_symlink("link", "/etc/passwd", SimpleFileOptions::default())?;
-    writer.start_file("abcd", SimpleFileOptions::default())?;
-    writer.start_file("kept", SimpleFileOptions::default())?;
-    let bytes = patch(&writer.finish()?.into_inner(), b"abcd", b"ab\xFF\xFE")?;
-    let archive = open(bytes, Limits::default())?;
+    let of = |first: &str| -> Result<Vec<u8>> {
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        writer.start_file(first, SimpleFileOptions::default())?;
+        writer.add_symlink("link", "/etc/passwd", SimpleFileOptions::default())?;
+        writer.start_file("abcd", SimpleFileOptions::default())?;
+        writer.start_file("kept", SimpleFileOptions::default())?;
+        patch(&writer.finish()?.into_inner(), b"abcd", b"ab\x81\x82")
+    };
+    // In a folder of notes it is what somebody has called a file on an older system.
+    let archive = open(of("a.md")?, Limits::default())?;
     let kept: Vec<_> = archive.paths().map(EntryPath::as_str).collect();
-    assert_eq!(kept, ["kept"]);
+    assert_eq!(kept, ["a.md", "abüé", "kept"]);
+    assert_eq!(archive.ignored().len(), 1);
+    // An export of Trilium has no such name.
+    let archive = open(of("!!!meta.json")?, Limits::default())?;
+    let kept: Vec<_> = archive.paths().map(EntryPath::as_str).collect();
+    assert_eq!(kept, ["!!!meta.json", "kept"]);
     let ignored: Vec<_> = archive
         .ignored()
         .iter()
@@ -265,7 +275,8 @@ fn an_oversized_entry_is_left_out_but_still_judged() -> Result<()> {
         Err(ArchiveError::TotalTooLarge { limit: 150 })
     ));
     let bomb = vec![0; usize::try_from(RATIO_FLOOR_BYTES)? + 1];
-    let bomb = zip_with(CompressionMethod::Deflated, &[("a", &bomb)])?;
+    let files: [(&str, &[u8]); 2] = [("a", &bomb), ("!!!meta.json", b"")];
+    let bomb = zip_with(CompressionMethod::Deflated, &files)?;
     assert!(matches!(
         open(bomb, limits),
         Err(ArchiveError::ExpansionTooHigh { .. })

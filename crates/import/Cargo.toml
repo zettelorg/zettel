@@ -1,6 +1,6 @@
 [package]
 name = "zettel-import"
-description = "Reads the export ZIPs of Trilium and of Zettel into typed notes and pages. Pure: no database, network or async."
+description = "Reads the export ZIPs of Trilium and of Zettel, and folders of Markdown, into typed notes and pages. Pure: no database, network or async."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,13 +13,18 @@ workspace = true
 [dependencies]
 crc32fast = { workspace = true }
 flate2 = { workspace = true }
+granit-parser = { workspace = true }
 html5ever = { workspace = true }
 percent-encoding = { workspace = true }
 serde = { workspace = true }
+sha2 = { workspace = true }
 # `raw_value`: the untrusted metadata is walked as text, never as a tree of values.
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
+time = { workspace = true, features = ["macros"] }
+unicode-normalization = { workspace = true }
 zettel-api = { workspace = true }
+zettel-doc = { workspace = true }
 zettel-export = { workspace = true }
 zip = { workspace = true }
 
@@ -27,3 +32,4 @@ zip = { workspace = true }
 allocation-counter = { workspace = true }
 anyhow = { workspace = true }
 proptest = { workspace = true }
+uuid = { workspace = true }

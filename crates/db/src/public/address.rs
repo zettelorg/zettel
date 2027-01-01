@@ -21,6 +21,7 @@ use zettel_api::{
 use super::manage::{MANAGING, good_links};
 use super::switch::require_on;
 use crate::inspect::Walk;
+use crate::steps::statement;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope, SecretHash, WorkspaceAudit};
 
@@ -272,7 +273,7 @@ pub(super) async fn insert(
     Ok(())
 }
 
-/// Gives a link of `page` another address, and puts it into the hands of the caller. What was kept of the old
+/// Gives a link of `page` another address. What was kept of the old
 /// one goes with its hash: the two are never of different secrets.
 pub(super) async fn replace(
     tx: &mut WorkspaceTx,
@@ -282,7 +283,7 @@ pub(super) async fn replace(
     let link = address.link_in(tx)?;
     let (sealed, plain) = address.kept.to_store();
     sqlx::query(
-        "UPDATE public_links SET secret_sha256 = $4, address_sealed = $5, address_plain = $6, kept_by = $7
+        "UPDATE public_links SET secret_sha256 = $4, address_sealed = $5, address_plain = $6
           WHERE workspace_id = $1 AND page_id = $2 AND id = $3",
     )
     .bind(tx.scope().workspace_id().0)
@@ -291,7 +292,6 @@ pub(super) async fn replace(
     .bind(address.hash.as_bytes().to_vec())
     .bind(sealed)
     .bind(plain)
-    .bind(tx.scope().user_id().0)
     .execute(tx.conn())
     .await?;
     Ok(())
@@ -388,6 +388,34 @@ impl Db {
         let mut kept = all.collect::<Result<Vec<_>, _>>()?;
         kept.retain(|address| address.kept != KeptAddress::ShownOnce);
         Ok(Some(InspectedAddresses { looked_at, kept }))
+    }
+
+    /// Stores the same address once more, sealed with another key of the server, where `was` still is and still of the same
+    /// secret. Says whether it was there: the link may have a new address, or have ended. The hash by which visitors are found
+    /// stays, so whoever has the address notices nothing. One that is stored as it is stays so.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn store_link_address_again(
+        &self,
+        was: &StoredAddress,
+        now: &SealedAddress,
+    ) -> Result<bool, DbError> {
+        let KeptAddress::Sealed(sealed) = &was.kept else {
+            return Ok(false);
+        };
+        let stored = sqlx::query(
+            "UPDATE public_links SET address_sealed = $5
+              WHERE workspace_id = $1 AND id = $2 AND secret_sha256 = $3 AND address_sealed = $4",
+        )
+        .bind(was.place.workspace.0)
+        .bind(was.place.link.0)
+        .bind(was.hash.as_bytes().to_vec())
+        .bind(sealed.as_bytes())
+        .bind(now.as_bytes());
+        let stored = statement(stored.execute(&self.pool)).await?;
+        Ok(stored.rows_affected() == 1)
     }
 }
 

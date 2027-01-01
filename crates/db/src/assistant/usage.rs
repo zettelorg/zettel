@@ -59,6 +59,17 @@ pub enum Limit {
     Workspace,
 }
 
+impl Limit {
+    /// Whose it is, for the log.
+    #[must_use]
+    pub const fn whose(self) -> &'static str {
+        match self {
+            Self::Person => "a member",
+            Self::Workspace => "a workspace",
+        }
+    }
+}
+
 /// Why something does not fit into a day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum NoRoom {
@@ -136,6 +147,23 @@ pub(super) async fn room(
     Ok(day.map(|day| refused(&day, 1).map_or(Ok(()), Err)))
 }
 
+/// The same for one call that is known already: whether `about_to_send` tokens and [`FOR_THE_ANSWER`] fit into the day as
+/// it is now. It takes nothing: [`reserve`] asks again.
+pub(super) async fn room_for(
+    conn: &mut PgConnection,
+    by: (WorkspaceId, UserId),
+    connection: AiConnectionId,
+    about_to_send: u32,
+) -> Result<Option<Result<(), NoRoom>>, DbError> {
+    let day = today(conn, by, connection).await?;
+    let taking = taking_of(about_to_send);
+    Ok(day.map(|day| refused(&day, taking).map_or(Ok(()), Err)))
+}
+
+fn taking_of(about_to_send: u32) -> i64 {
+    i64::from(about_to_send) + i64::from(FOR_THE_ANSWER)
+}
+
 /// What one call to a provider has taken beforehand. [`Db::settle_ai_usage`] takes it back for what the call
 /// used. One that nobody settles stays counted.
 #[derive(Debug)]
@@ -158,7 +186,7 @@ pub(super) async fn reserve(
     let Some(day) = today(conn, (workspace, person), connection).await? else {
         return Ok(None);
     };
-    let counted = i64::from(about_to_send) + i64::from(FOR_THE_ANSWER);
+    let counted = taking_of(about_to_send);
     if let Some(no_room) = refused(&day, counted) {
         return Ok(Some(Err(no_room)));
     }
@@ -196,6 +224,24 @@ impl Db {
     pub async fn settle_ai_usage(&self, sent: MaySend, used: Tokens) -> Result<(), DbError> {
         let reserved = sent.reserved;
         let counted = i64::try_from(used.counted()).unwrap_or(i64::MAX);
+        if used == Tokens::default() {
+            // A day with nothing else in it has no row, as before the call. If there is more in it by now, it stays.
+            let gone = sqlx::query(
+                "DELETE FROM ai_usage
+                  WHERE workspace_id = $1 AND user_id = $2 AND connection_id = $3 AND day = $4
+                    AND counted = $5 AND input_tokens = 0 AND cached_tokens = 0 AND output_tokens = 0",
+            )
+            .bind(reserved.workspace.0)
+            .bind(reserved.person.0)
+            .bind(reserved.connection.0)
+            .bind(reserved.day)
+            .bind(reserved.counted)
+            .execute(&self.pool)
+            .await?;
+            if gone.rows_affected() > 0 {
+                return Ok(());
+            }
+        }
         sqlx::query(
             "UPDATE ai_usage
                 SET counted = greatest(0, counted - $5 + $6), input_tokens = input_tokens + $7,

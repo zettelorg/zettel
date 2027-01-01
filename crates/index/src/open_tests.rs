@@ -9,7 +9,7 @@ use zettel_find::Typing;
 use super::*;
 use crate::broken::Cause;
 use crate::testing::{no_panic, panic_after};
-use crate::{Asker, Filters, Page, People, ReadableLists, Version};
+use crate::{Asker, Comments, Coverage, Filters, Page, People, ReadableLists, Version};
 
 pub(super) fn id(number: u32) -> Uuid {
     Uuid::from_u128(number.into())
@@ -22,6 +22,7 @@ pub(super) fn page(number: u32, title: &str) -> Page<'_> {
         version: Version(id(number + 100)),
         list: AccessListId(id(1)),
         space: SpaceId(id(1)),
+        parent: None,
         author: None,
         tags: &[],
         edited: now,
@@ -29,6 +30,8 @@ pub(super) fn page(number: u32, title: &str) -> Page<'_> {
         title,
         names: &[],
         body: &[],
+        comments: &[],
+        comments_given: Coverage::Whole,
     }
 }
 
@@ -235,7 +238,7 @@ fn a_panic_is_an_error_wherever_it_happens() {
         panic!("it is whole");
     };
     let search = || -> Result<usize, Broken> {
-        let lists = ReadableLists::new([AccessListId(id(1))]);
+        let lists = ReadableLists::new([AccessListId(id(1))], Comments::Told);
         let view = index.view(&lists, People::default())?;
         let asker = Asker {
             user: zettel_api::UserId(id(1)),

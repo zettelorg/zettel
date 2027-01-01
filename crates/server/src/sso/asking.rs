@@ -208,10 +208,10 @@ impl Asker {
         let Some((vault, token)) = opened else {
             tracing::warn!(
                 user = %asking.user_id().0,
-                "ZETTEL_SECRET_KEY does not open what the sign-in provider is asked with about somebody. Their next \
-                 sign-in brings another one"
+                "no secret key that is set opens what the sign-in provider is asked with about somebody. It is kept, and tried \
+                 again at the next start. Their next sign-in brings another one"
             );
-            let store = || in_time(self.db.give_token_up(asking));
+            let store = || in_time(self.db.set_token_aside(asking));
             self.unstored.store(store).await;
             return Came::ToNothing;
         };

@@ -374,7 +374,8 @@ leaving the group: within minutes if Zettel asks again (section 6), and otherwis
   final `/`. Without this, nobody is recognised any more.
 - **Nobody can be asked about** (_Changes at authentik_ lists everybody, also those who have signed in since): the scope `offline_access` or the grant type
   _Refresh Token_ is missing at authentik's provider. After that everybody has to sign in once more.
-- **`ZETTEL_SECRET_KEY` is another one:** Zettel cannot open what it asks authentik with, and everybody has to sign in once more.
+- **`ZETTEL_SECRET_KEY` is another one:** Zettel cannot open what it asks authentik with, and everybody has to sign in once more. Put the old key into
+  [`ZETTEL_SECRET_KEY_BEFORE`](configuration.md#zettel_secret_key_before), and nobody has to.
 - **authentik says that its SCIM synchronisation fails:** 401 means that the secret is another one, or was replaced. 503 means that Zettel or its
   database was too slow. authentik skips over the person then, and sends them again with the next full synchronisation. A deletion that did not arrive it does not send again: look at the page after a day.
 - **Signing in fails:** **Server admin → Single sign-on** and Zettel's log say why. `invalid_client` in the log means that the client ID

@@ -22,7 +22,7 @@ pub mod policy;
 mod provider;
 mod rules;
 mod start;
-mod tokens;
+pub(crate) mod tokens;
 
 pub use asking::run_sso_questions;
 pub use config::{AutoRedirect, SsoConfig};
