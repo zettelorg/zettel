@@ -74,6 +74,8 @@ function saidOf(shown: Shown, rows: readonly Row[]) {
     readAs,
     near: shown.near,
     query: answer?.query ?? null,
+    titlesOnly: question?.filters.some(({ filter }) => filter === "title_only") ?? false,
+    building: answer?.index.index === "building",
   });
   return { words, note, textNote: textNoteNow, readAs, lines };
 }

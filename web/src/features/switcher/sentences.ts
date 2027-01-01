@@ -61,6 +61,10 @@ export interface Said {
   near: NearRows;
   /** What the server says of the words, or `null` while it has not answered. */
   query: QueryRead | null;
+  /** The server looked in titles alone: a word that it did not find can stand in a text. */
+  titlesOnly: boolean;
+  /** The server has not read all pages yet: one of those can have what it did not find. */
+  building: boolean;
 }
 
 /** Why a filter that is being typed offers nothing, or `null` when it offers something. */
@@ -137,13 +141,16 @@ const quoted = (words: readonly string[]) => words.map((word) => `“${word}”`
  * What the server left out of the text, or did not find. A word that it read as another one is in
  * the line about that.
  */
-function aboutWords({ query, readAs, note }: Said): string[] {
+function aboutWords({ query, readAs, note, titlesOnly, building }: Said): string[] {
   if (query === null) return [];
   const read = new Set(readAs.map(({ typed }) => typed.toLowerCase()));
   const lacking = query.not_found.filter((word) => !read.has(word.toLowerCase()));
   const lines: string[] = [];
   // That nothing was found says this as well.
-  if (lacking.length > 0 && note !== "nothing") lines.push(`No page has ${quoted(lacking)}.`);
+  if (lacking.length > 0 && note !== "nothing") {
+    const where = titlesOnly ? "No title" : "No page";
+    lines.push(`${where} has ${quoted(lacking)}${building ? " so far" : ""}.`);
+  }
   if (query.excluded.length > 0) {
     lines.push(`Pages with ${quoted(query.excluded)} are left out, for the dash before it.`);
   }

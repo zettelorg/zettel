@@ -25,6 +25,8 @@ const quiet: Said = {
   readAs: [],
   near: nothingNear,
   query: null,
+  titlesOnly: false,
+  building: false,
 };
 
 describe("how the words were read", () => {
@@ -184,5 +186,30 @@ describe("the switcher, when the server cannot search", () => {
     texts.found([aHit(aNode(40))], { index: { index: "building" } });
     pass(ANNOUNCE_MS);
     expect(model.view().announcement).toMatch(/^1 page\. The server is still reading/);
+  });
+});
+
+describe("a word that the server did not find, beside pages that it found", () => {
+  const lacking = { query: { ignored: [], excluded: [], not_found: ["ledger"] } };
+  const building = { ...lacking, index: { index: "building" as const } };
+  const linesFor = (typed: string, changes: typeof lacking | typeof building) => {
+    const texts = textSource();
+    const { model } = setUp(lists(), texts.source);
+    model.type(typed);
+    texts.found([aHit(budget)], changes);
+    return model.view().lines;
+  };
+
+  it("is on no page", () => {
+    expect(linesFor("budget ledger", lacking)).toEqual(["No page has “ledger”."]);
+  });
+
+  it("is on none so far while the server is still reading", () => {
+    expect(linesFor("budget ledger", building)).toContain("No page has “ledger” so far.");
+  });
+
+  it("is in no title where only titles were searched: it can stand in a text", () => {
+    expect(linesFor("title: budget ledger", lacking)).toEqual(["No title has “ledger”."]);
+    expect(linesFor("title: budget ledger", building)).toContain("No title has “ledger” so far.");
   });
 });
