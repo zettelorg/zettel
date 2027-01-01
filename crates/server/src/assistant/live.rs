@@ -307,6 +307,12 @@ impl<W: Written> AllLive<W> {
         is_theirs.then_some(live)
     }
 
+    /// Whether there is one of which `is_so` says yes.
+    pub(super) fn has(&self, is_so: impl Fn(&W) -> bool) -> bool {
+        let all = lock(&self.by_id);
+        all.values().any(|live| is_so(&lock(&live.now).turn))
+    }
+
     /// Stops what belongs to something that is gone.
     pub(super) fn stop_in(&self, of: W::Of) {
         let live = lock(&self.by_id);

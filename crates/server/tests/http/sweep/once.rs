@@ -97,6 +97,7 @@ async fn twice(sweep: &Sweep<'_>) -> Result<()> {
     rooms::until_settled(&sweep.app, &sweep.db).await?;
     let before = all_rows(&sweep.db).await?;
     let second = send(sweep, &caller, key).await?;
+    rooms::until_settled(&sweep.app, &sweep.db).await?;
     let after = all_rows(&sweep.db).await?;
     let line = NOT_TOLD.iter().find(|(op, ..)| *op == sweep.case.op);
     if let Some((_, status, then)) = line {

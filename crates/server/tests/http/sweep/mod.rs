@@ -242,6 +242,7 @@ impl Sweep<'_> {
         let before = effects::Rows::read(&self.db).await?;
         let (known, mut told) = (heard::versions(&self.db).await?, self.app.commits());
         self.it_succeeds(&caller).await?;
+        rooms::until_settled(&self.app, &self.db).await?;
         heard::check(&known, &heard::versions(&self.db).await?, &mut told).await?;
         let after = effects::Rows::read(&self.db).await?;
         effects::check(self.promise.effect(), &before, &after)
