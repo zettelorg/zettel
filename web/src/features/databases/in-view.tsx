@@ -167,7 +167,7 @@ export function InView(props: InViewProps) {
   };
   return (
     <ShownDatabase value={shown}>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pb-1.5">
+      <div className="db-views-line flex items-center justify-between gap-x-4 gap-y-1 pb-1.5">
         <ViewTabs database={database} setup={setup} editable={editable} onMade={onView} />
         <Toolbar filtering={filtering} setFiltering={setFiltering} />
       </div>

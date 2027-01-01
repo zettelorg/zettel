@@ -244,7 +244,41 @@
   max-inline-size: none;
 }
 
+/* On a phone the tools are a line of their own. */
+.db-views-line,
+.db-tools,
+.db-own {
+  flex-wrap: wrap;
+}
+
 @media (width >= 760px) {
+  /* A row that opens beside the table takes half of the room, and the table stays where it is: the tools stay on the line of the
+     views, with their signs alone, and the views are scrolled. */
+  .db-views-line {
+    container: db-views-line / inline-size;
+    flex-wrap: nowrap;
+  }
+
+  .db-own {
+    flex-wrap: nowrap;
+  }
+
+  .db-tools {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+
+  @container db-views-line (width < 38rem) {
+    .db-word {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
   .db-board {
     scroll-snap-type: none;
   }

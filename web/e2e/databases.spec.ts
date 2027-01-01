@@ -192,6 +192,28 @@ test("a row opens beside its table, with its properties, and as a page", async (
   await expect(page.getByRole("button", { name: "Status: Done" })).toBeVisible();
 });
 
+test("the table stays where it is when a row opens beside it, and every tool is there", async ({
+  page,
+}) => {
+  await signIn(page, ana);
+  await page.goto(pageAddress(known.tasks));
+  await showView(page, "Table");
+  // What somebody has set for themselves is a line of its own above the table.
+  await page.getByRole("button", { name: "Status", exact: true }).click();
+  await page.getByRole("menuitem", { name: "First option first" }).click();
+  await expect(page.getByText("Only you see the rows like this.")).toBeVisible();
+  const top = async () => (await table(page).boundingBox())?.y;
+  const before = await top();
+  await rowOf(page, "Paint").first().hover();
+  await page.getByRole("button", { name: "Open Paint" }).click();
+  await expect(page.getByRole("complementary", { name: "Row" })).toBeVisible();
+  await expect.poll(top).toBe(before);
+  for (const name of ["Filter", "Sort (1)", "View", "New row", "Save for everybody"]) {
+    await expect(page.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  await expect(page.getByRole("tab", { name: "Table" })).toBeInViewport();
+});
+
 test("a date that is only begun takes the place of none, and a press elsewhere takes the keyboard", async ({
   page,
 }) => {

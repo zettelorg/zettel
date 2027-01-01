@@ -115,7 +115,7 @@ describe("a row that was not made", () => {
     const setup = { ...few(status, notes), views: [view] };
     const away = { more: { [MAKE]: () => apiFailure("internal") } };
     const { user, unmount } = await openTasks([], setup, away);
-    await user.click(await screen.findByText("New row", { selector: "span" }));
+    await user.click(await screen.findByRole("gridcell", { name: "New row: type its name" }));
     await user.keyboard("Order seeds{Enter}");
     await unsaved();
     unmount();
