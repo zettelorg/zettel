@@ -88,6 +88,7 @@ mod invite;
 mod limits;
 pub mod line;
 mod lists;
+mod meaning;
 mod member;
 mod moments;
 mod newtypes;
@@ -229,6 +230,11 @@ pub use invite::{
     InviteeAccount, NewInvite, NewInvitee,
 };
 pub use limits::{WIRE_LIMITS, WireLimits};
+pub use meaning::{
+    MeaningChoice, MeaningFound, MeaningInfo, MeaningModel, MeaningModelInput, MeaningNumbers,
+    MeaningOverview, MeaningPrefix, MeaningProblem, MeaningReader, MeaningReading, MeaningTrial,
+    MeaningTrialInput, MeaningTrouble, MeaningUnfit,
+};
 pub use member::{
     AfterGroup, Group, GroupFilling, GroupInput, GroupList, Member, MemberAccount, MemberList,
     Person, RemovedFromGroup, UpdateMember,
@@ -489,6 +495,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     import::export(&config)?;
     search::export(&config)?;
     ai::export(&config)?;
+    meaning::export(&config)?;
     conversation::export(&config)?;
     text_help::export(&config)?;
     event::export(&config)

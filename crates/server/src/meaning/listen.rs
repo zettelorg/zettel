@@ -38,8 +38,8 @@ fn hear(shared: &Shared, commit: &Committed) {
                 shared.texts.forget(*id);
                 shared.comments.forget(*id);
                 shared.queue().forget(*id);
-                // A model that has answered nowhere else any more need not stay.
-                shared.queue().find_all();
+                // A model that has answered nowhere else need not stay.
+                shared.readers.tidy.notify_one();
                 return;
             }
             signals.iter().for_each(|it| hear_one(shared, *id, it));

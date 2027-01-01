@@ -8,8 +8,8 @@ import type { AiConnectionId, AiConversationId, Made, WorkspaceId } from "./type
  * of `done-before.ts`, which says what that is for.
  */
 
-/** The changes of this table. What a space gives the assistant is a change to the space. */
-type Here = Extract<Change, `${string}/assistant/${string}`>;
+/** The changes of this table, with those to the model that reads the pages for search. What a space gives the assistant is a change to the space. */
+type Here = Extract<Change, `${string}/assistant/${string}` | `${string}/admin/meaning${string}`>;
 
 const idOf = {
   connection: (made: Made | null) =>
@@ -48,6 +48,7 @@ export const assistant: { [Route in Here]: Again<Route> } = {
   "POST /api/admin/assistant/connections": ({ ask, made }) =>
     connection(ask, idOf.connection(made)),
   "POST /api/admin/assistant/connections/{connection_id}/check": never,
+  "POST /api/admin/meaning/trial": never,
   "POST /api/workspaces/{workspace_id}/assistant/conversations": ({ ask, input, made }) =>
     conversation(ask, input.path.workspace_id, idOf.conversation(made)),
   // It is the last question of the conversation: another one could not be asked before that has ended.
@@ -70,6 +71,7 @@ export const assistant: { [Route in Here]: Again<Route> } = {
   },
   "POST /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}/turns/{turn_id}/stop":
     nothing,
+  "PUT /api/admin/meaning": ({ ask }) => ask("GET /api/admin/meaning", {}),
   "PUT /api/admin/assistant/connections/{connection_id}": ({ ask, input }) =>
     connection(ask, input.path.connection_id),
   "PUT /api/workspaces/{workspace_id}/assistant/agreement": nothing,

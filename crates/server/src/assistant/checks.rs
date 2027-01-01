@@ -286,7 +286,7 @@ fn result(checked: Checked) -> AiModelResult {
     }
 }
 
-fn failure(broken: Broken) -> AiFailure {
+pub(crate) fn failure(broken: Broken) -> AiFailure {
     AiFailure {
         why: match broken.trouble {
             Trouble::NotReached => AiTrouble::NotReached,

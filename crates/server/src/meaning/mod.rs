@@ -14,7 +14,9 @@
 //! | `queue.rs`    | which page is next: no clock and no database, only the rules               |
 //! | `listen.rs`   | hears what is committed                                                    |
 //! | `worker.rs`   | reads one page after the other                                             |
+//! | `begun.rs`    | what is known of a page that could not be read to its end                  |
 //! | `cache.rs`    | the numbers of pages that somebody has searched among                      |
+//! | `routes.rs`   | what an admin of the server chooses, and what everybody can read about it  |
 //! | `scan.rs`     | gets them for one search                                                   |
 //!
 //! **With the model that comes with the server nothing leaves it**, so that one has nothing to do with `ZETTEL_AI` and the
@@ -29,6 +31,7 @@
 //! Who may read a page is not known here. Whoever searches asks [`Scan::texts`] and [`Scan::comments`] for pages that their view of the index has,
 //! and compares them by `ReadableView::nearest` alone.
 
+mod begun;
 mod cache;
 mod chosen;
 #[cfg(test)]
@@ -41,6 +44,7 @@ mod reader;
 mod readers;
 mod remote;
 mod room;
+mod routes;
 mod sample;
 mod scan;
 #[cfg(test)]
@@ -56,7 +60,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use zettel_api::{UserId, WorkspaceId};
-use zettel_db::meaning::ReadSpaces;
+use zettel_db::meaning::{ReadSpaces, Standing};
 use zettel_db::{Db, DbError};
 use zettel_embed::{Embed, NoVector};
 use zettel_meaning::{MadeBy, OfComments, OfText, QueryVector};
@@ -74,6 +78,8 @@ use reader::{Here, Reader};
 use readers::{Answering, Readers, State};
 use room::MeaningMemory;
 use trial::Trials;
+
+pub(crate) use routes::routes;
 
 pub use remote::Stuck;
 pub use room::MeaningPlan;
@@ -117,6 +123,9 @@ pub enum NotUnderstood {
     /// It did not answer a moment ago, and is left alone for a while.
     #[error("the model of somebody else does not answer")]
     Away,
+    /// An admin of the server has turned to another one a moment ago.
+    #[error("nothing goes to this model any more")]
+    NotWanted,
     #[error(transparent)]
     Stuck(#[from] Stuck),
     #[error(transparent)]
@@ -272,17 +281,34 @@ impl Meaning {
         // Nobody has to wait until it is open.
         let rests = false;
         let now = Reader::Here(Here { model, cpu, rests });
-        shared.readers.set(State::Reads { now, before: None });
+        let standing = Standing::new(now.made_by(), Vec::new(), []);
+        let readers = vec![now];
+        shared.readers.set(State::Reads { standing, readers });
+        Self::run(shared)
+    }
+
+    /// With no model on this server, which an admin of the server can change.
+    #[must_use]
+    pub fn without_a_model(db: Db, cpu: Cpu, config: &Config) -> Self {
+        let sources = Sources {
+            built_in: ModelSource::Nowhere,
+            ways: WaysForPages::of(config),
+            memory: MeaningMemory::Fixed(64 << 20),
+            beside: Beside::nothing(),
+        };
+        let shared = Shared::new(db, cpu, sources, (PATIENCE, false));
+        shared.readers.set(State::Off);
         Self::run(shared)
     }
 
     /// An admin of the server has chosen another model, or the way to it is another one: reads anew what was chosen.
+    /// The model is asked nothing before the database has been asked, so nothing depends on when this comes.
     pub(crate) fn choose_again(&self) {
         self.shared.readers.again.notify_one();
     }
 
     /// Somebody is about to search in this workspace: has a model in memory that is taken out of it when nobody uses it.
-    pub fn wake(&self, workspace: WorkspaceId) {
+    pub(crate) fn wake(&self, workspace: WorkspaceId) {
         let answering = self.shared.readers.answering(workspace);
         if let Ok(Reader::Theirs(theirs)) = answering.map(|it| it.reader) {
             theirs.wake();
@@ -349,12 +375,26 @@ impl Meaning {
             NotUnderstood::TooMany
         })?;
         Ok(Asked {
-            vector: reader.query(asked, place).await?,
+            vector: self.ask(&reader, asked, place).await?,
             made_by: reader.made_by(),
             least: reader.least(),
             spaces: reader.spaces(),
             is_of_before: is_before,
         })
+    }
+
+    async fn ask(
+        &self,
+        reader: &Reader,
+        asked: String,
+        place: impl Send + 'static,
+    ) -> Result<QueryVector, NotUnderstood> {
+        let vector = reader.query(asked, place).await;
+        if matches!(vector, Err(NotUnderstood::NotWanted)) {
+            // Nobody here has heard of it.
+            self.choose_again();
+        }
+        vector
     }
 
     /// Whether every workspace was compared with the database, and nothing waits. The page that is being read at this moment

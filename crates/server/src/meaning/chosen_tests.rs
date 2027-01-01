@@ -3,15 +3,16 @@
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use zettel_ai_mock::{MEANING, Misbehaviour, MockModels, NUMBERS};
+use zettel_ai_mock::{MEANING, Misbehaviour, MockModels, NUMBERS, Spoiled};
 use zettel_api::{AiConnectionId, AiModelName, AiReach, UserId};
 use zettel_db::assistant::{NewKey, StoredConnection, WantedConnection};
 use zettel_db::{ClientInfo, InstanceAdmin, SecretHash, SessionSecret};
 use zettel_embed_mock::MockModel;
 use zettel_meaning::Size;
-use zettel_test_support::fixtures::{AssistantWorld, PageWorld};
+use zettel_test_support::fixtures::{AssistantWorld, Bodies, PageWorld, paragraph};
 use zettel_test_support::until;
 
+use super::reader::Reader;
 use super::remote::tests::connection;
 use super::tests::Stage;
 use super::trial::{Fit, Trial, Unfit, Wish};
@@ -41,6 +42,13 @@ async fn tried(
     match meaning.trial() {
         Trial::Done(outcome) => Ok(outcome.result.clone()),
         Trial::Never | Trial::Running(_) => anyhow::bail!("nothing came of it"),
+    }
+}
+
+fn trouble(meaning: &Meaning) -> Option<(time::OffsetDateTime, Stuck)> {
+    match meaning.shared.readers.now()? {
+        Reader::Here(_) => None,
+        Reader::Theirs(theirs) => theirs.trouble(),
     }
 }
 
@@ -93,8 +101,18 @@ impl Home {
     async fn choose(&self, meaning: &Meaning) -> Result<()> {
         let fit = tried(meaning, &self.connection, wish(MEANING)).await?;
         fit.context("it is of no use")?;
-        let chosen = meaning.choose_tried(&self.root).await?;
-        chosen.context("nothing was tried")?;
+        self.choose_tried(meaning).await
+    }
+
+    /// As the route does it.
+    async fn choose_tried(&self, meaning: &Meaning) -> Result<()> {
+        let Trial::Done(outcome) = meaning.trial() else {
+            anyhow::bail!("nothing was tried");
+        };
+        let fit = outcome.result.as_ref().map_err(Clone::clone)?;
+        let chosen = Some((&outcome.connection, &fit.tried));
+        self.stage.db.choose_page_reader(&self.root, chosen).await?;
+        meaning.choose_again();
         Ok(())
     }
 
@@ -104,6 +122,24 @@ impl Home {
             "SELECT count(*)::text FROM page_meaning GROUP BY made_by ORDER BY count(*) DESC";
         let counts = self.stage.test_db.texts(counts, &[]).await?;
         Ok(counts.into_iter().flatten().collect())
+    }
+
+    /// Every text that the model of somebody else got.
+    fn sent(&self) -> Vec<String> {
+        let got = self.provider.got().into_iter();
+        let texts = got.filter_map(|got| got.body["input"].as_array().cloned());
+        let texts = texts.flatten();
+        texts
+            .filter_map(|text| text.as_str().map(str::to_owned))
+            .collect()
+    }
+
+    /// The model of somebody else has read everything that it may, and nothing else is stored.
+    async fn until_it_alone_is_left(&self) -> Result<()> {
+        until("only the new one is left", async || {
+            Ok(self.read().await? == [self.open_pages().await?])
+        })
+        .await
     }
 
     /// The live pages of a workspace that the assistant may read.
@@ -141,33 +177,33 @@ async fn the_model_before_answers_until_the_new_one_has_read_everything() -> Res
     )
     .await?;
     home.provider.let_go_of_all();
-    home.choose(&meaning).await?;
-    // Nothing of a page was sent for the trial.
-    let sent = home.provider.got();
-    let has = |text: &str| sent.iter().any(|got| got.body.to_string().contains(text));
-    assert!(has("The boiler in the cellar"));
+    tried(&meaning, &home.connection, wish(MEANING))
+        .await?
+        .context("it is of no use")?;
+    // Nothing of a page was sent for the trial: each of these is its title and nothing else.
+    let sent = home.sent();
+    assert!(
+        sent.iter()
+            .any(|it| it.contains("The boiler in the cellar"))
+    );
+    let pages = "SELECT title FROM pages";
+    for title in stage.test_db.texts(pages, &[]).await?.into_iter().flatten() {
+        assert!(!sent.contains(&title), "{title}");
+    }
+    home.choose_tried(&meaning).await?;
 
     until("the new one answers", async || {
         home.is_taken_over(&meaning).await
     })
     .await?;
-    until("only the new one is left", async || {
-        Ok(home.read().await? == [home.open_pages().await?])
-    })
-    .await?;
+    home.until_it_alone_is_left().await?;
     assert_ne!(home.read().await?, all, "two spaces are closed to it");
-    let text = home
-        .provider
-        .got()
-        .iter()
-        .map(|got| got.body.to_string())
-        .collect::<String>();
-    // Each of these pages is its title and nothing else. The made-up pages have such words as well.
-    let was_sent = |title: &str| text.contains(&format!("\"{title}\""));
+    let sent = home.sent();
+    let was_sent = |title: &str| sent.iter().any(|it| it == title);
     assert!(was_sent("Budget") && !was_sent("Minutes") && !was_sent("Diary"));
-    let readers = "SELECT role FROM meaning_models";
+    let readers = "SELECT model FROM meaning_models";
     until("the one before is not needed any more", async || {
-        Ok(stage.test_db.texts(readers, &[]).await? == [Some("now".to_owned())])
+        Ok(stage.test_db.texts(readers, &[]).await? == [Some(MEANING.to_owned())])
     })
     .await?;
     // Nobody keeps the model of the server in memory now: this test has the last one.
@@ -179,7 +215,8 @@ async fn the_model_before_answers_until_the_new_one_has_read_everything() -> Res
 
     // Back to the one of the server, and the other one is asked nothing any more.
     let asked = home.provider.got().len();
-    meaning.choose_built_in(&home.root).await?;
+    stage.db.choose_page_reader(&home.root, None).await?;
+    meaning.choose_again();
     stage.settle(&meaning).await?;
     until("what the other one has made is gone", async || {
         Ok(home.read().await?.len() == 1)
@@ -200,14 +237,12 @@ async fn a_server_that_was_stopped_while_models_are_exchanged_goes_on() -> Resul
     let stage = &home.stage;
     let workspace = stage.world.a.id;
     let meaning = stage.started(&Arc::new(MockModel::new())).await?;
-    // It cannot read one page, so it is not done.
-    home.provider.refuse_texts_with("Budget");
     let asked = || meaning.query(UserId::generate(), workspace, "boiler".to_owned());
     tried(&meaning, &home.connection, wish(MEANING))
         .await?
         .context("of no use")?;
     home.provider.hold();
-    meaning.choose_tried(&home.root).await?;
+    home.choose_tried(&meaning).await?;
     until("it reads the first page", async || {
         Ok(home.provider.held() == 1)
     })
@@ -261,11 +296,12 @@ async fn a_model_that_is_away_is_waited_for() -> Result<()> {
     let edit = "UPDATE pages SET title = 'Another title', search_version = gen_random_uuid() WHERE id = $1::uuid";
     home.stage.test_db.run(edit, &[&page.0.to_string()]).await?;
     meaning.look_again(home.stage.world.a.id);
-    until("an admin sees why", async || {
-        Ok(meaning.trouble().is_some())
-    })
+    until(
+        "an admin sees why",
+        async || Ok(trouble(&meaning).is_some()),
+    )
     .await?;
-    assert!(matches!(meaning.trouble(), Some((_, Stuck::Provider(_)))));
+    assert!(matches!(trouble(&meaning), Some((_, Stuck::Provider(_)))));
     home.provider.misbehave(None);
     let behind = "SELECT count(*)::text FROM page_meaning m JOIN pages p ON p.id = m.page_id
                    WHERE m.search_version <> p.search_version";
@@ -273,7 +309,7 @@ async fn a_model_that_is_away_is_waited_for() -> Result<()> {
         Ok(home.stage.test_db.texts(behind, &[]).await? == [Some("0".to_owned())])
     })
     .await?;
-    assert_eq!(meaning.trouble(), None);
+    assert_eq!(trouble(&meaning), None);
 
     // The connection is gone, and with it the way for any page.
     home.stage
@@ -292,7 +328,7 @@ async fn a_model_is_tried_before_it_gets_a_page() -> Result<()> {
     let fit = tried(&meaning, &home.connection, wish(MEANING))
         .await?
         .context("of no use")?;
-    assert!(fit.is_unknown && fit.right >= 10 && fit.pieces_per_second > 0.0);
+    assert!(fit.is_unknown && fit.right >= 10 && fit.for_a_piece > std::time::Duration::ZERO);
     let model = &fit.tried;
     assert_eq!(
         (model.size.numbers(), model.sends_size, model.longest),
@@ -333,7 +369,118 @@ async fn a_model_is_tried_before_it_gets_a_page() -> Result<()> {
         "{unknown:?}"
     );
 
-    // What is of no use cannot be chosen.
-    assert!(meaning.choose_tried(&home.root).await?.is_none());
+    home.stage.end(meaning).await
+}
+
+/// A page with a piece that the model fails at is read without it in the end, after a few tries. Everything else is there long before.
+#[tokio::test]
+async fn one_piece_keeps_neither_its_page_nor_any_other_from_being_read() -> Result<()> {
+    let home = Home::new().await?;
+    let page = home.stage.pages.child;
+    let lines = ["First", "Poison", "Last"].map(|it| it.to_owned() + &" and more".repeat(60));
+    let blocks: Vec<_> = lines.iter().map(|it| paragraph(it)).collect();
+    let bodies = Bodies::new(&home.stage.test_db, &home.stage.world.a).await?;
+    bodies.write(page, &blocks).await?;
+    home.provider.spoil(Some(("Poison", Spoiled::Null)));
+    let meaning = home.stage.begin(ModelSource::Nowhere);
+    home.choose(&meaning).await?;
+    home.until_it_alone_is_left().await?;
+    let (passages, _) = home.stage.counts_by(&meaning, page).await?;
+    assert_eq!(passages, 2);
+    let first = home
+        .sent()
+        .into_iter()
+        .filter(|it| it.contains("Last and more"));
+    assert!(first.count() <= 2, "what was read is not read again");
+
+    // What fails for a moment is there afterwards.
+    home.provider.spoil(Some(("Poison", Spoiled::Refused(502))));
+    let edit =
+        "UPDATE pages SET title = 'Other', search_version = gen_random_uuid() WHERE id = $1::uuid";
+    home.stage.test_db.run(edit, &[&page.0.to_string()]).await?;
+    let count = home.sent().len();
+    meaning.look_again(home.stage.world.a.id);
+    until("it has failed once", async || Ok(home.sent().len() > count)).await?;
+    home.provider.spoil(None);
+    until("all of it is read", async || {
+        Ok(home.stage.counts_by(&meaning, page).await?.0 == 3)
+    })
+    .await?;
+    home.stage.end(meaning).await
+}
+
+/// A long page goes there in many requests, and somebody closes its space after the first one.
+#[tokio::test]
+async fn a_page_whose_space_is_closed_is_read_no_further() -> Result<()> {
+    let home = Home::new().await?;
+    let page = home.stage.pages.child;
+    let lines = (0..40).map(|n| paragraph(&format!("Line {n} {}", "and more ".repeat(100))));
+    let bodies = Bodies::new(&home.stage.test_db, &home.stage.world.a).await?;
+    bodies.write(page, &lines.collect::<Vec<_>>()).await?;
+    let meaning = home.stage.begin(ModelSource::Nowhere);
+    tried(&meaning, &home.connection, wish(MEANING))
+        .await?
+        .context("of no use")?;
+    home.provider.hold();
+    home.choose_tried(&meaning).await?;
+    let of_the_page = || {
+        home.sent()
+            .iter()
+            .filter(|it| it.contains("and more"))
+            .count()
+    };
+    until("the first lines are sent", async || {
+        // One at a time, so that nothing of the page is let go.
+        if of_the_page() == 0 && home.provider.held() == 1 {
+            home.provider.let_go();
+        }
+        Ok(of_the_page() > 0)
+    })
+    .await?;
+    let count = of_the_page();
+    let close = "UPDATE spaces SET assistant = 'closed' WHERE id = $1::uuid";
+    let space = home.stage.pages.team.id.0.to_string();
+    home.stage.test_db.run(close, &[&space]).await?;
+    home.provider.let_go_of_all();
+    until("nothing waits any more", async || Ok(meaning.is_settled())).await?;
+    assert!(count < 40, "{count}");
+    assert_eq!(of_the_page(), count);
+    home.stage.end(meaning).await
+}
+
+/// The one before answers as long as it is not stored that the new one is done. That is tried until it goes well.
+#[tokio::test]
+async fn a_change_that_cannot_be_stored_is_tried_again() -> Result<()> {
+    let home = Home::new().await?;
+    let stage = &home.stage;
+    let meaning = stage.started(&Arc::new(MockModel::new())).await?;
+    for sql in [
+        "CREATE TABLE shut (is_shut BOOLEAN)",
+        "INSERT INTO shut VALUES (TRUE)",
+        "CREATE FUNCTION keep_out() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+           IF EXISTS (SELECT 1 FROM shut) THEN RAISE 'as the test wants it' USING ERRCODE = 'P0001'; END IF;
+           RETURN COALESCE(NEW, OLD); END $$",
+        "CREATE TRIGGER keep_out BEFORE INSERT ON meaning_done FOR EACH ROW EXECUTE FUNCTION keep_out()",
+        "CREATE TRIGGER keep_in BEFORE DELETE ON page_meaning FOR EACH ROW EXECUTE FUNCTION keep_out()",
+    ] {
+        stage.test_db.run(sql, &[]).await?;
+    }
+    home.choose(&meaning).await?;
+    let open = home.open_pages().await?;
+    until("the new one has read everything", async || {
+        Ok(home.read().await?.last() == Some(&open) && home.read().await?.len() == 2)
+    })
+    .await?;
+    let workspace = stage.world.a.id;
+    let asked = meaning
+        .query(UserId::generate(), workspace, "boiler".to_owned())
+        .await?;
+    assert!(asked.is_of_before);
+    stage.test_db.run("DELETE FROM shut", &[]).await?;
+    until("the new one answers", async || {
+        home.is_taken_over(&meaning).await
+    })
+    .await?;
+    home.until_it_alone_is_left().await?;
     home.stage.end(meaning).await
 }

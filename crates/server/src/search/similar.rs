@@ -108,7 +108,9 @@ async fn understand(
         Some(Ok(query)) => Ok(query),
         None => Err(MeaningState::Busy),
         Some(Err(NotUnderstood::TooMany)) => Err(MeaningState::Busy),
-        Some(Err(NotUnderstood::NotReady)) => Err(MeaningState::Building),
+        Some(Err(NotUnderstood::NotReady | NotUnderstood::NotWanted)) => {
+            Err(MeaningState::Building)
+        }
         Some(Err(NotUnderstood::Away)) => Err(MeaningState::Busy),
         // What a provider says can have the question in it.
         Some(Err(NotUnderstood::Stuck(stuck))) => {

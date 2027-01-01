@@ -11,6 +11,19 @@ use sha2::{Digest as _, Sha256};
 use crate::answers::{endless, refusal};
 use crate::{MEANING, Misbehaviour, NUMBERS};
 
+/// What becomes of a request with a text that [`MEANING`] fails at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spoiled {
+    /// It is refused with this status.
+    Refused(u16),
+    /// Numbers that are none, which JSON has as `null`.
+    Null,
+    /// One list of numbers is missing.
+    TooFew,
+    /// There is never an answer.
+    Hangs,
+}
+
 /// The model that gives numbers, as it is at the moment.
 #[derive(Debug, Clone)]
 pub(crate) struct Meaning {
@@ -24,8 +37,8 @@ pub(crate) struct Meaning {
     pub(crate) series: u64,
     /// Two texts that are not the same have nothing in common.
     pub(crate) is_senseless: bool,
-    /// It refuses a text with this word.
-    pub(crate) refuses: Option<String>,
+    /// What it does with all that is sent together with this word.
+    pub(crate) spoiled: Option<(String, Spoiled)>,
 }
 
 /// What any model knows of the world: enough for the questions with which a model is tried.
@@ -54,7 +67,7 @@ impl Default for Meaning {
             same: KNOWN.map(|same| words(same).collect()).to_vec(),
             series: 0,
             is_senseless: false,
-            refuses: None,
+            spoiled: None,
         }
     }
 }
@@ -103,7 +116,11 @@ impl Meaning {
     }
 }
 
-pub(crate) fn answer(body: &Value, meaning: &Meaning, how: Option<&Misbehaviour>) -> Response {
+pub(crate) async fn answer(
+    body: &Value,
+    meaning: &Meaning,
+    how: Option<&Misbehaviour>,
+) -> Response {
     if body["model"] != MEANING {
         return refusal(StatusCode::NOT_FOUND, "there is no such model");
     }
@@ -124,9 +141,16 @@ pub(crate) fn answer(body: &Value, meaning: &Meaning, how: Option<&Misbehaviour>
     }
     let texts = body["input"].as_array().into_iter().flatten();
     let texts: Vec<&str> = texts.filter_map(Value::as_str).collect();
-    let refused = meaning.refuses.as_deref();
-    if refused.is_some_and(|word| texts.iter().any(|text| text.contains(word))) {
-        return refusal(StatusCode::INTERNAL_SERVER_ERROR, "no numbers for this");
+    let spoiled = meaning.spoiled.as_ref();
+    let spoiled = spoiled.filter(|(word, _)| texts.iter().any(|text| text.contains(word)));
+    let spoiled = spoiled.map(|(_, how)| *how);
+    match spoiled {
+        Some(Spoiled::Refused(status)) => {
+            let status = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_REQUEST);
+            return refusal(status, "no numbers for this");
+        }
+        Some(Spoiled::Hangs) => std::future::pending().await,
+        Some(Spoiled::Null | Spoiled::TooFew) | None => {}
     }
     let size = body["dimensions"]
         .as_u64()
@@ -137,6 +161,11 @@ pub(crate) fn answer(body: &Value, meaning: &Meaning, how: Option<&Misbehaviour>
         json!({ "object": "embedding", "index": index, "embedding": numbers })
     });
     // Nobody has said that they come in order.
-    let data: Vec<Value> = data.rev().collect();
+    let mut data: Vec<Value> = data.rev().collect();
+    match spoiled {
+        Some(Spoiled::Null) => data[0]["embedding"][0] = Value::Null,
+        Some(Spoiled::TooFew) => data.truncate(data.len() - 1),
+        Some(Spoiled::Refused(_) | Spoiled::Hangs) | None => {}
+    }
     Json(json!({ "object": "list", "data": data, "model": MEANING })).into_response()
 }

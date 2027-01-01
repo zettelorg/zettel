@@ -271,6 +271,12 @@ const adminAssistant = createRoute({
   component: lazyRouteComponent(code.assistant, "AssistantAdminPage"),
 });
 
+const adminMeaning = createRoute({
+  getParentRoute: () => instanceAdmin,
+  path: "/meaning",
+  component: lazyRouteComponent(code.assistant, "MeaningAdminPage"),
+});
+
 const settingsPages = [
   settingsStart,
   general,
@@ -315,6 +321,7 @@ export const routeTree = root.addChildren([
         adminAudit,
         adminSso,
         adminAssistant,
+        adminMeaning,
       ]),
     ]),
   ]),

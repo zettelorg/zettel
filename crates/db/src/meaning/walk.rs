@@ -19,6 +19,26 @@ use crate::{Db, DbError};
 
 /// How many pages are looked at by one statement.
 const PART: i64 = 500;
+/// And how much of what is stored of them, in bytes: a model can give ten times as many numbers as another one. One page alone
+/// can be more.
+const PART_BYTES: i64 = 4 << 20;
+
+/// Parts of these pages with no more than [`PART_BYTES`] of what is stored, or one page alone.
+fn by_size(sizes: &[(PageId, i64)]) -> Vec<Vec<PageId>> {
+    let mut parts: Vec<Vec<PageId>> = Vec::new();
+    let mut left = 0;
+    for (page, bytes) in sizes {
+        match parts.last_mut().filter(|_| *bytes <= left) {
+            Some(part) => part.push(*page),
+            None => {
+                parts.push(vec![*page]);
+                left = PART_BYTES;
+            }
+        }
+        left -= bytes;
+    }
+    parts
+}
 
 #[derive(FromRow)]
 struct Kept {
@@ -228,19 +248,57 @@ impl Db {
             return Ok(None);
         };
         let mut damaged = Vec::new();
-        let mut halves = Halves::of(&pages);
+        let sizes = self.sizes_of(workspace, &pages, &mut damaged).await?;
+        for pages in by_size(&sizes) {
+            let mut halves = Halves::of(&pages);
+            while let Some(pages) = halves.next() {
+                let told = self.kept_of(workspace, pages).await;
+                match halves.judge(pages, told)? {
+                    Some(Asked::Told(kept)) => {
+                        let kept = kept.iter().filter(|kept| kept.stored.inspect().is_err());
+                        damaged.extend(kept.map(|kept| PageId(kept.page_id)));
+                    }
+                    Some(Asked::Unreadable(page)) => damaged.push(page),
+                    None => {}
+                }
+            }
+        }
+        // It can have the numbers of two models.
+        damaged.sort_unstable_by_key(|page| page.0);
+        damaged.dedup();
+        Ok(Some((*last, damaged)))
+    }
+
+    /// How much is stored of each of these pages, in bytes. Postgres knows that without reading it, but for a page whose row
+    /// it cannot read: that one is damaged.
+    async fn sizes_of(
+        &self,
+        workspace: WorkspaceId,
+        pages: &[PageId],
+        damaged: &mut Vec<PageId>,
+    ) -> Result<Vec<(PageId, i64)>, DbError> {
+        let mut sizes = Vec::new();
+        let mut halves = Halves::of(pages);
         while let Some(pages) = halves.next() {
-            let told = self.kept_of(workspace, pages).await;
-            match halves.judge(pages, told)? {
-                Some(Asked::Told(kept)) => {
-                    let kept = kept.iter().filter(|kept| kept.stored.inspect().is_err());
-                    damaged.extend(kept.map(|kept| PageId(kept.page_id)));
+            let told = sqlx::query_as(
+                "SELECT asked.id, m.bytes FROM unnest($2::uuid[]) AS asked (id)
+                  CROSS JOIN LATERAL (
+                    SELECT sum(octet_length(of_text) + octet_length(of_comments))::bigint AS bytes FROM page_meaning
+                     WHERE workspace_id = $1 AND page_id = asked.id) m
+                  WHERE m.bytes IS NOT NULL",
+            )
+            .bind(workspace.0)
+            .bind(crate::codec::uuids(pages));
+            let told: Result<Vec<(Uuid, i64)>, _> = told.fetch_all(&self.pool).await;
+            match halves.judge(pages, told.map_err(DbError::from))? {
+                Some(Asked::Told(told)) => {
+                    sizes.extend(told.into_iter().map(|(page, bytes)| (PageId(page), bytes)));
                 }
                 Some(Asked::Unreadable(page)) => damaged.push(page),
                 None => {}
             }
         }
-        Ok(Some((*last, damaged)))
+        Ok(sizes)
     }
 
     async fn kept_of(
@@ -257,5 +315,27 @@ impl Db {
         .bind(workspace.0)
         .bind(crate::codec::uuids(pages));
         Ok(kept.fetch_all(&self.pool).await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_part_is_more_than_fits_into_the_memory() {
+        let page = |number: u128| PageId(Uuid::from_u128(number));
+        let (large, small) = (PART_BYTES / 2, 10);
+        let sizes = [large, large, small, PART_BYTES * 3, small, small];
+        let sizes: Vec<_> = (0..).map(page).zip(sizes).collect();
+        let parts = by_size(&sizes);
+        let counts: Vec<usize> = parts.iter().map(Vec::len).collect();
+        assert_eq!(counts, [2, 1, 1, 2]);
+        assert_eq!(parts.concat().len(), sizes.len());
+        // As many pages as one statement asks for, each as large as a page with the most numbers can be.
+        let most = (0..500).map(|number| (page(number), 64 * 4_112));
+        for part in by_size(&most.collect::<Vec<_>>()) {
+            assert!(part.len() * 64 * 4_112 <= 4 << 20);
+        }
     }
 }

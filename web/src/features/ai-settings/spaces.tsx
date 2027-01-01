@@ -1,7 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
 import { Layers } from "lucide-react";
 import { useState } from "react";
 
-import type { Space, SpaceAssistant, UserId } from "@/api/types";
+import { meaningQuery } from "@/api/meaning";
+import type { AiDestination, Space, SpaceAssistant, UserId } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import {
   Confirm,
@@ -15,6 +17,7 @@ import { atLeastLevel } from "@/features/sharing";
 import { Badge, Button } from "@/ui";
 
 import { useOpenSpace, useSpaces } from "./use-assistant";
+import { hostOf } from "./words";
 
 function kindOf({ kind }: Space, me: UserId): string {
   if (kind.kind === "team") return "Team space";
@@ -26,14 +29,28 @@ export function decides({ kind, level }: Space, me: UserId): boolean {
   return atLeastLevel(level, "full") && (kind.kind === "team" || kind.owner === me);
 }
 
+/** Where a model of somebody else reads the pages for search, a closed space stays out of that as well. */
+function wordsOnly({ assistant }: Space, search: AiDestination | null): string {
+  return assistant === "closed" && search !== null ? ". Search finds words only" : "";
+}
+
 const words: Record<SpaceAssistant, string> = { open: "Open", closed: "Closed" };
 
 /**
  * What is asked before a space is opened. Opening is by space: the assistant then reads a page of it for
  * everybody who can open that page, also one of a private space that its owner has shared.
  */
-function openQuestion(space: Space, workspace: string) {
+function openQuestion(space: Space, workspace: string, search: AiDestination | null) {
   const isPrivate = space.kind.kind === "private";
+  const question = questionOf(space, workspace, isPrivate);
+  if (search === null) return question;
+  return {
+    ...question,
+    description: `${question.description} The text of all its pages also goes to ${hostOf(search)} at once, which reads them for search by meaning.`,
+  };
+}
+
+function questionOf(space: Space, workspace: string, isPrivate: boolean) {
   return {
     title: isPrivate
       ? "Open your private space to the assistant?"
@@ -48,15 +65,21 @@ function openQuestion(space: Space, workspace: string) {
 /** The spaces that the reader can open, and whether the assistant may read each. */
 export function Spaces() {
   const me = useMe();
-  const { name: workspace } = useWorkspace();
+  const { id, name: workspace } = useWorkspace();
   const spaces = useSpaces();
   const change = useOpenSpace();
   const [asking, setAsking] = useState<Space | null>(null);
+  const search = useQuery(meaningQuery(id)).data?.destination ?? null;
   const columns: Column<Space>[] = [
     {
       id: "name",
       header: "Space",
-      cell: (space) => <RowTitle title={space.name} detail={kindOf(space, me.user_id)} />,
+      cell: (space) => (
+        <RowTitle
+          title={space.name}
+          detail={kindOf(space, me.user_id) + wordsOnly(space, search)}
+        />
+      ),
     },
     {
       id: "assistant",
@@ -103,7 +126,7 @@ export function Spaces() {
       {asking !== null && (
         <Confirm
           tone="default"
-          {...openQuestion(asking, workspace)}
+          {...openQuestion(asking, workspace, search)}
           change={change}
           input={{ space: asking, to: "open" }}
           onClose={() => setAsking(null)}

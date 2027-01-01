@@ -116,7 +116,9 @@ test("Ana finds a page by a misspelt title, with the matcher that runs in the br
   await expect(box(page)).toBeHidden();
 });
 
-test("opening it asks the server nothing, and it lists where she was", async ({ page }) => {
+test("opening it asks the server for nothing that it lists, and that is where she was", async ({
+  page,
+}) => {
   await signIn(page, ana);
   await expect(tree(page)).toBeVisible();
   // Two pages opened one after the other, from the tree.
@@ -126,16 +128,18 @@ test("opening it asks the server nothing, and it lists where she was", async ({ 
     await expect(tree(page).locator('[aria-current="page"]')).toHaveAccessibleName(title);
   }
   await page.waitForLoadState("networkidle");
-  const sent = requests(page);
+  const all = requests(page);
+  // It says that somebody is about to search, so that a model of somebody else is loaded by then. Nothing waits for it.
+  const sent = () => all.filter((request) => !request.endsWith("/search/meaning"));
   await openSwitcher(page);
   const recent = group(page, "Recent").getByRole("option");
   // The page on screen is left out: the first row is the one before it.
   await expect(recent.first()).toHaveText(/^Apple pie/);
-  expect(sent).toEqual([]);
+  expect(sent()).toEqual([]);
   await page.keyboard.type("budget");
   await expect(group(page, "Pages").getByRole("option")).toHaveCount(2);
   // Titles are found without the server. Only the text of pages is asked of it.
-  expect(sent.filter((request) => !request.endsWith("/search"))).toEqual([]);
+  expect(sent().filter((request) => !request.endsWith("/search"))).toEqual([]);
 
   await page.keyboard.press("Escape");
   await expect(box(page)).toHaveValue("");

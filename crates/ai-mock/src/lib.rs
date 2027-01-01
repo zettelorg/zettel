@@ -26,6 +26,7 @@ use tokio::task::JoinSet;
 
 use crate::answers::Asked;
 use crate::vectors::Meaning;
+pub use crate::vectors::Spoiled;
 
 /// The key that it asks for.
 pub const KEY: &str = "sk-made-up-for-tests-0123456789";
@@ -205,9 +206,10 @@ impl MockModels {
         lock(&self.shared.meaning).is_senseless = true;
     }
 
-    /// [`MEANING`] has no numbers for a text with this word, and refuses all that are sent with it.
-    pub fn refuse_texts_with(&self, word: &str) {
-        lock(&self.shared.meaning).refuses = Some(word.to_owned());
+    /// What [`MEANING`] does from now on with whatever is sent together with a text with this word. `None`: nothing of its own.
+    pub fn spoil(&self, how: Option<(&str, Spoiled)>) {
+        let how = how.map(|(word, how)| (word.to_owned(), how));
+        lock(&self.shared.meaning).spoiled = how;
     }
 
     /// From now on it writes down what it is asked, and answers only when it is [let go](MockModels::let_go).

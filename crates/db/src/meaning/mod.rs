@@ -11,11 +11,13 @@
 mod inspect;
 mod models;
 mod read;
+mod standing;
 mod stored;
 mod walk;
 
 pub use inspect::InspectedMeanings;
 pub(crate) use models::forget_models_of;
-pub use models::{ModelOfPages, PageReader, PageReaders, ReadSpaces, TriedModel};
+pub use models::{MayGo, ModelOfPages, PageReader, PageReaders, ReadSpaces, ToSend, TriedModel};
 pub use read::PageToRead;
+pub use standing::Standing;
 pub use stored::{Meanings, NewMeaning, StoredMeaning};

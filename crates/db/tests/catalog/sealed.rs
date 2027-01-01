@@ -46,7 +46,7 @@ const SEALED: [(&str, &str, &str, &str); 5] = [
 
 /// Every other column of bytes: hashes, pieces of files and of texts, and what is no secret. One with a secret that the server has
 /// to read again belongs above.
-const NOT_SEALED: [&str; 38] = [
+const NOT_SEALED: [&str; 39] = [
     "api_tokens.token_sha256",
     "blob_chunks.data",
     "blobs.sha256",
@@ -55,6 +55,7 @@ const NOT_SEALED: [&str; 38] = [
     "instance_settings.setup_token_sha256",
     "invites.token_sha256",
     "link_previews.href_sha256",
+    "meaning_done.made_by",
     "meaning_models.sample",
     "page_doc.snapshot",
     "page_doc.snapshot_sha256",

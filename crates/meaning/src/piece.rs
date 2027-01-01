@@ -89,7 +89,7 @@ impl<'a, K: Kind> Piece<'a, K> {
 }
 
 /// All that a model reads of a piece. Only a [`Piece`] makes one, so nothing else becomes a passage.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Said {
     /// The title and the heading, which other pieces have as well.
     above: String,

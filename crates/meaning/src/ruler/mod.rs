@@ -142,12 +142,22 @@ pub struct Judgement {
     pub least: f32,
     /// So many of the [`Judgement::ENGLISH`] questions that have an answer show its page.
     pub right: usize,
+    /// So many of the [`Judgement::UNANSWERED`] English questions that have none show a page all the same.
+    pub wrong: usize,
     /// So many of the [`Judgement::FOREIGN`] questions in other languages that have none show a page.
     pub wrong_elsewhere: usize,
 }
 
 impl Judgement {
+    /// Of the model that comes with the server, for whoever compares another one with it.
+    pub const OF_BUILT_IN: Self = Self {
+        least: BUILT_IN,
+        right: 14,
+        wrong: 0,
+        wrong_elsewhere: 0,
+    };
     pub const ENGLISH: usize = 31;
+    pub const UNANSWERED: usize = 26;
     pub const FOREIGN: usize = 14;
 
     /// Whether questions in other languages than English show what has nothing to do with them.
@@ -300,6 +310,7 @@ pub fn judge(
     Ok(Judgement {
         least,
         right,
+        wrong: show(Language::English, false),
         wrong_elsewhere: show(Language::Other, false),
     })
 }
@@ -320,7 +331,7 @@ mod tests {
         };
         assert_eq!(count(Language::English, true), Judgement::ENGLISH);
         assert_eq!(count(Language::Other, false), Judgement::FOREIGN);
-        assert_eq!(count(Language::English, false), 26);
+        assert_eq!(count(Language::English, false), Judgement::UNANSWERED);
         let boiler = &questions[0];
         assert_eq!(
             (boiler.text, boiler.answer),

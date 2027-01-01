@@ -12,20 +12,18 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use time::OffsetDateTime;
 use tokio::time::{Instant, sleep};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use zettel_ai::{Endpoint, Trouble as Why};
-use zettel_api::AiModelName;
+use zettel_api::{AiConnectionId, AiModelName};
 use zettel_db::assistant::StoredConnection;
 use zettel_db::meaning::{PageReader, PageReaders, TriedModel};
-use zettel_db::{DbError, InstanceAdmin, in_time};
+use zettel_db::{DbError, in_time};
 use zettel_meaning::ruler::{self, Judgement, NoThreshold};
 use zettel_meaning::{MadeBy, NoDirection, PassageVector, QueryVector, Said, Size};
 
 use super::known::{InFront, in_front};
-use super::reader::Reader;
 use super::remote::Stuck;
 use super::{Meaning, sample};
 
@@ -58,10 +56,14 @@ pub struct Fit {
     pub tried: TriedModel,
     /// So many of the [`Judgement::ENGLISH`] questions have found their page.
     pub right: usize,
+    /// So many of the [`Judgement::UNANSWERED`] that no page answers have shown one all the same.
+    pub wrong: usize,
+    /// The same of the [`Judgement::FOREIGN`] in other languages.
+    pub wrong_elsewhere: usize,
     /// Nobody here knows what this model wants in front of a text, and nobody has said it.
     pub is_unknown: bool,
-    /// How many pieces of pages it has read in a second.
-    pub pieces_per_second: f32,
+    /// How long it takes for a piece of a page.
+    pub for_a_piece: Duration,
 }
 
 /// Why a model is of no use.
@@ -137,6 +139,20 @@ impl Trials {
         end
     }
 
+    /// Nothing goes on over this connection, and nothing that was found out over it is known any more.
+    fn forget(&self, id: AiConnectionId) {
+        let mut last = self.last();
+        let is_over_it = match &last.trial {
+            Trial::Never => false,
+            Trial::Running(what) => what.0.id == id,
+            Trial::Done(outcome) => outcome.connection.id == id,
+        };
+        if is_over_it {
+            last.end.cancel();
+            *last = Last::default();
+        }
+    }
+
     fn end(&self, own: &CancellationToken, trial: Trial) {
         let mut last = self.last();
         if !own.is_cancelled() {
@@ -164,46 +180,10 @@ impl Meaning {
         self.shared.trials.last().trial.clone()
     }
 
-    /// Has the pages read by the model that was tried last from now on. `None` if that is of no use, or there is none. Nothing
-    /// of any page goes there before this.
-    ///
-    /// # Errors
-    ///
-    /// As [`Db::choose_page_reader`](zettel_db::Db::choose_page_reader).
-    pub async fn choose_tried(
-        &self,
-        admin: &InstanceAdmin,
-    ) -> Result<Option<PageReaders>, DbError> {
-        let Trial::Done(outcome) = self.trial() else {
-            return Ok(None);
-        };
-        let Ok(fit) = &outcome.result else {
-            return Ok(None);
-        };
-        let chosen = Some((&outcome.connection, &fit.tried));
-        let readers = self.shared.db.choose_page_reader(admin, chosen).await?;
+    /// A connection is another one by now, or gone.
+    pub(crate) fn forget_connection(&self, id: AiConnectionId) {
+        self.shared.trials.forget(id);
         self.choose_again();
-        Ok(Some(readers))
-    }
-
-    /// Has the pages read by the model that comes with the server.
-    ///
-    /// # Errors
-    ///
-    /// As [`Db::choose_page_reader`](zettel_db::Db::choose_page_reader).
-    pub async fn choose_built_in(&self, admin: &InstanceAdmin) -> Result<PageReaders, DbError> {
-        let readers = self.shared.db.choose_page_reader(admin, None).await?;
-        self.choose_again();
-        Ok(readers)
-    }
-
-    /// Why the model of somebody else that reads the pages does not answer, and since when nobody knows better.
-    #[must_use]
-    pub fn trouble(&self) -> Option<(OffsetDateTime, Stuck)> {
-        match self.shared.readers.now()? {
-            Reader::Here(_) => None,
-            Reader::Theirs(theirs) => theirs.trouble(),
-        }
     }
 
     /// Begins to try a model over this connection. Nothing of any page goes there.
@@ -264,8 +244,8 @@ fn known_series(
     (now, sample): (&TriedModel, &[f32]),
 ) -> Option<Uuid> {
     let readers = readers.ok()?;
-    let readers = [Some(readers.now), readers.before];
-    readers.into_iter().flatten().find_map(|it| {
+    let mut readers = std::iter::once(readers.now).chain(readers.earlier);
+    readers.find_map(|it| {
         let PageReader::Theirs(model) = it else {
             return None;
         };
@@ -324,7 +304,7 @@ impl Model<'_> {
             english_alone: false,
         };
         let made_by = tried.made_by();
-        let (judged, pieces_per_second) = self.judge(&tried).await?;
+        let (judged, for_a_piece) = self.judge(&tried).await?;
         let sample = self.ask(&[sample::text(&tried.before_page)]).await?;
         let sample = sample.into_iter().next().unwrap_or_default();
         tried.sample = sample::store(made_by, &sample).ok_or(Unfit::NoDirection)?;
@@ -333,8 +313,10 @@ impl Model<'_> {
         let fit = Fit {
             tried,
             right: judged.right,
+            wrong: judged.wrong,
+            wrong_elsewhere: judged.wrong_elsewhere,
             is_unknown,
-            pieces_per_second,
+            for_a_piece,
         };
         Ok((fit, sample))
     }
@@ -421,8 +403,8 @@ impl Model<'_> {
         Ok(true)
     }
 
-    /// Has it read the made-up pages and the questions about them. Says how many pieces it has read in a second, too.
-    async fn judge(&self, tried: &TriedModel) -> Result<(Judgement, f32), Unfit> {
+    /// Has it read the made-up pages and the questions about them. Says how long it took for a piece, too.
+    async fn judge(&self, tried: &TriedModel) -> Result<(Judgement, Duration), Unfit> {
         let made_by = tried.made_by();
         let longest = tried.longest.and_then(|it| usize::try_from(it).ok());
         let mut pieces = Vec::new();
@@ -435,7 +417,7 @@ impl Model<'_> {
         let texts: Vec<String> = texts.collect();
         let began = Instant::now();
         let read = self.ask_all(&texts).await?;
-        let took = began.elapsed().as_secs_f32().max(0.001);
+        let took = began.elapsed();
         let passages = pieces.iter().zip(&read);
         let passages = passages.map(|((page, _), it)| Ok((*page, PassageVector::of(made_by, it)?)));
         let passages = passages.collect::<Result<Vec<_>, NoDirection>>()?;
@@ -447,8 +429,8 @@ impl Model<'_> {
         let asked = asked.iter().map(|it| QueryVector::of(made_by, it));
         let asked = asked.collect::<Result<Vec<_>, _>>()?;
         let judged = ruler::judge(&passages, &asked)?;
-        let count = u16::try_from(texts.len()).map_or(f32::MAX, f32::from);
-        Ok((judged, count / took))
+        let count = u32::try_from(texts.len()).unwrap_or(u32::MAX).max(1);
+        Ok((judged, took / count))
     }
 }
 

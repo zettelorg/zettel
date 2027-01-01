@@ -7,7 +7,11 @@
 //!   loaded before somebody asks.
 //! - **When it does not answer** it is left alone for a while, and longer each time. Nobody waits for it then.
 //! - **Another model can be behind the same name**, and its numbers say nothing beside those that are stored. So from time to
-//!   time a fixed text goes along, of which is known what this model makes of it.
+//!   time a fixed text goes along with a question, and with every piece of a page, because what comes of that is stored.
+//! - **Before each request the database is asked** whether it may go: an admin can have turned to another model, and somebody can
+//!   have closed the space of the page, while a long page is read.
+//! - **A text that it fails at is no reason to leave it alone.** If it has numbers for the fixed text, it is there. Then the text
+//!   is tried again later, and everything else goes on.
 //!
 //! What it writes in a refusal can have the text in it that it was sent. So that is in no log.
 
@@ -20,17 +24,25 @@ use tokio::time::{Instant, timeout};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use zettel_ai::{Broken, Endpoint, Trouble as Why};
-use zettel_db::meaning::TriedModel;
-use zettel_embed::{NoVector, Read};
-use zettel_meaning::{MadeBy, PassageVector, QueryVector, Said};
+use zettel_api::{PageId, WorkspaceId};
+use zettel_db::meaning::{MayGo, ToSend, TriedModel};
+use zettel_db::{Db, DbError, in_time};
+use zettel_embed::NoVector;
+use zettel_meaning::{MadeBy, NoDirection, PassageVector, QueryVector, Said};
 
 use super::NotUnderstood;
-use super::reader::Readings;
+use super::reader::Reading;
 use super::sample;
 use crate::assistant::way::NoWay;
 
 /// How long it may take to answer. It may have to load its model first, and a large one takes a minute.
-const FOR_PAGES: Duration = Duration::from_mins(3);
+const FOR_THE_FIRST: Duration = Duration::from_mins(3);
+/// For one that has answered a moment ago.
+const FOR_PAGES: Duration = if cfg!(test) {
+    Duration::from_secs(3)
+} else {
+    Duration::from_mins(1)
+};
 const FOR_A_QUESTION: Duration = Duration::from_mins(1);
 /// How long pages wait for questions, if there is always one.
 const MAKES_WAY: Duration = Duration::from_secs(5);
@@ -49,7 +61,7 @@ const REST: Duration = if cfg!(test) {
 const LONGEST_REST: Duration = Duration::from_mins(5);
 /// The longest that it is left alone because it asks for that.
 const LONGEST_WAIT: Duration = Duration::from_hours(1);
-/// How often the fixed text goes along.
+/// How often the fixed text goes along with a question.
 const LOOKED_AT: Duration = Duration::from_hours(1);
 /// It has its model in memory for so long after an answer. Less than any program that takes it out by itself.
 const AWAKE: Duration = Duration::from_mins(3);
@@ -82,23 +94,26 @@ impl From<NoWay> for Stuck {
 }
 
 impl Stuck {
-    /// Whether another text could go well. `None` if this was not about the text.
-    fn about_the_text(&self) -> Option<Blamed> {
+    /// Whether the model itself is not there, whatever it is asked. Otherwise the text can be to blame.
+    fn is_clear(&self) -> bool {
         match self {
             Self::Provider(broken) => match broken.trouble {
-                Why::TooLong => Some(Blamed::TooLong),
-                Why::Refused => Some(Blamed::Maybe),
-                Why::NotReached
-                | Why::AddressNotAllowed
+                Why::AddressNotAllowed
                 | Why::LeadsOutside
                 | Why::KeyRefused
                 | Why::NoCredit
                 | Why::Busy
-                | Why::ModelUnknown
-                | Why::BadAnswer => None,
+                | Why::ModelUnknown => true,
+                // An answer that is none, or none in time, can be that of one text: numbers that are no numbers, or a
+                // program that hangs at it.
+                Why::NotReached | Why::BadAnswer | Why::Refused | Why::TooLong => false,
             },
-            Self::KeyClosed | Self::NoAddress | Self::OtherSize(_) | Self::OtherModel => None,
+            Self::KeyClosed | Self::NoAddress | Self::OtherSize(_) | Self::OtherModel => true,
         }
+    }
+
+    fn is_too_long(&self) -> bool {
+        matches!(self, Self::Provider(broken) if broken.trouble == Why::TooLong)
     }
 
     fn wait(&self) -> Option<Duration> {
@@ -109,10 +124,37 @@ impl Stuck {
     }
 }
 
-enum Blamed {
-    TooLong,
-    /// It says no in its own words. Nobody but the next text can say what about.
-    Maybe,
+/// Why nothing came of a request.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum Refused {
+    #[error(transparent)]
+    Stuck(#[from] Stuck),
+    /// Nothing was sent: no admin wants that any more.
+    #[error("nothing goes to this model any more")]
+    NotWanted,
+    /// Nothing was sent: the page is in the trash, or its space is closed to the assistant.
+    #[error("this page does not go to a model of somebody else")]
+    NotThisPage,
+    /// Nothing was sent, because nobody could say whether it may be.
+    #[error(transparent)]
+    Database(#[from] DbError),
+}
+
+impl From<Refused> for NotUnderstood {
+    fn from(refused: Refused) -> Self {
+        match refused {
+            Refused::Stuck(stuck) => Self::Stuck(stuck),
+            Refused::NotWanted | Refused::NotThisPage => Self::NotWanted,
+            Refused::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+/// Whether the fixed text goes along.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sample {
+    Always,
+    FromTimeToTime,
 }
 
 /// How it has been answering.
@@ -123,13 +165,15 @@ struct Course {
     failures: u32,
     rests_until: Option<Instant>,
     trouble: Option<(OffsetDateTime, Stuck)>,
-    /// When it was asked to have its model in memory, or had it.
-    awake: Option<Instant>,
+    /// When it was asked to have its model in memory.
+    woken: Option<Instant>,
+    answered: Option<Instant>,
     looked_at: Option<Instant>,
 }
 
 #[derive(Debug)]
 pub(super) struct Theirs {
+    db: Db,
     tried: TriedModel,
     /// What it made of the fixed text when it was tried.
     sample: Option<PassageVector>,
@@ -160,11 +204,13 @@ impl Drop for Question<'_> {
 impl Theirs {
     /// Questions go on in `tasks` until `stop`.
     pub(super) fn new(
+        db: Db,
         tried: TriedModel,
         endpoint: Result<Endpoint, NoWay>,
         (tasks, stop): (TaskTracker, CancellationToken),
     ) -> Self {
         Self {
+            db,
             sample: sample::read(&tried.sample, tried.made_by()),
             tried,
             endpoint: endpoint.map_err(Stuck::from),
@@ -173,7 +219,8 @@ impl Theirs {
                 failures: 0,
                 rests_until: None,
                 trouble: None,
-                awake: None,
+                woken: None,
+                answered: None,
                 looked_at: None,
             }),
             questions: watch::Sender::new(0),
@@ -213,13 +260,31 @@ impl Theirs {
         self.course().trouble.clone()
     }
 
-    /// Sends these texts, and the fixed one if it is time for it. Only what goes well is noted.
-    async fn ask(&self, mut texts: Vec<String>, limit: Duration) -> Result<Vec<Vec<f32>>, Stuck> {
+    /// How long it may take.
+    fn limit(&self) -> Duration {
+        let is_awake = |at: Instant| at.elapsed() < AWAKE;
+        if self.course().answered.is_some_and(is_awake) {
+            FOR_PAGES
+        } else {
+            FOR_THE_FIRST
+        }
+    }
+
+    /// Sends these texts, if they may go. Only what goes well is noted.
+    async fn ask(
+        &self,
+        what: ToSend,
+        mut texts: Vec<String>,
+        (with, limit): (Sample, Duration),
+    ) -> Result<Vec<Vec<f32>>, Refused> {
         let endpoint = self.endpoint.as_ref().map_err(Clone::clone)?;
-        let is_due = {
-            let looked_at = self.course().looked_at;
-            looked_at.is_none_or(|at| at.elapsed() > LOOKED_AT)
-        };
+        match in_time(self.db.may_go(self.tried.series, what)).await? {
+            MayGo::Yes => {}
+            MayGo::NotThisPage => return Err(Refused::NotThisPage),
+            MayGo::NotThere => return Err(Refused::NotWanted),
+        }
+        let looked_at = self.course().looked_at;
+        let is_due = with == Sample::Always || looked_at.is_none_or(|at| at.elapsed() > LOOKED_AT);
         if is_due {
             texts.push(sample::text(&self.tried.before_page));
         }
@@ -227,14 +292,15 @@ impl Theirs {
         let wanted = self.tried.sends_size.then_some(size);
         let model = self.tried.model.as_str();
         let (began, count) = (Instant::now(), texts.len());
-        let mut vectors = endpoint.vectors(model, &texts, wanted, limit).await?;
+        let vectors = endpoint.vectors(model, &texts, wanted, limit).await;
+        let mut vectors = vectors.map_err(Stuck::from)?;
         if let Some(other) = vectors.iter().map(Vec::len).find(|len| *len != size) {
-            return Err(Stuck::OtherSize(other));
+            return Err(Stuck::OtherSize(other).into());
         }
         if is_due {
             let sample = vectors.pop().unwrap_or_default();
             if !self.is_still(&sample) {
-                return Err(Stuck::OtherModel);
+                return Err(Stuck::OtherModel.into());
             }
         }
         self.has_answered(is_due, (count, began.elapsed()));
@@ -250,7 +316,7 @@ impl Theirs {
         let mut course = self.course();
         let now = Instant::now();
         (course.failures, course.rests_until, course.trouble) = (0, None, None);
-        course.awake = Some(now);
+        course.answered = Some(now);
         if was_looked_at {
             course.looked_at = Some(now);
         }
@@ -275,12 +341,14 @@ impl Theirs {
         why
     }
 
-    /// Sends the fixed text alone.
-    async fn look_at(&self) -> Result<(), Stuck> {
-        self.course().looked_at = None;
-        let looked = self.ask(Vec::new(), FOR_PAGES).await;
-        looked.map_err(|why| self.fails(why))?;
-        Ok(())
+    /// Sends the fixed text alone: whether the model is there.
+    async fn look_at(&self) -> Result<(), Refused> {
+        let with = (Sample::Always, self.limit());
+        match self.ask(ToSend::NoPage, Vec::new(), with).await {
+            Ok(_) => Ok(()),
+            Err(Refused::Stuck(why)) => Err(self.fails(why).into()),
+            Err(refused) => Err(refused),
+        }
     }
 
     /// Waits until nobody asks anything, for a moment.
@@ -291,47 +359,65 @@ impl Theirs {
         let _: Result<_, _> = timeout(MAKES_WAY, quiet).await;
     }
 
-    pub(super) async fn read(&self, said: &[Said]) -> Result<Readings, Stuck> {
+    /// Reads pieces of a page.
+    pub(super) async fn read(
+        &self,
+        (workspace, page): (WorkspaceId, PageId),
+        said: &[Said],
+    ) -> Result<Vec<Reading>, Refused> {
         self.make_way().await;
+        let of = ToSend::OfPage(workspace, page);
         let text = |said: &Said| format!("{}{said}", self.tried.before_page);
         let texts: Vec<String> = said.iter().map(text).collect();
-        if texts.len() > 1 {
-            match self.ask(texts.clone(), FOR_PAGES).await {
-                Ok(vectors) => return Ok(vectors.iter().map(|it| self.whole(it)).collect()),
-                Err(why) if why.about_the_text().is_none() => return Err(self.fails(why)),
-                // About one of them, and nobody knows which.
-                Err(_) => {}
-            }
+        let with = (Sample::Always, self.limit());
+        let why = match self.ask(of, texts.clone(), with).await {
+            Ok(vectors) => return Ok(vectors.iter().map(|it| self.whole(it)).collect()),
+            Err(Refused::Stuck(why)) => why,
+            Err(refused) => return Err(refused),
+        };
+        if why.is_clear() {
+            return Err(self.fails(why).into());
         }
+        if let [_] = texts.as_slice() {
+            return Ok(vec![self.blame(&why).await?]);
+        }
+        // About one of them, and nobody knows which. Unless the model is away, which the first one tells.
+        self.look_at().await?;
         let mut readings = Vec::new();
         for text in texts {
-            readings.push(self.read_one(text).await?);
+            readings.push(self.read_one(of, text).await?);
         }
         Ok(readings)
     }
 
-    async fn read_one(&self, text: String) -> Result<Result<Read, NoVector>, Stuck> {
-        let why = match self.ask(vec![text], FOR_PAGES).await {
+    async fn read_one(&self, of: ToSend, text: String) -> Result<Reading, Refused> {
+        let with = (Sample::Always, self.limit());
+        match self.ask(of, vec![text], with).await {
             Ok(vectors) => {
                 let read = vectors.first().map(|it| self.whole(it));
-                return read.ok_or_else(|| Stuck::Provider(Why::BadAnswer.into()));
+                Ok(read.unwrap_or(Reading::Failed))
             }
-            Err(why) => why,
-        };
-        match why.about_the_text() {
-            None => Err(self.fails(why)),
-            Some(Blamed::TooLong) => Ok(Ok(Read::TooLong)),
-            Some(Blamed::Maybe) => {
-                // If it refuses that as well, this one is not to blame.
-                self.look_at().await?;
-                Ok(Err(NoVector::Failed("it refuses this text".to_owned())))
-            }
+            Err(Refused::Stuck(why)) if why.is_clear() => Err(self.fails(why).into()),
+            Err(Refused::Stuck(why)) => self.blame(&why).await,
+            Err(refused) => Err(refused),
         }
     }
 
-    fn whole(&self, numbers: &[f32]) -> Result<Read, NoVector> {
-        let passage = PassageVector::of(self.made_by(), numbers)?;
-        Ok(Read::Whole(Box::new(passage)))
+    /// What is to be thought of a text that there are no numbers for. If there are none for the fixed text either, this one is not
+    /// to blame.
+    async fn blame(&self, why: &Stuck) -> Result<Reading, Refused> {
+        if why.is_too_long() {
+            return Ok(Reading::TooLong);
+        }
+        self.look_at().await?;
+        Ok(Reading::Failed)
+    }
+
+    fn whole(&self, numbers: &[f32]) -> Reading {
+        match PassageVector::of(self.made_by(), numbers) {
+            Ok(passage) => Reading::Whole(Box::new(passage)),
+            Err(NoDirection) => Reading::Failed,
+        }
     }
 
     pub(super) async fn query(
@@ -347,11 +433,19 @@ impl Theirs {
             let _question = Question::begin(&theirs.questions);
             let _place = place;
             let text = format!("{}{asked}", theirs.tried.before_question);
-            let vectors = theirs.ask(vec![text], FOR_A_QUESTION).await;
-            let vectors = vectors.map_err(|why| match why.about_the_text() {
-                None => theirs.fails(why),
-                Some(_) => why,
+            let with = (Sample::FromTimeToTime, FOR_A_QUESTION);
+            let vectors = theirs.ask(ToSend::NoPage, vec![text], with).await;
+            let vectors = vectors.map_err(|refused| match refused {
+                Refused::Stuck(why) if why.is_clear() => theirs.fails(why).into(),
+                Refused::Stuck(_)
+                | Refused::NotWanted
+                | Refused::NotThisPage
+                | Refused::Database(_) => refused,
             });
+            if matches!(vectors, Err(Refused::Stuck(_))) && theirs.rests_until().is_none() {
+                // One question is no reason to leave it alone, and the next one should not wait as long.
+                theirs.look_soon();
+            }
             let numbers = vectors?.into_iter().next().unwrap_or_default();
             Ok(QueryVector::of(theirs.made_by(), &numbers).map_err(NoVector::from)?)
         };
@@ -361,18 +455,28 @@ impl Theirs {
         read.ok().flatten().unwrap_or(Err(NotUnderstood::NotReady))
     }
 
+    /// Finds out in the background whether the model is there.
+    fn look_soon(self: &Arc<Self>) {
+        let (theirs, stop) = (Arc::clone(self), self.stop.clone());
+        self.tasks.spawn(async move {
+            let _: Option<Result<(), Refused>> = stop.run_until_cancelled(theirs.look_at()).await;
+        });
+    }
+
     /// Has the model in memory soon, if nobody has used it for some minutes. Somebody is about to search.
     pub(super) fn wake(self: &Arc<Self>) {
-        let is_awake = |at: Instant| at.elapsed() < AWAKE;
-        if self.rests_until().is_some() || self.course().awake.is_some_and(is_awake) {
+        let is_recent = |at: Instant| at.elapsed() < AWAKE;
+        let (answered, woken) = {
+            let course = self.course();
+            (course.answered, course.woken)
+        };
+        let is_awake = [answered, woken].into_iter().flatten().any(is_recent);
+        if self.rests_until().is_some() || is_awake {
             return;
         }
         // Whoever comes next need not ask again.
-        self.course().awake = Some(Instant::now());
-        let (theirs, stop) = (Arc::clone(self), self.stop.clone());
-        self.tasks.spawn(async move {
-            let _: Option<Result<(), Stuck>> = stop.run_until_cancelled(theirs.look_at()).await;
-        });
+        self.course().woken = Some(Instant::now());
+        self.look_soon();
     }
 }
 

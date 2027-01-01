@@ -60,7 +60,7 @@ pub(crate) async fn answer(
     }
     let speaks = match route {
         "GET /v1/models" => return models(headers),
-        "POST /v1/embeddings" => return vectors::answer(body, meaning, how.as_ref()),
+        "POST /v1/embeddings" => return vectors::answer(body, meaning, how.as_ref()).await,
         "POST /v1/messages" => Speaks::Claude,
         "POST /v1/chat/completions" => Speaks::Compatible,
         _ => return refusal(StatusCode::NOT_FOUND, "there is nothing here"),

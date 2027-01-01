@@ -3,7 +3,7 @@
 
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
-use zettel_api::{AiConnectionId, AiModelName, WorkspaceId};
+use zettel_api::{AiConnectionId, AiModelName, PageId, WorkspaceId};
 use zettel_meaning::{MadeBy, Size};
 
 use crate::assistant::{StoredConnection, connection_of};
@@ -55,11 +55,13 @@ pub enum PageReader {
     Theirs(Box<ModelOfPages>),
 }
 
-/// Who reads the pages, and whose numbers go on answering where that one has not read everything yet.
+/// Who reads the pages, and whose numbers can go on answering where that one has not read everything yet: see
+/// [`Standing`](super::Standing).
 #[derive(Debug, Clone)]
 pub struct PageReaders {
     pub now: PageReader,
-    pub before: Option<PageReader>,
+    /// The newest first.
+    pub earlier: Vec<PageReader>,
 }
 
 /// Which pages are read.
@@ -80,15 +82,14 @@ impl ReadSpaces {
     }
 }
 
-const NOW: &str = "now";
-const BEFORE: &str = "before";
+/// The series of the model that comes with the server.
+const BUILT_IN: Uuid = Uuid::nil();
 
 #[derive(FromRow)]
 struct Row {
-    role: String,
     connection_id: Option<Uuid>,
     model: Option<String>,
-    series: Option<Uuid>,
+    series: Uuid,
     numbers: Option<i32>,
     sends_numbers: Option<bool>,
     before_question: Option<String>,
@@ -105,7 +106,7 @@ impl Row {
         let size = decode::<_, usize>(self.numbers.ok_or_else(missing)?)?;
         Ok(TriedModel {
             model: decode(self.model.ok_or_else(missing)?)?,
-            series: self.series.ok_or_else(missing)?,
+            series: self.series,
             size: Size::new(size).ok_or_else(missing)?,
             sends_size: self.sends_numbers.ok_or_else(missing)?,
             before_question: self.before_question.ok_or_else(missing)?,
@@ -135,66 +136,59 @@ async fn reader(conn: &mut PgConnection, row: Row) -> Result<Option<PageReader>,
 
 async fn readers(conn: &mut PgConnection) -> Result<PageReaders, DbError> {
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT role, connection_id, model, series, numbers, sends_numbers, before_question, before_page, longest, least,
-                sample, english_alone FROM meaning_models",
+        "SELECT connection_id, model, series, numbers, sends_numbers, before_question, before_page, longest, least,
+                sample, english_alone FROM meaning_models ORDER BY chosen DESC",
     )
     .fetch_all(&mut *conn)
     .await?;
-    let mut found = PageReaders {
-        now: PageReader::BuiltIn,
-        before: None,
-    };
+    let mut found = Vec::new();
     for row in rows {
-        let is_now = row.role == NOW;
-        let reader = reader(conn, row).await?;
-        match (is_now, reader) {
-            (true, Some(reader)) => found.now = reader,
-            (false, reader) => found.before = reader,
-            (true, None) => {}
-        }
+        found.extend(reader(conn, row).await?);
     }
-    // Nothing goes to the address of anybody any more.
-    if let PageReader::BuiltIn = &found.now {
-        found.before = None;
-    }
-    Ok(found)
+    let mut found = found.into_iter();
+    let now = found.next().unwrap_or(PageReader::BuiltIn);
+    let earlier = match now {
+        // Nothing goes to the address of anybody any more.
+        PageReader::BuiltIn => Vec::new(),
+        PageReader::Theirs(_) => found.collect(),
+    };
+    Ok(PageReaders { now, earlier })
 }
 
-/// Whether the numbers of `was` may go on answering when `next` takes over. Each question is sent to it then, so it has to be
-/// where an admin wants the text to go: here, or where it goes from now on.
-fn goes_on(was: &PageReader, next: Option<&StoredConnection>) -> bool {
-    match (was, next) {
-        (PageReader::BuiltIn, Some(_)) => true,
-        (PageReader::BuiltIn | PageReader::Theirs(_), None) => false,
-        (PageReader::Theirs(was), Some(next)) => was.connection.origin == next.origin,
+/// Whether `was` may go on answering when `next` reads. Each question is sent to it then, so it has to be where an admin wants
+/// the text to go: here, or where it goes from now on.
+fn goes_on(was: &PageReader, next: &StoredConnection) -> bool {
+    match was {
+        PageReader::BuiltIn => true,
+        PageReader::Theirs(was) => was.connection.origin == next.origin,
     }
 }
 
-async fn store_before(conn: &mut PgConnection, before: &PageReader) -> Result<(), DbError> {
-    match before {
-        PageReader::BuiltIn => {
-            sqlx::query("INSERT INTO meaning_models (role) VALUES ($1)")
-                .bind(BEFORE)
-                .execute(conn)
-                .await?;
-            Ok(())
-        }
-        PageReader::Theirs(model) => store(conn, BEFORE, model.connection.id, &model.tried).await,
+async fn forget(conn: &mut PgConnection, series: &[Uuid]) -> Result<(), DbError> {
+    sqlx::query("DELETE FROM meaning_models WHERE series = ANY($1)")
+        .bind(series)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+fn series_of(reader: &PageReader) -> Uuid {
+    match reader {
+        PageReader::BuiltIn => BUILT_IN,
+        PageReader::Theirs(model) => model.tried.series,
     }
 }
 
 async fn store(
     conn: &mut PgConnection,
-    role: &str,
     connection: AiConnectionId,
     tried: &TriedModel,
 ) -> Result<(), DbError> {
     sqlx::query(
-        "INSERT INTO meaning_models (role, connection_id, model, series, numbers, sends_numbers, before_question, before_page,
-                                     longest, least, sample, english_alone)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+        "INSERT INTO meaning_models (connection_id, model, series, numbers, sends_numbers, before_question, before_page, longest,
+                                     least, sample, english_alone)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
-    .bind(role)
     .bind(connection.0)
     .bind(tried.model.as_str())
     .bind(tried.series)
@@ -218,16 +212,44 @@ async fn begin(tx: &mut WriteTx, admin: &InstanceAdmin) -> Result<(), DbError> {
     still_admin(tx.conn(), admin).await
 }
 
-/// For whoever changes a connection so that what is sent there goes to somebody else: nobody has said that the text of pages may.
+/// For whoever changes a connection so that what is sent there goes to somebody else, or takes it away: nobody has said that the
+/// text of pages may. If the model that reads is there, the one that comes with the server reads again, and not another one
+/// that an admin has given up.
 pub(crate) async fn forget_models_of(
     conn: &mut PgConnection,
     connection: AiConnectionId,
 ) -> Result<(), DbError> {
-    sqlx::query("DELETE FROM meaning_models WHERE connection_id = $1")
-        .bind(connection.0)
-        .execute(conn)
-        .await?;
+    sqlx::query(
+        "DELETE FROM meaning_models WHERE connection_id = $1
+             OR $1 = (SELECT connection_id FROM meaning_models ORDER BY chosen DESC LIMIT 1)",
+    )
+    .bind(connection.0)
+    .execute(conn)
+    .await?;
     Ok(())
+}
+
+/// What is about to be sent to the model of somebody else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToSend {
+    /// What somebody looks for, or a made-up text.
+    NoPage,
+    /// A part of this page.
+    OfPage(WorkspaceId, PageId),
+}
+
+/// Whether it may go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MayGo {
+    Yes,
+    /// The page is in the trash or gone, or its space is closed to the assistant by now.
+    NotThisPage,
+    /// Nobody wants anything to go to this model any more.
+    NotThere,
+}
+
+fn stored(models: &[MadeBy]) -> Vec<Vec<u8>> {
+    models.iter().map(|it| it.to_stored().to_vec()).collect()
 }
 
 impl Db {
@@ -269,28 +291,29 @@ impl Db {
                 return Err(Refusal::NO_AI_CONNECTION.into());
             }
         }
-        let was = readers(tx.conn()).await?;
-        let next = chosen.map(|(connection, _)| connection);
-        let is_same = match (&was.now, chosen) {
-            (PageReader::Theirs(was), Some((_, next))) => was.tried.made_by() == next.made_by(),
-            (PageReader::BuiltIn, None) => true,
-            (PageReader::BuiltIn, Some(_)) | (PageReader::Theirs(_), None) => false,
-        };
-        // While one model is exchanged for another one and a third is chosen, it is still the first that has read everything.
-        let before = match (was.before, is_same) {
-            (before, true) => before,
-            (Some(before), false) => Some(before),
-            (None, false) => Some(was.now),
-        };
-        let before = before.filter(|before| goes_on(before, next));
-        sqlx::query("DELETE FROM meaning_models")
-            .execute(tx.conn())
-            .await?;
-        if let Some((connection, tried)) = chosen {
-            store(tx.conn(), NOW, connection.id, tried).await?;
-        }
-        if let Some(before) = &before {
-            store_before(tx.conn(), before).await?;
+        let PageReaders { now, earlier } = readers(tx.conn()).await?;
+        let was: Vec<PageReader> = std::iter::once(now).chain(earlier).collect();
+        match chosen {
+            None => {
+                let all: Vec<Uuid> = was.iter().map(series_of).collect();
+                forget(tx.conn(), &all).await?;
+            }
+            Some((connection, tried)) => {
+                let ended = was.iter().filter(|it| !goes_on(it, connection));
+                // It goes, and comes again as the last one.
+                let ended = ended.map(series_of).chain([tried.series]);
+                forget(tx.conn(), &ended.collect::<Vec<_>>()).await?;
+                // Before the first one of somebody else it was the one that comes with the server.
+                sqlx::query(
+                    "INSERT INTO meaning_models (series)
+                     SELECT $1 WHERE NOT EXISTS (SELECT 1 FROM meaning_models) AND $2",
+                )
+                .bind(BUILT_IN)
+                .bind(matches!(was.as_slice(), [PageReader::BuiltIn]))
+                .execute(tx.conn())
+                .await?;
+                store(tx.conn(), connection.id, tried).await?;
+            }
         }
         let entry = match chosen {
             Some((connection, tried)) => InstanceAudit::MeaningModelChosen {
@@ -310,72 +333,128 @@ impl Db {
         Ok(now)
     }
 
-    /// The workspaces of which this model has made something.
+    /// Whether this may be sent to the model of this series now. Ask before each request: an admin of the server can have turned to
+    /// another one, and somebody can have closed the space of the page.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails. Then nothing goes.
+    pub async fn may_go(&self, series: Uuid, what: ToSend) -> Result<MayGo, DbError> {
+        let (workspace, page) = match what {
+            ToSend::NoPage => (None, None),
+            ToSend::OfPage(workspace, page) => (Some(workspace.0), Some(page.0)),
+        };
+        let (is_wanted, is_open): (bool, bool) = sqlx::query_as(concat!(
+            "SELECT EXISTS (SELECT 1 FROM meaning_models WHERE series = $1 AND connection_id IS NOT NULL),
+                    $3::uuid IS NULL OR EXISTS (
+                      SELECT 1 FROM pages p
+                        JOIN workspaces w ON w.id = p.workspace_id AND w.deleted_at IS NULL
+                        JOIN spaces s ON s.workspace_id = p.workspace_id AND s.id = p.space_id
+                       WHERE p.workspace_id = $2 AND p.id = $3 AND p.trashed_at IS NULL AND ",
+            crate::assistant::is_open!("s"),
+            ")"
+        ))
+        .bind(series)
+        .bind(workspace)
+        .bind(page)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(match (is_wanted, is_open) {
+            (false, _) => MayGo::NotThere,
+            (true, false) => MayGo::NotThisPage,
+            (true, true) => MayGo::Yes,
+        })
+    }
+
+    /// Which of these models have read a workspace to its end: for [`Standing::new`](super::Standing::new).
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn workspaces_read_by(&self, made_by: MadeBy) -> Result<Vec<WorkspaceId>, DbError> {
-        // One look for each workspace, and not at every page.
-        let found: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT w.id FROM workspaces w WHERE w.deleted_at IS NULL AND EXISTS (
-               SELECT 1 FROM page_meaning m WHERE m.workspace_id = w.id AND m.made_by = $1)",
+    pub async fn workspaces_done(
+        &self,
+        models: &[MadeBy],
+    ) -> Result<Vec<(WorkspaceId, MadeBy)>, DbError> {
+        let found: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(
+            "SELECT d.workspace_id, d.made_by FROM meaning_done d
+               JOIN workspaces w ON w.id = d.workspace_id AND w.deleted_at IS NULL WHERE d.made_by = ANY($1)",
         )
-        .bind(&made_by.to_stored()[..])
+        .bind(stored(models))
         .fetch_all(&self.pool)
         .await?;
-        Ok(found.into_iter().map(WorkspaceId).collect())
+        let model = |mark: &[u8]| models.iter().find(|it| it.to_stored() == *mark).copied();
+        let found = found.into_iter();
+        Ok(found
+            .filter_map(|(workspace, mark)| Some((WorkspaceId(workspace), model(&mark)?)))
+            .collect())
     }
 
-    /// Nothing that `before` has made in this workspace is of use any more: the one after it has read all of it.
+    /// This model has read a workspace to its end.
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn forget_page_reader(
+    pub async fn note_workspace_done(
         &self,
         workspace: WorkspaceId,
-        before: MadeBy,
+        made_by: MadeBy,
     ) -> Result<(), DbError> {
-        sqlx::query("DELETE FROM page_meaning WHERE workspace_id = $1 AND made_by = $2")
-            .bind(workspace.0)
-            .bind(&before.to_stored()[..])
-            .execute(&self.pool)
-            .await?;
-        Ok(())
-    }
-
-    /// No workspace needs the model before any more.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the query fails.
-    pub async fn end_page_reader_before(&self) -> Result<(), DbError> {
-        sqlx::query("DELETE FROM meaning_models WHERE role = $1")
-            .bind(BEFORE)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
-    }
-
-    /// Takes away some of what was made by none of these. Says whether there can be more.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the query fails.
-    pub async fn forget_other_page_readers(&self, kept: &[MadeBy]) -> Result<bool, DbError> {
-        const AT_ONCE: i64 = 500;
-        let kept: Vec<Vec<u8>> = kept.iter().map(|it| it.to_stored().to_vec()).collect();
-        let gone = sqlx::query(
-            "DELETE FROM page_meaning m USING (
-               SELECT workspace_id, page_id, made_by FROM page_meaning WHERE made_by <> ALL($1) LIMIT $2) AS other
-              WHERE m.workspace_id = other.workspace_id AND m.page_id = other.page_id AND m.made_by = other.made_by",
+        sqlx::query(
+            "INSERT INTO meaning_done (workspace_id, made_by)
+             SELECT id, $2 FROM workspaces WHERE id = $1 AND deleted_at IS NULL ON CONFLICT DO NOTHING",
         )
-        .bind(kept)
+        .bind(workspace.0)
+        .bind(&made_by.to_stored()[..])
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Takes away some of what was made in a workspace by none of these. Says whether there can be more.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a query fails.
+    pub async fn forget_other_page_readers(
+        &self,
+        workspace: WorkspaceId,
+        kept: &[MadeBy],
+    ) -> Result<bool, DbError> {
+        const AT_ONCE: i64 = 200;
+        let kept = stored(kept);
+        // First of all: whoever chooses such a model again must not take what is left for everything.
+        sqlx::query("DELETE FROM meaning_done WHERE workspace_id = $1 AND made_by <> ALL($2)")
+            .bind(workspace.0)
+            .bind(&kept)
+            .execute(&self.pool)
+            .await?;
+        let gone = sqlx::query(
+            "DELETE FROM page_meaning WHERE ctid = ANY(ARRAY(
+               SELECT ctid FROM page_meaning WHERE workspace_id = $1 AND made_by <> ALL($2) LIMIT $3))",
+        )
+        .bind(workspace.0)
+        .bind(&kept)
         .bind(AT_ONCE)
         .execute(&self.pool)
         .await?;
         Ok(gone.rows_affected() > 0)
+    }
+
+    /// Nobody needs these any more. The one that was chosen last stays, also if somebody has chosen it a moment ago.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn end_page_readers(&self, readers: &[&PageReader]) -> Result<(), DbError> {
+        let series: Vec<Uuid> = readers.iter().map(|it| series_of(it)).collect();
+        sqlx::query(
+            "DELETE FROM meaning_models WHERE series = ANY($1)
+                AND chosen < (SELECT max(chosen) FROM meaning_models)",
+        )
+        .bind(series)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     /// The spaces of a workspace that no model of somebody else reads.

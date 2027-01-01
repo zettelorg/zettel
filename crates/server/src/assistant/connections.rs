@@ -132,16 +132,17 @@ pub(crate) async fn change_assistant_connection(
     on(&state)?;
     let ready = Ready::new(state.assistant(), id, &input)?;
     let wanted = ready.wanted(&input);
-    let changed = state.db().change_ai_connection(&admin, id, wanted).await?;
+    let changed = state.db().change_ai_connection(&admin, id, wanted).await;
+    // Also if nobody knows whether it was changed.
     forget(&state, id);
-    Ok(Json(shown(state.assistant(), changed)))
+    Ok(Json(shown(state.assistant(), changed?)))
 }
 
 /// Nothing that was made of the connection as it was goes on: no check, and no model that reads pages over it.
 fn forget(state: &AppState, id: AiConnectionId) {
     state.assistant().checks.forget(id);
     if let Some(meaning) = state.meaning() {
-        meaning.choose_again();
+        meaning.forget_connection(id);
     }
 }
 
@@ -170,8 +171,9 @@ pub(crate) async fn delete_assistant_connection(
     AsInstanceAdmin(admin): AsInstanceAdmin,
     PathParams(ConnectionPath { connection_id: id }): PathParams<ConnectionPath>,
 ) -> Result<StatusCode, AppError> {
-    state.db().delete_ai_connection(&admin, id).await?;
+    let deleted = state.db().delete_ai_connection(&admin, id).await;
     forget(&state, id);
+    deleted?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -341,7 +343,7 @@ fn key_of(assistant: &Assistant, stored: &StoredConnection) -> Key {
 }
 
 /// Where text goes, for whoever has to decide about it.
-pub(super) fn destination(origin: AiAddress) -> AiDestination {
+pub(crate) fn destination(origin: AiAddress) -> AiDestination {
     let side = Address::parse(origin.as_str()).map(|address| address.side());
     AiDestination {
         place: match side {

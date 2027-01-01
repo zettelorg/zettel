@@ -470,6 +470,7 @@ impl Db {
             return Err(Refusal::NO_AI_CONNECTION.into());
         }
         let used = uses_of(tx.conn(), id).await?;
+        forget_models_of(tx.conn(), id).await?;
         let deleted = "DELETE FROM ai_connections WHERE id = $1 RETURNING name";
         let name: String = sqlx::query_scalar(deleted)
             .bind(id.0)

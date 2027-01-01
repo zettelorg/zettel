@@ -3,12 +3,11 @@
 //! The model that comes with the server is open only while it reads, or while it still answers for another one. Otherwise its
 //! memory is for the open pages, and a part of it for the numbers of more pages ([`MeaningMemory::room`]).
 
-use std::collections::HashSet;
 use std::future::pending;
 use std::sync::Arc;
 
 use tokio::time::sleep;
-use zettel_db::meaning::{ModelOfPages, PageReader, PageReaders};
+use zettel_db::meaning::{ModelOfPages, PageReader, PageReaders, Standing};
 use zettel_db::{DbError, in_time};
 use zettel_embed::Embed;
 use zettel_meaning::MadeBy;
@@ -16,7 +15,7 @@ use zettel_meaning::MadeBy;
 use super::opening::{self, ModelSource};
 use super::queue::PATIENCE;
 use super::reader::{Here, Reader};
-use super::readers::{Before, State};
+use super::readers::State;
 use super::remote::Theirs;
 use super::room::MeaningMemory;
 use super::{Shared, worker};
@@ -37,9 +36,9 @@ pub(super) struct Sources {
 pub(super) async fn follow(shared: &Shared) {
     let mut built_in = None;
     loop {
-        let kept = loop {
+        let found = loop {
             match set_up(shared, &mut built_in).await {
-                Ok(kept) => break kept,
+                Ok(found) => break found,
                 Err(error) => {
                     tracing::warn!(
                         ?error,
@@ -52,14 +51,16 @@ pub(super) async fn follow(shared: &Shared) {
         let reads = async {
             match shared.readers.now() {
                 Some(reader) => {
-                    tokio::join!(worker::work(shared, &reader), tidy(shared, &kept));
+                    tokio::join!(worker::work(shared, &reader), keep_tidy(shared, &found));
                 }
                 None => pending().await,
             }
         };
         tokio::select! {
-            () = reads => {}
+            // Whatever is being done is given up first: it may be for somebody to whom nothing goes any more.
+            biased;
             () = shared.readers.again.notified() => {}
+            () = reads => {}
         }
     }
 }
@@ -68,71 +69,63 @@ pub(super) async fn follow(shared: &Shared) {
 /// day when AI is on again.
 struct Found {
     now: PageReader,
-    before: Option<PageReader>,
-    kept: Vec<MadeBy>,
+    earlier: Vec<PageReader>,
+    /// What these have made is not for anybody at the moment, and stays all the same.
+    at_rest: Vec<MadeBy>,
 }
 
 impl Found {
-    fn of(readers: PageReaders, is_ai_on: bool) -> Self {
-        let both = [Some(&readers.now), readers.before.as_ref()];
-        let theirs = both.into_iter().flatten().filter_map(|it| match it {
+    fn of(PageReaders { now, earlier }: PageReaders, is_ai_on: bool) -> Self {
+        if is_ai_on {
+            return Self {
+                now,
+                earlier,
+                at_rest: Vec::new(),
+            };
+        }
+        let at_rest = std::iter::once(&now).chain(&earlier);
+        let at_rest = at_rest.filter_map(|it| match it {
             PageReader::BuiltIn => None,
             PageReader::Theirs(model) => Some(model.tried.made_by()),
         });
-        let kept = theirs.collect();
-        if is_ai_on {
-            let PageReaders { now, before } = readers;
-            return Self { now, before, kept };
-        }
         Self {
+            at_rest: at_rest.collect(),
             now: PageReader::BuiltIn,
-            before: None,
-            kept,
+            earlier: Vec::new(),
         }
     }
 
     fn needs_built_in(&self) -> bool {
-        let is_built_in = |it: &PageReader| matches!(it, PageReader::BuiltIn);
-        is_built_in(&self.now) || self.before.as_ref().is_some_and(is_built_in)
+        let mut all = std::iter::once(&self.now).chain(&self.earlier);
+        all.any(|it| matches!(it, PageReader::BuiltIn))
     }
 }
 
 type BuiltIn = Option<Arc<dyn Embed>>;
 
-/// Gives all whose numbers are of use.
-async fn set_up(shared: &Shared, built_in: &mut BuiltIn) -> Result<Vec<MadeBy>, DbError> {
+async fn set_up(shared: &Shared, built_in: &mut BuiltIn) -> Result<Found, DbError> {
     let sources = &shared.sources;
     let readers = in_time(shared.db.page_readers()).await?;
-    let mut found = Found::of(readers, sources.ways.is_some());
+    let found = Found::of(readers, sources.ways.is_some());
     hold(shared, built_in, found.needs_built_in()).await;
-    let now = reader(shared, built_in.as_ref(), &found.now);
-    let before = found.before.as_ref();
-    let before = before.and_then(|before| reader(shared, built_in.as_ref(), before));
-    let Some(now) = now else {
+    let Some(now) = reader(shared, built_in.as_ref(), &found.now) else {
         shared.readers.set(State::Off);
         shared.make_room(0);
         sources.beside.take(0);
-        return Ok(found.kept);
+        return Ok(found);
     };
-    found.kept.push(now.made_by());
-    found.kept.extend(before.as_ref().map(Reader::made_by));
-    let before = match before {
-        None => None,
-        Some(reader) => {
-            let answers_in = in_time(shared.db.workspaces_read_by(reader.made_by())).await?;
-            let answers_in: HashSet<_> = answers_in.into_iter().collect();
-            Some(Before { reader, answers_in })
-        }
-    };
-    if before.as_ref().is_some_and(|it| it.answers_in.is_empty()) {
-        // The server was stopped after the last workspace, or there were no pages.
-        in_time(shared.db.end_page_reader_before()).await?;
-        shared.readers.again.notify_one();
-    }
+    let earlier = found.earlier.iter();
+    let earlier = earlier.filter_map(|it| reader(shared, built_in.as_ref(), it));
+    let earlier: Vec<Reader> = earlier.collect();
+    let marks: Vec<MadeBy> = earlier.iter().map(Reader::made_by).collect();
+    let all: Vec<MadeBy> = marks.iter().copied().chain([now.made_by()]).collect();
+    let done = in_time(shared.db.workspaces_done(&all)).await?;
+    let standing = Standing::new(now.made_by(), marks, done);
     // What was compared with another model until now is of no use.
     shared.forget_all();
-    shared.readers.set(State::Reads { now, before });
-    Ok(found.kept)
+    let readers = std::iter::once(now).chain(earlier).collect();
+    shared.readers.set(State::Reads { standing, readers });
+    Ok(found)
 }
 
 /// Opens the model that comes with the server or lets go of it, and has the memory for what there is then.
@@ -173,26 +166,51 @@ fn reader(shared: &Shared, built_in: Option<&Arc<dyn Embed>>, of: &PageReader) -
             let ModelOfPages { tried, .. } = &**model;
             let endpoint = shared.sources.ways.as_ref()?.to_model(model);
             let background = (shared.tasks.clone(), shared.stop.clone());
-            let theirs = Theirs::new(tried.clone(), endpoint, background);
+            let theirs = Theirs::new(shared.db.clone(), tried.clone(), endpoint, background);
             Some(Reader::Theirs(Arc::new(theirs)))
         }
     }
 }
 
-/// Takes away what models have made that nobody uses any more.
-async fn tidy(shared: &Shared, kept: &[MadeBy]) {
+/// Takes away what nobody needs any more, again and again until it is gone: now, and whenever a workspace was read to its end.
+async fn keep_tidy(shared: &Shared, found: &Found) {
     loop {
-        match in_time(shared.db.forget_other_page_readers(kept)).await {
-            Ok(true) => {}
-            Ok(false) => return,
+        match tidy(shared, found).await {
+            Ok(()) => shared.readers.tidy.notified().await,
             Err(error) => {
-                // It is tried again when the server starts.
                 tracing::warn!(
                     ?error,
-                    "what another model has made of pages is not taken away"
+                    "what another model has made of pages is not taken away, and the server tries again"
                 );
-                return;
+                sleep(PATIENCE.again).await;
             }
         }
     }
+}
+
+async fn tidy(shared: &Shared, found: &Found) -> Result<(), DbError> {
+    let workspaces = in_time(shared.db.all_workspaces()).await?;
+    for workspace in &workspaces {
+        loop {
+            // Each time anew: it can have been read to its end meanwhile.
+            let mut kept = shared.readers.kept_in(*workspace);
+            kept.extend(&found.at_rest);
+            if !in_time(shared.db.forget_other_page_readers(*workspace, &kept)).await? {
+                break;
+            }
+        }
+    }
+    let of_no_use = shared.readers.of_no_use(&workspaces);
+    let built_in = shared.readers.built_in();
+    let ended = found.earlier.iter().filter(|it| match it {
+        // One that could not be opened answers nowhere.
+        PageReader::BuiltIn => built_in.is_none_or(|it| of_no_use.contains(&it)),
+        PageReader::Theirs(model) => of_no_use.contains(&model.tried.made_by()),
+    });
+    let ended: Vec<&PageReader> = ended.collect();
+    if !ended.is_empty() {
+        in_time(shared.db.end_page_readers(&ended)).await?;
+        shared.readers.again.notify_one();
+    }
+    Ok(())
 }

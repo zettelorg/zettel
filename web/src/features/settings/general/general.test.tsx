@@ -32,6 +32,45 @@ describe("the export", () => {
   );
 });
 
+describe("where the text of the pages goes for search by meaning", () => {
+  const MEANING = `GET ${W}/search/meaning` as const;
+
+  it.each<WorkspaceRole>(["owner", "guest"])("is told to a %s", async (role) => {
+    mockApi({
+      "GET /api/session": () => anaAs(role),
+      [MEANING]: () => ({
+        is_on: true,
+        destination: { origin: "https://api.example.org", place: "outside" },
+        model: "bge-m3",
+      }),
+    });
+    renderApp(path);
+    const section = await screen.findByRole("region", { name: "Search by meaning" });
+    expect(section).toHaveTextContent(
+      "goes to api.example.org, to the model bge-m3, and so does whatever anybody searches for. That is outside of this server",
+    );
+    expect(section).toHaveTextContent("In a space that is closed to the assistant, search finds");
+  });
+
+  it("is nowhere with the model of the server", async () => {
+    mockApi({ "GET /api/session": () => anaAs("member") });
+    renderApp(path);
+    const section = await screen.findByRole("region", { name: "Search by meaning" });
+    expect(section).toHaveTextContent("nothing leaves it for that");
+  });
+
+  it("is not spoken of where no model reads", async () => {
+    const api = mockApi({
+      "GET /api/session": () => anaAs("member"),
+      [MEANING]: () => ({ is_on: false, destination: null, model: null }),
+    });
+    renderApp(path);
+    await screen.findByRole("region", { name: "Export" });
+    await waitFor(() => expect(api.calls(MEANING)).toHaveLength(1));
+    expect(screen.queryByRole("region", { name: "Search by meaning" })).not.toBeInTheDocument();
+  });
+});
+
 describe("the name", () => {
   it("is saved with exactly what was typed, and says so only afterwards", async () => {
     const user = userEvent.setup();

@@ -118,14 +118,33 @@ impl Stage {
         Ok(self.db.enter(&caller, self.world.a.id).await?)
     }
 
+    /// The same of the model that reads now.
+    pub(super) async fn counts_by(
+        &self,
+        meaning: &Meaning,
+        page: PageId,
+    ) -> Result<(usize, usize)> {
+        let now = meaning.shared.readers.now().context("no model reads")?;
+        self.counts_of(meaning, page, now.made_by()).await
+    }
+
     /// How many passages the text of a page has, and what people say about it.
     async fn counts(&self, meaning: &Meaning, page: PageId) -> Result<(usize, usize)> {
+        self.counts_of(meaning, page, of_mock()).await
+    }
+
+    async fn counts_of(
+        &self,
+        meaning: &Meaning,
+        page: PageId,
+        made_by: MadeBy,
+    ) -> Result<(usize, usize)> {
         let text = meaning
-            .scan(self.world.a.id, of_mock())
+            .scan(self.world.a.id, made_by)
             .texts(&[page])
             .await?;
         let comments = meaning
-            .scan(self.world.a.id, of_mock())
+            .scan(self.world.a.id, made_by)
             .comments(&[page])
             .await?;
         let text = text[0].as_ref().context("nobody has read it")?;

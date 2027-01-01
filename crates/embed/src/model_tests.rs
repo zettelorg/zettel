@@ -300,6 +300,10 @@ fn the_ruler_is_this_model() {
     );
     let judged = ruler::judge(&passages, &queries).unwrap();
     assert!((judged.least - ruler::BUILT_IN).abs() < 0.002, "{judged:?}");
-    assert_eq!(judged.right, 14);
+    let judged = ruler::Judgement {
+        least: ruler::BUILT_IN,
+        ..judged
+    };
+    assert_eq!(judged, ruler::Judgement::OF_BUILT_IN);
     assert!(!judged.knows_english_alone());
 }

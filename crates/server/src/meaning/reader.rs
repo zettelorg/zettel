@@ -4,13 +4,14 @@ use std::sync::Arc;
 use std::time::Instant as Clock;
 
 use tokio::time::{Instant, sleep};
+use zettel_api::{PageId, WorkspaceId};
 use zettel_db::DbError;
 use zettel_db::meaning::ReadSpaces;
 use zettel_embed::{Embed, NoVector, Read};
-use zettel_meaning::{MadeBy, QueryVector, Said, ruler};
+use zettel_meaning::{MadeBy, PassageVector, QueryVector, Said, ruler};
 
 use super::NotUnderstood;
-use super::remote::{Stuck, Theirs};
+use super::remote::{Refused, Stuck, Theirs};
 use crate::{Cpu, CpuPanic, Lane};
 
 /// Why nothing can be done at the moment.
@@ -23,15 +24,38 @@ pub(super) enum Trouble {
     Model(NoVector),
     #[error(transparent)]
     Away(#[from] Stuck),
+    /// Nothing goes there any more.
+    #[error("another model was chosen")]
+    NotWanted,
+    /// The page is in the trash, or its space was closed to the assistant, while it was read.
+    #[error("this page is not for the model any more")]
+    NotForIt,
+    /// The model fails at a piece of this page. It is tried again later.
+    #[error("the model fails at a piece of the page")]
+    Piece,
     #[error(transparent)]
     Cpu(#[from] CpuPanic),
+}
+
+impl From<Refused> for Trouble {
+    fn from(refused: Refused) -> Self {
+        match refused {
+            Refused::Stuck(stuck) => Self::Away(stuck),
+            Refused::NotWanted => Self::NotWanted,
+            Refused::NotThisPage => Self::NotForIt,
+            Refused::Database(error) => Self::Database(error),
+        }
+    }
 }
 
 impl Trouble {
     /// Whether nothing else would go any better. Otherwise it is about one page, or one workspace.
     pub(super) fn is_everywhere(&self) -> bool {
         match self {
-            Self::Database(DbError::Unavailable(_)) | Self::Model(_) | Self::Away(_) => true,
+            Self::Database(DbError::Unavailable(_))
+            | Self::Model(_)
+            | Self::Away(_)
+            | Self::NotWanted => true,
             Self::Database(
                 DbError::OutcomeUnknown(_)
                 | DbError::Constraint { .. }
@@ -39,13 +63,34 @@ impl Trouble {
                 | DbError::RefusedNamed { .. }
                 | DbError::Internal(_),
             )
+            | Self::NotForIt
+            | Self::Piece
             | Self::Cpu(_) => false,
         }
     }
 }
 
-/// What came of each of some texts.
-pub(super) type Readings = Vec<Result<Read, NoVector>>;
+/// What came of a text.
+#[derive(Debug)]
+pub(super) enum Reading {
+    Whole(Box<PassageVector>),
+    /// It has more words than the model reads at once.
+    TooLong,
+    /// There never will be numbers for it.
+    LeftOut(NoVector),
+    /// There were none this time, and the model is there. That can pass.
+    Failed,
+}
+
+impl From<Result<Read, NoVector>> for Reading {
+    fn from(read: Result<Read, NoVector>) -> Self {
+        match read {
+            Ok(Read::Whole(vector)) => Self::Whole(vector),
+            Ok(Read::TooLong) => Self::TooLong,
+            Err(error) => Self::LeftOut(error),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(super) enum Reader {
@@ -109,11 +154,15 @@ impl Reader {
         }
     }
 
-    /// Reads pieces of pages. What came of each is in their order.
-    pub(super) async fn read(&self, said: &[Said]) -> Result<Readings, Trouble> {
+    /// Reads pieces of a page. What came of each is in their order.
+    pub(super) async fn read(
+        &self,
+        of: (WorkspaceId, PageId),
+        said: &[Said],
+    ) -> Result<Vec<Reading>, Trouble> {
         match self {
             Self::Here(here) => here.read(said).await,
-            Self::Theirs(theirs) => Ok(theirs.read(said).await?),
+            Self::Theirs(theirs) => Ok(theirs.read(of, said).await?),
         }
     }
 
@@ -140,7 +189,7 @@ impl Reader {
 
 impl Here {
     /// Each in a turn of its own on the processor, so that a question of somebody goes before the next one.
-    async fn read(&self, said: &[Said]) -> Result<Readings, Trouble> {
+    async fn read(&self, said: &[Said]) -> Result<Vec<Reading>, Trouble> {
         let mut readings = Vec::new();
         for said in said {
             let (model, said) = (Arc::clone(&self.model), said.clone());
@@ -154,7 +203,7 @@ impl Here {
             }
             match reading {
                 Err(error @ NoVector::Table(_)) => return Err(Trouble::Model(error)),
-                reading => readings.push(reading),
+                reading => readings.push(reading.into()),
             }
         }
         Ok(readings)

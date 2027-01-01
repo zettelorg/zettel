@@ -6,6 +6,7 @@ mod freshness;
 mod index;
 mod places;
 mod similar;
+mod theirs;
 
 use std::time::Duration;
 

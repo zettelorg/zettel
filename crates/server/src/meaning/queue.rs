@@ -233,6 +233,14 @@ impl Queue {
         self.is_to_find = true;
     }
 
+    /// Another model reads from now on. Whatever waits was waiting for the one before: who has edited a page a moment ago, and what
+    /// could not be read. This one has read none of it, so all of it is compared, and nothing counts as done for waiting.
+    pub(super) fn begin_anew(&mut self) {
+        self.turns.clear();
+        self.workspaces.clear();
+        self.find_all();
+    }
+
     /// How many pages a comparison is asked for: so many that those which cannot be read hide no others.
     pub(super) fn wanted(&self, workspace: WorkspaceId) -> usize {
         let failed = self.workspaces.get(&workspace).map(|it| it.failed.len());
@@ -441,6 +449,24 @@ mod tests {
         assert_eq!(queue.next(now), Step::Find);
         queue.compare(a, now);
         assert!(matches!(queue.next(now), Step::Compare(_)));
+    }
+
+    /// Otherwise a page that was edited a minute ago would count as read by a model that has never seen it.
+    #[tokio::test(start_paused = true)]
+    async fn another_model_waits_for_nothing() {
+        let now = Instant::now();
+        let mut queue = Queue::new(PATIENCE);
+        let a = workspace(1);
+        queue.edited(a, &[page(1)], now);
+        queue.failed(a, page(2), now);
+        queue.begin_anew();
+        assert_eq!(queue.next(now), Step::Find);
+        queue.compare(a, now);
+        assert_eq!(queue.next(now), Step::Compare(a));
+        let found = queue.found(a, vec![page(1), page(2)], now);
+        assert!(!found.is_all_read());
+        assert_eq!(queue.next(now), Step::Read(a, page(1)));
+        assert_eq!(queue.next(now), Step::Read(a, page(2)));
     }
 
     #[tokio::test(start_paused = true)]

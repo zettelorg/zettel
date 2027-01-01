@@ -26,11 +26,11 @@ const AI_IS_OFF: Refusal = Refusal::new(
 
 /// AI is turned on on this server, which does not change while it runs. Only [`on`] makes one.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct AiOn(());
+pub(crate) struct AiOn(());
 
 /// Refuses whatever sends something to a provider, or leads there, where the admin of the server has turned AI off. What
 /// takes something away is still possible.
-pub(super) fn on(state: &AppState) -> Result<AiOn, AppError> {
+pub(crate) fn on(state: &AppState) -> Result<AiOn, AppError> {
     is_on(state.config()).ok_or_else(|| AI_IS_OFF.into())
 }
 
