@@ -31,7 +31,7 @@ Unless [`ZETTEL_MEANING`](configuration.md#zettel_meaning) is `off`, and where t
   than four cores it takes twice as long, because the server rests in between.
 - One search compares as many pages as there is memory for, the last edited first: about 16,000 such pages on a server with 1 GiB, and 65,000 with 4 GiB
   ([`ZETTEL_MEMORY`](configuration.md#zettel_memory)). If somebody can read more than that, their older pages are found by their words alone, and the answer of the search says so.
-- It takes about 16 MB in the database for 10,000 such pages, and as much more in each backup.
+- It takes about 16 MB in the database for 10,000 such pages, and about 13 MB more in each backup.
 
 ## Workspaces
 

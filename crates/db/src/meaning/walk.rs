@@ -15,7 +15,7 @@ use crate::tree::part;
 use crate::{Db, DbError};
 
 /// How many pages are looked at by one statement.
-const PART: i64 = if cfg!(test) { 3 } else { 500 };
+const PART: i64 = 500;
 
 #[derive(FromRow)]
 struct Kept {

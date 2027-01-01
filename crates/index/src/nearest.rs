@@ -68,6 +68,8 @@ pub struct Near {
     pub page: PageId,
     pub cosine: f32,
     pub piece: NearPiece,
+    /// How many words the text of the page has.
+    pub words: u32,
 }
 
 /// What the nearest passage says: whoever cuts the page again finds it by this, unless it was changed.
@@ -114,7 +116,9 @@ impl ReadableView {
         };
         let mut left = pages.as_slice();
         while !left.is_empty() {
-            let some = left.get(..AT_ONCE).unwrap_or(left);
+            let part = left.get(..AT_ONCE).unwrap_or(left);
+            let ids: Vec<PageId> = part.iter().map(|(page, _)| *page).collect();
+            let some = ids.as_slice();
             let texts = passages.of_texts(some)?;
             let some = some.get(..texts.len()).unwrap_or(some);
             let comments = match self.comments {
@@ -125,7 +129,7 @@ impl ReadableView {
             left = left.get(some.len()..).unwrap_or_default();
             let before = found.compared + found.looked_at;
             let read = texts.iter().zip(&comments);
-            let goes_on = some.iter().zip(read).all(|(page, (text, comments))| {
+            let goes_on = part.iter().zip(read).all(|(page, (text, comments))| {
                 found.compare(*page, text.as_deref(), comments.as_deref())
             });
             reading(|| self.effort_of(found.compared + found.looked_at - before))?;
@@ -137,26 +141,32 @@ impl ReadableView {
         Ok(found.best())
     }
 
-    /// The readable pages that the filters let through, the last edited first.
-    fn newest(&self, filters: &Filters) -> Result<Vec<PageId>, Broken> {
+    /// The readable pages that the filters let through, the last edited first, each with the number of its words.
+    fn newest(&self, filters: &Filters) -> Result<Vec<(PageId, u32)>, Broken> {
         match filters.look_in {
             LookIn::Everything => {}
             LookIn::Titles => return Ok(Vec::new()),
         }
-        let mut pages: Vec<(Reverse<Moment>, Key)> = Vec::new();
+        let mut pages: Vec<(Reverse<Moment>, Key, u32)> = Vec::new();
         reading(|| {
             for segment in &self.segments {
                 let docs = filtered(segment, &self.fields, filters)?;
                 let columns = &segment.columns;
-                pages.extend(
-                    docs.iter()
-                        .map(|doc| (Reverse(columns.edited(doc)), columns.key(doc))),
-                );
+                pages.extend(docs.iter().map(|doc| {
+                    (
+                        Reverse(columns.edited(doc)),
+                        columns.key(doc),
+                        columns.words(doc),
+                    )
+                }));
             }
             Ok(())
         })?;
         pages.sort_unstable();
-        Ok(pages.into_iter().map(|(_, key)| page_of(key)).collect())
+        let pages = pages
+            .into_iter()
+            .map(|(_, key, words)| (page_of(key), words));
+        Ok(pages.collect())
     }
 }
 
@@ -188,7 +198,7 @@ impl Found<'_> {
     /// `false` if there is no room for the page, nor for any after it.
     fn compare(
         &mut self,
-        page: PageId,
+        page: (PageId, u32),
         text: Option<&Of<OfText>>,
         comments: Option<&Of<OfComments>>,
     ) -> bool {
@@ -224,7 +234,7 @@ impl Found<'_> {
 
     fn best_of<K>(
         &self,
-        page: PageId,
+        (page, words): (PageId, u32),
         passages: &Of<K>,
         piece: impl Fn(PieceHash<K>) -> NearPiece,
     ) -> Option<Near>
@@ -235,6 +245,7 @@ impl Found<'_> {
             page,
             cosine: self.query.cosine(&passage.vector),
             piece: piece(passage.hash),
+            words,
         });
         all.reduce(nearer)
     }

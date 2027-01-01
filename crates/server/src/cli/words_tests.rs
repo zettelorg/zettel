@@ -327,3 +327,23 @@ fn a_damaged_file_is_named_wherever_it_is() {
         "A file that is on no page: a part of it is missing."
     );
 }
+
+#[test]
+fn meanings_that_cannot_be_read_are_counted_and_are_no_damage() {
+    let found = Verified {
+        meanings: 1200,
+        damaged_meanings: 2,
+        ..FOUND
+    };
+    assert!(found.is_whole(), "the server makes them anew");
+    let said = summary(&found);
+    let counted =
+        "\nPages with something stored for search by meaning: 1,200. Cannot be read: 2.\n";
+    assert!(said.contains(counted), "{said}");
+    assert!(said.ends_with(MEANINGS_ARE_DAMAGED), "{said}");
+    let page = PageId(Uuid::nil());
+    assert_eq!(
+        line(&News::DamagedMeaning { page }),
+        "Page 00000000-0000-0000-0000-000000000000: what is stored of its meaning for search cannot be read."
+    );
+}

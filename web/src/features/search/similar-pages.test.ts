@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import type { SearchRequest, SearchResponse } from "@/api/types";
+import type { SearchRequest, SearchResponse, WorkspaceEvent } from "@/api/types";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { aNode } from "@/test/pages";
@@ -86,4 +86,69 @@ it("says nothing when it fails", async () => {
   await vi.waitFor(() => expect(failed).toBe(1));
   expect(similar.answer()).toBeNull();
   expect(changes).not.toHaveBeenCalled();
+});
+
+describe("what is shown does not outlive the right to it", () => {
+  async function shown() {
+    const all = setUp();
+    all.similar.ask(asking("warm meal"));
+    await vi.waitFor(() => expect(all.sent).toHaveLength(1));
+    all.answer("warm meal");
+    await vi.waitFor(() => expect(all.similar.answer()).not.toBeNull());
+    return all;
+  }
+  const losses: WorkspaceEvent[] = [
+    { type: "pages_removed", page_ids: [soup.id] },
+    { type: "access_changed" },
+    { type: "tree_changed" },
+    { type: "spaces_changed" },
+    { type: "resync" },
+    { type: "ready" },
+  ];
+
+  it.each(losses)("after $type it is gone at once, and is asked for again", async (event) => {
+    const { similar, changes, sent, answer } = await shown();
+    changes.mockClear();
+    similar.heard(event);
+    expect(similar.answer()).toBeNull();
+    expect(changes).toHaveBeenCalledOnce();
+    similar.ask(asking("warm meal"));
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(similar.answer()).toBeNull();
+    answer("warm meal");
+    await vi.waitFor(() => expect(similar.answer()).not.toBeNull());
+  });
+
+  it("an answer that was on its way is not shown", async () => {
+    const { similar, changes, sent, answer } = setUp();
+    similar.ask(asking("warm meal"));
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    similar.heard({ type: "pages_removed", page_ids: [soup.id] });
+    answer("warm meal");
+    await vi.waitFor(() => expect(changes).toHaveBeenCalledOnce());
+    similar.ask(asking("cold meal"));
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    answer("cold meal");
+    await vi.waitFor(() => expect(similar.answer()).not.toBeNull());
+    expect(similar.answer()?.question).toBe(questionKey(asking("cold meal")));
+  });
+
+  it("what other people do otherwise changes nothing", async () => {
+    const { similar } = await shown();
+    similar.heard({ type: "pages_removed", page_ids: [testId("PageId", 9)] });
+    similar.heard({ type: "pages_changed", page_ids: [soup.id] });
+    similar.heard({ type: "tags_changed" });
+    expect(similar.answer()).not.toBeNull();
+  });
+
+  it("its pages are known for as long as they are shown", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { client } = await shown();
+      vi.advanceTimersByTime(60 * 60_000);
+      expect(new TextHits(client, family).kept()).toEqual(new Set([soup.id]));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -6,13 +6,14 @@ use anyhow::{Context as _, Result};
 use axum::http::Method;
 use serde_json::{Value, json};
 use zettel_api::{
-    Emphasis, FoundIn, IndexState, MeaningState, PageId, SearchCertainty, SearchHit, SearchReason,
-    SearchResponse, TokenScope,
+    Block, BlockContent, Edge, Emphasis, FoundIn, HeadingLevel, IndexState, Inline, MeaningState,
+    PageId, SearchCertainty, SearchHit, SearchReason, SearchResponse, TokenScope,
 };
 use zettel_db::Db;
 use zettel_embed_mock::MockModel;
+use zettel_meaning::MOST_PIECES;
 use zettel_server::{Cpu, Meaning, Search};
-use zettel_test_support::fixtures::{Actor, Comments, Tree, words};
+use zettel_test_support::fixtures::{Actor, Bodies, Comments, Tree, paragraph, words};
 use zettel_test_support::{Seen, until, until_seen};
 
 use super::{Library, query, with};
@@ -317,6 +318,82 @@ async fn copies_take_one_place() -> Result<()> {
     let similar = library.ask(&member, &typed("sick calls")).await?.similar;
     assert_eq!(similar.len(), 2, "{similar:?}");
     assert!(ids(&similar).contains(&other));
+    library.close().await
+}
+
+/// Notes that are made of one template, more than are looked at at once.
+#[tokio::test]
+async fn many_copies_take_one_place_as_well() -> Result<()> {
+    let library = Library::new().await?;
+    let team = library.pages.team.top();
+    for week in 1..=12 {
+        library
+            .page(team, &format!("Week {week}"), &["Ill calls."])
+            .await?;
+    }
+    let text = "Unwell calls, and then more about other things.";
+    let other = library.page(team, "Doctors", &[text]).await?;
+    let library = Understood::of(library).await?;
+    let member = library.library.member().clone();
+    let similar = library.ask(&member, &typed("sick calls")).await?.similar;
+    assert_eq!(similar.len(), 2, "{similar:?}");
+    assert_eq!(similar[1].id, other, "the copies are nearer");
+    library.close().await
+}
+
+/// Of a long page the beginning is read to show it. What is said of all of it is about all of it.
+#[tokio::test]
+async fn the_end_of_a_long_page_counts() -> Result<()> {
+    let library = Library::new().await?;
+    let team = library.pages.team.top();
+    let more = "flower ".repeat(200);
+    let mut lines = vec!["Ill calls."];
+    lines.extend([more.as_str(); 60]);
+    let page = library.page(team, "Absence", &lines).await?;
+    let library = Understood::of(library).await?;
+    let member = library.library.member().clone();
+    let similar = library
+        .ask(&member, &typed("sick calls absence"))
+        .await?
+        .similar;
+    let hit = similar
+        .iter()
+        .find(|hit| hit.id == page)
+        .context("not there")?;
+    assert_eq!(hit.words, 12_002);
+    library.close().await
+}
+
+/// The last piece that a model reads, of a page that has more: its snippet does not say that the page ends there.
+#[tokio::test]
+async fn a_page_goes_on_after_what_a_model_reads() -> Result<()> {
+    let library = Library::new().await?;
+    let page = library.page(library.pages.team.top(), "Days", &[]).await?;
+    let sections = (1..=MOST_PIECES + 1).flat_map(|day| {
+        let heading = Inline::Text {
+            text: format!("Day {day}"),
+            marks: Vec::new(),
+        };
+        let heading = BlockContent::Heading {
+            level: HeadingLevel::Two,
+            text: vec![heading],
+        };
+        let text = if day == MOST_PIECES {
+            "Ill calls."
+        } else {
+            "Rain."
+        };
+        [Block::new(heading), paragraph(text)]
+    });
+    let bodies = Bodies::new(&library.db, &library.world.a).await?;
+    bodies.write(page, &sections.collect::<Vec<_>>()).await?;
+    let library = Understood::of(library).await?;
+    let member = library.library.member().clone();
+    let similar = library.ask(&member, &typed("sick calls")).await?.similar;
+    let snippet = similar.first().and_then(|hit| hit.snippet.as_ref());
+    let snippet = snippet.context("nothing is near")?;
+    assert_eq!(snippet.parts[0].text, "Ill calls.");
+    assert_eq!((snippet.start, snippet.end), (Edge::Cut, Edge::Cut));
     library.close().await
 }
 

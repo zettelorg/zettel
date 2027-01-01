@@ -7,7 +7,7 @@ use zettel_api::{
 use zettel_db::Way;
 use zettel_db::search::FoundPage;
 use zettel_index::NearPiece;
-use zettel_meaning::{Kind, MOST_PIECES, Piece, PieceHash, cut, cut_comment};
+use zettel_meaning::{Kind, Piece, PieceHash, cut, cut_comment};
 use zettel_text::{Block, BlockKind, SnippetWidth, beginning};
 
 use super::hits::{edge, parts};
@@ -18,6 +18,8 @@ pub(super) struct Similar {
     /// What people say about it, if that is what is near.
     pub(super) said: Vec<String>,
     pub(super) piece: NearPiece,
+    /// How many words the index has counted in all of its text, of which `found` has the beginning.
+    pub(super) words: u32,
 }
 
 /// Where a piece is on its page, and how it begins.
@@ -27,11 +29,17 @@ struct Shown {
 }
 
 pub(super) fn hit(similar: Similar) -> SearchHit {
-    let Similar { found, said, piece } = similar;
+    let Similar {
+        found,
+        said,
+        piece,
+        words: indexed,
+    } = similar;
     let title = found.node.title.as_str();
     let (shown, usual) = match piece {
         NearPiece::Text(hash) => {
-            let pieces = cut(title, found.text.lines()).take(MOST_PIECES);
+            // Not only those that a model reads: what comes after the last of them says that the text goes on.
+            let pieces = cut(title, found.text.lines());
             (of_piece(pieces, hash), FoundIn::Text)
         }
         NearPiece::Comment(hash) => {
@@ -70,7 +78,7 @@ pub(super) fn hit(similar: Similar) -> SearchHit {
         certainty: SearchCertainty::Guessed,
         coverage: SearchCoverage::Whole,
         found_in: vec![shown.found_in],
-        words: u32::try_from(words).unwrap_or(u32::MAX),
+        words: u32::try_from(words).unwrap_or(u32::MAX).max(indexed),
         url,
     };
     SearchHit::new(node, by)

@@ -112,6 +112,19 @@ describe("pages that say the same in other words", () => {
     expect(drawn()).toEqual(["near:06", "near:08"]);
   });
 
+  it("leave the list when their page is taken from the reader", () => {
+    const { model, near, texts, answer, pass, drawn } = typed("budget", [[aHit(leave)], ready]);
+    model.setLists(lists({}, [budget, leave]));
+    model.type("sick calls");
+    answer("sick calls");
+    texts.found([], ready);
+    pass(NEAR_AFTER_MS);
+    near.found([like(leave), like(doctor)]);
+    expect(drawn()).toEqual(["near:06", "near:08"]);
+    model.setLists(lists({}, [budget]));
+    expect(drawn()).toEqual(["near:08"]);
+  });
+
   it("stay below the rows that somebody asks for", () => {
     const { model, near, texts, pass, drawn } = typed("budget", [
       [aHit(minutes)],

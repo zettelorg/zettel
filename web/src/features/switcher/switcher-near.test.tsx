@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import type { SearchRequest } from "@/api/types";
@@ -75,4 +75,44 @@ it("says nothing when the server cannot tell", async () => {
   await waitFor(() => expect(app.queryClient.isFetching()).toBe(0));
   expect(options()).toHaveLength(1);
   expect(screen.queryByRole("group", { name: "Similar pages" })).toBeNull();
+});
+
+it("takes a page off the screen that its reader may not open any more, also one that no tree has", async () => {
+  let isTaken = false;
+  const { user, say, asked } = await searching(({ typing }) =>
+    typing === "complete"
+      ? found([], { meaning: "ready", similar: isTaken ? [] : [like] })
+      : found([], { meaning: "not_asked" }),
+  );
+  await user.paste("sick calls");
+  await screen.findByRole("group", { name: "Similar pages" });
+  const before = asked.length;
+  isTaken = true;
+  act(() => say({ type: "access_changed" }));
+  // At once, and not when the next answer comes.
+  expect(screen.queryByRole("group", { name: "Similar pages" })).toBeNull();
+  await waitFor(() => expect(asked.length).toBeGreaterThan(before));
+  await waitFor(() => expect(screen.getAllByText(/^Nothing found for/)).not.toHaveLength(0));
+});
+
+it("says nothing when the server cannot tell the second time", async () => {
+  let complete = 0;
+  const app = await openSwitcher({
+    more: {
+      [`POST ${W}/search`]: ({ body }) => {
+        if (body.typing !== "complete") return found([aHit(minutes)], { meaning: "not_asked" });
+        if (body.text === "sick calls") complete += 1;
+        return complete === 2
+          ? apiFailure("unavailable")
+          : found([aHit(minutes)], { meaning: "ready", similar: [like] });
+      },
+    },
+  });
+  await app.user.paste("sick calls");
+  await screen.findByRole("group", { name: "Similar pages" });
+  await app.user.keyboard("s{Backspace}");
+  await waitFor(() => expect(complete).toBe(2));
+  await waitFor(() => expect(app.queryClient.isFetching()).toBe(0));
+  expect(screen.queryByRole("group", { name: "Similar pages" })).toBeNull();
+  expect(screen.queryAllByText("Something went wrong on the server. Try again.")).toEqual([]);
 });

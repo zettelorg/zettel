@@ -233,7 +233,7 @@ used for the longest time.
 | Name                               | What it holds                     | Used by                                   |
 | ---------------------------------- | --------------------------------- | ----------------------------------------- |
 | `tests-…`, `clippy-…`, `docs-…`, … | `target/`, as cargo left it       | `$/.github/actions/setup` with `compiled` |
-| `model-…`                          | the model of `meaning`, 230 MB    | `meaning`                                 |
+| `model-…`                          | the model of `meaning`, 230 MB    | `meaning`, `image`, `layers`              |
 | `buildkit-…`, `index-buildkit-…`   | the layers of the container image | `image`, `layers`                         |
 
 **Only `main` writes them.** Everybody else reads what `main` has, so a branch compiles what is different from `main`, and

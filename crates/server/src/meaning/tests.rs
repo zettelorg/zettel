@@ -286,6 +286,7 @@ async fn without_a_model_nothing_is_known_and_nothing_is_read() -> Result<()> {
     let meaning = stage.meaning();
     let nowhere = tempfile::tempdir()?;
     meaning.begin(ModelSource::Folder(nowhere.path().to_owned()));
+    until("the model cannot be opened", async || Ok(meaning.is_off())).await?;
     let asked = meaning.query(UserId::generate(), "soup".to_owned()).await;
     assert!(matches!(asked, Err(NotUnderstood::NotReady)), "{asked:?}");
     let found = meaning
@@ -502,5 +503,33 @@ async fn whoever_asks_a_lot_keeps_nobody_else_waiting() -> Result<()> {
     assert!(order.iter().all(|(_, is_read)| *is_read));
     let place = order.iter().position(|(asker, _)| *asker == one);
     assert!(place < Some(3), "{place:?}");
+    stage.end(meaning).await
+}
+
+/// A page whose numbers are damaged, and Postgres does not take them away: the others are compared all the same, and it is
+/// read again.
+#[tokio::test]
+async fn what_is_damaged_and_stays_is_in_nobodys_way() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (workspace, p) = (stage.world.a.id, &stage.pages);
+    let meaning = stage.started(&Arc::new(MockModel::new())).await?;
+    for sql in [
+        "CREATE FUNCTION stays() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'it stays'; END $$",
+        "CREATE TRIGGER stays BEFORE DELETE ON page_meaning FOR EACH ROW EXECUTE FUNCTION stays()",
+    ] {
+        stage.test_db.run(sql, &[]).await?;
+    }
+    let damage = "UPDATE page_meaning SET of_text = set_byte(of_text, 30, get_byte(of_text, 30) # 1) WHERE page_id = $1::uuid";
+    stage.test_db.run(damage, &[&p.child.0.to_string()]).await?;
+    let found = meaning
+        .scan(workspace)
+        .texts(&[p.child, p.extended])
+        .await?;
+    assert!(found[0].is_none() && found[1].is_some());
+    until("it was read again", async || {
+        let found = meaning.scan(workspace).texts(&[p.child]).await?;
+        Ok(found[0].is_some())
+    })
+    .await?;
     stage.end(meaning).await
 }

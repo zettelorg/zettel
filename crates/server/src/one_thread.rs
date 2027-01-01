@@ -24,14 +24,23 @@ mod unix {
     /// Fails if it cannot be done. **The server must not go on then**: what Rust does before it replaces a program has made a
     /// closed pipe deadly for this one, and the next line of the log could end it.
     pub(crate) fn begin_again_with_one() -> anyhow::Result<()> {
-        let is_off = |value: &OsStr| matches!(value.to_str().map(str::trim), Some("off" | "false"));
         let is_server = std::env::args_os().len() == 1;
-        let is_off = std::env::var_os("ZETTEL_MEANING").is_some_and(|value| is_off(&value));
-        let has_model = std::env::var_os("ZETTEL_MEANING_MODEL").is_some();
-        if !is_server || is_off || !has_model || std::env::var_os("RTEN_NUM_THREADS").is_some() {
+        let (meaning, model, threads) = (
+            std::env::var_os("ZETTEL_MEANING"),
+            std::env::var_os("ZETTEL_MEANING_MODEL"),
+            std::env::var_os("RTEN_NUM_THREADS"),
+        );
+        if !is_server || !is_needed(meaning.as_deref(), model.as_deref(), threads.as_deref()) {
             return Ok(());
         }
         replace_with(&std::env::current_exe().context(AGAIN)?)
+    }
+
+    /// An empty variable counts as one that is not set, as everywhere.
+    fn is_needed(meaning: Option<&OsStr>, model: Option<&OsStr>, threads: Option<&OsStr>) -> bool {
+        let is_set = |value: &OsStr| value.to_str().is_none_or(|value| !value.trim().is_empty());
+        let is_off = |value: &OsStr| matches!(value.to_str().map(str::trim), Some("off" | "false"));
+        model.is_some_and(is_set) && !threads.is_some_and(is_set) && !meaning.is_some_and(is_off)
     }
 
     /// It only returns if it has failed.
@@ -43,6 +52,22 @@ mod unix {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn an_empty_variable_is_one_that_is_not_set() {
+            let is_needed = |[meaning, model, threads]: [&str; 3]| {
+                is_needed(
+                    Some(OsStr::new(meaning)),
+                    Some(OsStr::new(model)),
+                    Some(OsStr::new(threads)),
+                )
+            };
+            assert!(is_needed(["", "/model", ""]) && is_needed(["on", "/model", " "]));
+            assert!(!is_needed(["", "", ""]) && !is_needed(["on", " ", ""]));
+            assert!(!is_needed(["", "/model", "4"]) && !is_needed(["off", "/model", ""]));
+            assert!(super::is_needed(None, Some(OsStr::new("/model")), None));
+            assert!(!super::is_needed(None, None, None));
+        }
 
         #[test]
         fn whoever_cannot_begin_again_ends_and_says_what_to_do() {

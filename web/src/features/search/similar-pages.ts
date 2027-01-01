@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { MeaningState, SearchHit, WorkspaceId } from "@/api/types";
+import type { MeaningState, SearchHit, WorkspaceEvent, WorkspaceId } from "@/api/types";
 
 import { asRequest, questionKey, type TextQuestion } from "./text-hits";
 
@@ -15,12 +15,37 @@ export interface SimilarAnswer {
 }
 
 /**
+ * After which events somebody may be able to open less than before, whatever page it is. The access of
+ * any can be another one, and after a gap in the connection nobody knows what was missed.
+ */
+const mayTakeAway = {
+  access_changed: true,
+  tree_changed: true,
+  spaces_changed: true,
+  ready: true,
+  resync: true,
+  pages_changed: false,
+  members_changed: false,
+  workspace_changed: false,
+  favorites_changed: false,
+  inbox_changed: false,
+  tags_changed: false,
+  values_changed: false,
+  properties_changed: false,
+} as const satisfies Record<Exclude<WorkspaceEvent["type"], "pages_removed">, boolean>;
+
+/**
  * The pages that say what somebody looks for in other words, for a server that knows what pages
  * mean. It takes the server longer than words do, so it is asked once the typing has rested, and
  * by a request of its own: what the words find waits for nothing.
  *
  * Its answers are kept beside those of `TextHits`, by the same key: what takes a page out of those,
  * or forgets them all, does so here.
+ *
+ * **No page is shown that its reader may not open any more**, whether this browser knows the page
+ * otherwise or not: a row of a database is in no tree. So whatever says that somebody can open
+ * less takes the whole answer away (`heard`), also one that is on its way, and it is asked for
+ * anew.
  */
 export class SimilarPages {
   readonly #client: QueryClient;
@@ -56,6 +81,25 @@ export class SimilarPages {
     if (question !== null) void this.#send(question, wanted);
   }
 
+  /** Something has changed in the workspace. */
+  heard(event: WorkspaceEvent): void {
+    if (event.type !== "pages_removed") {
+      if (mayTakeAway[event.type]) this.#anew();
+      return;
+    }
+    const gone = new Set(event.page_ids);
+    // What is on its way can have been found before the page was taken away.
+    const isFlying = this.#flying !== null;
+    if (isFlying || this.#answer?.hits.some(({ id }) => gone.has(id)) === true) this.#anew();
+  }
+
+  /** Forgets the answer. Whoever shows it asks again. */
+  #anew(): void {
+    if (this.#wanted === null) return;
+    this.ask(null);
+    for (const listener of this.#listeners) listener();
+  }
+
   async #send(question: TextQuestion, wanted: string | null): Promise<void> {
     // The words are whole now: a beginning of one means nothing.
     const body = { ...asRequest(question, null), typing: "complete" as const };
@@ -75,7 +119,12 @@ export class SimilarPages {
           return { question: questionKey(question), hits, meaning };
         },
         staleTime: 0,
+        // `TextHits.kept` finds these pages in the cache, until `TextHits.forget` takes them out.
+        gcTime: Infinity,
         retry: false,
+        // Nothing is said of a failure, also where an earlier answer is kept. Only the dialog that
+        // asks to sign in opens.
+        meta: { handles: "form" },
       });
       if (wanted !== this.#wanted) return;
       this.#answer = answer;

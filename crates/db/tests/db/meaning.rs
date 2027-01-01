@@ -54,6 +54,17 @@ impl Library {
             .await?)
     }
 
+    /// By all parts.
+    async fn damaged(&self) -> Result<Vec<PageId>> {
+        let (db, workspace) = (&self.stage.db, self.stage.world.a.id);
+        let (mut after, mut damaged) = (None, Vec::new());
+        while let Some((last, some)) = db.damaged_meanings(workspace, after).await? {
+            after = Some(last);
+            damaged.extend(some);
+        }
+        Ok(damaged)
+    }
+
     async fn to_read(&self, page: PageId) -> Result<PageToRead> {
         let db = &self.stage.db;
         let read = db.page_to_read(self.stage.world.a.id, page, made_by("one"));
@@ -218,8 +229,7 @@ async fn what_is_stored_has_no_word_of_the_page_and_is_known_when_it_is_damaged(
     for (found, read) in read {
         assert_eq!(read.is_err(), found == page);
     }
-    let found = db.damaged_meanings(a, None).await?;
-    assert!(found.is_some_and(|(_, damaged)| damaged.len() <= 1));
+    assert_eq!(library.damaged().await?, [page]);
     let read = library.to_read(page).await?;
     assert!(!read.is_read && read.before.is_none());
     db.forget_meanings(a, &[page]).await?;
@@ -259,27 +269,42 @@ async fn numbers_come_in_parts_of_so_many_bytes() -> Result<()> {
     library.stage.close().await
 }
 
-/// See `Halves` in `meaning/walk.rs`.
+/// See `Halves` in `meaning/walk.rs`. There are more pages than one statement looks at, and something is lost at both ends.
 #[tokio::test]
 async fn whatever_the_disk_has_lost_is_named_and_the_others_are_looked_at() -> Result<()> {
     let library = Library::new().await?;
     let (stage, page) = (&library.stage, library.stage.pages.child);
     let (db, a) = (&stage.db, stage.world.a.id);
     let tree = Tree::new(&stage.test_db, &stage.world.a);
-    tree.many(stage.pages.root, 100).await?;
+    tree.many(stage.pages.root, 600).await?;
     for page in library.unread("one").await? {
         library.read(page).await?;
     }
     library.read(page).await?;
     assert_eq!(library.unread("one").await?, []);
+    let mut ids = library.stage.test_db.texts(
+        "SELECT id::text FROM pages WHERE workspace_id = $1::uuid AND trashed_at IS NULL ORDER BY id",
+        &[&a.0.to_string()],
+    ).await?.into_iter().flatten().map(|id| Ok(PageId(id.parse()?))).collect::<Result<Vec<_>>>()?;
+    let second_part = ids.split_off(500);
     stage.test_db.break_block("page_meaning", 0).await?;
+    // They were read from the last one to the first, so this is one of those that come last.
+    let near_the_end = "SELECT (pg_relation_size('page_meaning') / 8192 - 3)::text";
+    let near_the_end = stage.test_db.texts(near_the_end, &[]).await?;
+    let near_the_end = near_the_end[0].as_ref().context("no size")?.parse()?;
+    stage
+        .test_db
+        .break_block("page_meaning", near_the_end)
+        .await?;
     let lost = library.unread("one").await?;
-    assert!(!lost.is_empty() && lost.len() < 60, "{}", lost.len());
-    let (mut after, mut damaged) = (None, Vec::new());
-    while let Some((last, some)) = db.damaged_meanings(a, after).await? {
-        after = Some(last);
-        damaged.extend(some);
+    assert!(lost.len() > 10 && lost.len() < 90, "{}", lost.len());
+    for part in [&ids, &second_part] {
+        assert!(
+            lost.iter().any(|page| part.contains(page)),
+            "only one part has lost something"
+        );
     }
+    let damaged = library.damaged().await?;
     let set = |pages: &[PageId]| pages.iter().copied().collect::<HashSet<_>>();
     assert_eq!(set(&damaged), set(&lost));
     let read = db.page_to_read(a, lost[0], made_by("one")).await?;

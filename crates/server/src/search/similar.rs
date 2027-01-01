@@ -299,10 +299,39 @@ async fn hits_of(
     let confirmed = db.confirm(scope, &wanted.filters, &ids).await?;
     let confirmed: HashSet<PageId> = confirmed.iter().map(|page| page.id()).collect();
     let shown = others.into_iter().filter(|it| confirmed.contains(&it.page));
-    let shown: Vec<Near> = shown
-        .take(SearchResponse::MAX_SIMILAR * 2)
-        .copied()
-        .collect();
+    let shown: Vec<Near> = shown.copied().collect();
+    let mut said = HashSet::new();
+    let mut hits = Vec::new();
+    // Twice as many as are shown, and the next ones only if most of these say the same.
+    for some in shown.chunks(SearchResponse::MAX_SIMILAR * 2) {
+        let is_new = |hit: &SearchHit| match &hit.snippet {
+            Some(snippet) => {
+                let parts = snippet.parts.iter().map(|part| part.text.as_str());
+                said.insert((snippet.heading.clone(), parts.collect::<String>()))
+            }
+            None => true,
+        };
+        hits.extend(
+            read_hits(state, scope, some)
+                .await?
+                .into_iter()
+                .filter(is_new),
+        );
+        if hits.len() >= SearchResponse::MAX_SIMILAR {
+            break;
+        }
+    }
+    hits.truncate(SearchResponse::MAX_SIMILAR);
+    Ok(hits)
+}
+
+/// What is said of these pages, for whoever may see them.
+async fn read_hits(
+    state: &AppState,
+    scope: &Scope,
+    shown: &[Near],
+) -> Result<Vec<SearchHit>, AppError> {
+    let db = state.db();
     let ids: Vec<PageId> = shown.iter().map(|near| near.page).collect();
     let by_comment = shown.iter().filter(|near| match near.piece {
         NearPiece::Comment(_) => true,
@@ -314,27 +343,18 @@ async fn hits_of(
         async { Ok(super::flow::said_about(state, scope, &by_comment).await?) },
     )?;
     let mut found: HashMap<_, FoundPage> = found.into_iter().map(|it| (it.node.id, it)).collect();
-    let pages = shown.into_iter().filter_map(|near| {
+    let pages = shown.iter().filter_map(|near| {
         Some(Similar {
             found: found.remove(&near.page)?,
             said: said.remove(&near.page).unwrap_or_default(),
             piece: near.piece,
+            words: near.words,
         })
     });
     let pages: Vec<Similar> = pages.collect();
     let cpu = &state.search().shared.cpu;
     let hits = cpu.run(Lane::Search, move || pages.into_iter().map(hit).collect());
-    let mut hits: Vec<SearchHit> = hits.await?;
-    let mut said = HashSet::new();
-    hits.retain(|hit| match &hit.snippet {
-        Some(snippet) => {
-            let parts = snippet.parts.iter().map(|part| part.text.as_str());
-            said.insert((snippet.heading.clone(), parts.collect::<String>()))
-        }
-        None => true,
-    });
-    hits.truncate(SearchResponse::MAX_SIMILAR);
-    Ok(hits)
+    Ok(hits.await?)
 }
 
 /// What is shown, or nothing: a search that has found words is an answer, whatever happens here.

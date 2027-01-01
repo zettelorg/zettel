@@ -269,21 +269,23 @@ impl Meaning {
         let decode = move || Decoded::of(&stored, made_by);
         let decoded = self.shared.cpu.run(Lane::Search, decode).await?;
         if !decoded.damaged.is_empty() {
-            self.make_anew(workspace, &decoded.damaged).await?;
+            self.make_anew(workspace, &decoded.damaged).await;
         }
         Ok(decoded)
     }
 
-    /// What is stored of these is not what was written.
-    async fn make_anew(&self, workspace: WorkspaceId, pages: &[PageId]) -> Result<(), DbError> {
+    /// What is stored of these is not what was written. Whoever searches gets the others, also if Postgres cannot take it away:
+    /// what the model makes of the page is written over it.
+    async fn make_anew(&self, workspace: WorkspaceId, pages: &[PageId]) {
         tracing::warn!(
             count = pages.len(),
             "what is stored of the meaning of some pages is damaged, and is made anew"
         );
-        self.shared.db.forget_meanings(workspace, pages).await?;
+        if let Err(error) = self.shared.db.forget_meanings(workspace, pages).await {
+            tracing::warn!(?error, "what is damaged cannot be taken away");
+        }
         self.shared.queue().edited(workspace, pages, now());
         self.shared.more.notify_one();
-        Ok(())
     }
 
     /// Whether every workspace was compared with the database, and nothing waits. The page that is being read at this moment

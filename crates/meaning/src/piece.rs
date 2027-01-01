@@ -105,6 +105,11 @@ impl Said {
             above: above.to_owned(),
             text: text.to_owned(),
         };
+        // A heading with nothing below it, or a title alone: a half without a word would get numbers that mean nothing.
+        if self.text.is_empty() {
+            let (first, rest) = split_in_half(&self.above)?;
+            return Some([part("", first), part("", rest)]);
+        }
         let halves = split_in_half(&self.text);
         // What stands above is of use only beside a text that is longer.
         let is_much = self.above.len() >= self.text.len() || halves.is_none();
@@ -134,7 +139,8 @@ impl fmt::Debug for Said {
     }
 }
 
-/// Stands for all that a piece says. It is compared only inside of one page, and 16 bytes are enough for that.
+/// Stands for all that a piece says. It is compared inside of one page, to find a piece again, and between the pages that one
+/// search finds near, to show one of several copies. 16 bytes are enough for both.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PieceHash<K>([u8; 16], PhantomData<K>);
 
@@ -188,6 +194,7 @@ mod tests {
             for most in [1, 7, 40] {
                 let mut parts = Vec::new();
                 divide(said.clone(), most, &mut parts);
+                assert!(parts.iter().all(|part| !part.to_string().is_empty()));
                 let text: String = parts.iter().map(|part| part.text.as_str()).collect();
                 let mut text = text.chars();
                 let is_there = letters(&lines.concat())

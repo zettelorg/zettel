@@ -139,6 +139,10 @@ fn page(number: u32) -> impl Strategy<Value = Read> {
                 space,
                 tags: vec![tag],
                 edited,
+                blocks: vec![
+                    String::new(),
+                    "word ".repeat(usize::try_from(number % 4).unwrap()),
+                ],
                 comments: vec!["Something".to_owned(); said.len()],
                 ..Sheet::new(number, "A page")
             },
@@ -242,6 +246,7 @@ fn by_hand(
                     page: PageId(id(page.sheet.number)),
                     cosine,
                     piece,
+                    words: page.sheet.number % 4,
                 });
             }
         }

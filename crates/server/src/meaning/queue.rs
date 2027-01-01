@@ -223,15 +223,24 @@ impl Queue {
     /// What a comparison has found, the last edited first. If it is as many as were [`wanted`](Self::wanted), there can be
     /// more.
     pub(super) fn found(&mut self, workspace: WorkspaceId, pages: Vec<PageId>, now: Instant) {
-        let compared = self.patience.compared;
+        let Patience {
+            compared, quiet, ..
+        } = self.patience;
         let is_more = pages.len() >= self.wanted(workspace);
         let waiting = self.of(workspace);
         waiting.uncompared = 0;
-        waiting.compare(if is_more { now } else { now + compared });
         // Somebody is writing there, or it waits for another try.
         let known =
             |page: &PageId| waiting.edited.contains_key(page) || waiting.failed.contains_key(page);
-        waiting.found = pages.into_iter().filter(|page| !known(page)).collect();
+        let found: VecDeque<PageId> = pages.into_iter().filter(|page| !known(page)).collect();
+        let again = match (is_more, found.is_empty()) {
+            (true, false) => now,
+            // All of them wait already, and whoever asks at once is told of the same ones.
+            (true, true) => now + quiet,
+            (false, _) => now + compared,
+        };
+        waiting.found = found;
+        waiting.compare(again);
     }
 
     /// The workspace could not be compared, and that is not because everything is away.
@@ -356,6 +365,22 @@ mod tests {
             read += u32::from(matches!(queue.next(now), Step::Read(..)));
         }
         assert_eq!(read, 5);
+    }
+
+    /// Somebody changes as many pages as are known by name, while there is always more to compare.
+    #[tokio::test(start_paused = true)]
+    async fn nobody_compares_again_at_once_for_pages_that_are_being_edited() {
+        let now = Instant::now();
+        let mut queue = Queue::new(PATIENCE);
+        let a = workspace(1);
+        let many: Vec<PageId> = (0..4).map(page).collect();
+        assert_eq!(many.len(), MOST);
+        queue.found(a, vec![], now);
+        queue.edited(a, &many, now);
+        queue.compare(a, now);
+        assert_eq!(queue.next(now), Step::Compare(a));
+        queue.found(a, many, now);
+        assert_eq!(queue.next(now), Step::Wait(Some(now + PATIENCE.quiet)));
     }
 
     #[tokio::test(start_paused = true)]
