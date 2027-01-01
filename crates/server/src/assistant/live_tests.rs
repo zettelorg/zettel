@@ -35,6 +35,7 @@ fn half_a_mark_is_not_shown() {
         ("On the third [", "On the third "),
         ("[[s1]] and [[s2]]", "[[s1]] and [[s2]]"),
         ("[[s1]] and [[", "[[s1]] and "),
+        ("[[s1]] and [", "[[s1]] and "),
         // Two pages in one mark.
         ("On the third [[s1, s2]].", "On the third [[s1, s2]]."),
         ("On the third [[s1, s", "On the third "),

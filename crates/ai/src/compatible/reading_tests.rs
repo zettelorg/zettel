@@ -106,6 +106,55 @@ fn calls_are_put_together_however_they_come() {
         assert_eq!(heard.calls(), two, "{events:?}");
     }
 
+    // Without ids: whole ones in one event, the same tool twice, one without arguments before another, and a name that is said
+    // in every piece of a call.
+    let event = |calls: Value| json!({ "choices": [{ "delta": { "tool_calls": calls }, "finish_reason": "tool_calls" }] });
+    let piece = |name: &str, arguments: Value| json!({ "index": 0, "function": { "name": name, "arguments": arguments } });
+    let page = |number: u32| format!("{{\"page\":{number}}}");
+    for (pieces, calls) in [
+        (
+            json!([
+                piece("read_page", json!(page(3))),
+                piece("read_page", json!(page(4)))
+            ]),
+            vec![
+                ("read_page", json!({ "page": 3 })),
+                ("read_page", json!({ "page": 4 })),
+            ],
+        ),
+        (
+            json!([
+                piece("list_tags", json!("")),
+                piece("read_page", json!({ "page": 3 }))
+            ]),
+            vec![
+                ("list_tags", json!({})),
+                ("read_page", json!({ "page": 3 })),
+            ],
+        ),
+        (
+            json!([
+                piece("read_page", json!("{\"page\"")),
+                piece("read_page", json!(":3}"))
+            ]),
+            vec![("read_page", json!({ "page": 3 }))],
+        ),
+    ] {
+        let calls = calls.into_iter().enumerate();
+        let calls: Vec<_> = calls
+            .map(|(place, (name, input))| call(&format!("call_{place}"), name, input))
+            .collect();
+        for with_place in [true, false] {
+            let mut pieces = pieces.clone();
+            if !with_place {
+                let all = pieces.as_array_mut().unwrap().iter_mut();
+                all.for_each(|piece| drop(piece.as_object_mut().unwrap().remove("index")));
+            }
+            let heard = read_all(&[&event(pieces.clone()).to_string()]).unwrap();
+            assert_eq!(heard.calls(), calls, "{pieces}");
+        }
+    }
+
     // Without an id it gets one, without arguments it has none, and what is no JSON is nothing.
     let bare = r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"list_tags"}}]},"finish_reason":"tool_calls"}]}"#;
     assert_eq!(

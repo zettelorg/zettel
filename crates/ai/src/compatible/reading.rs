@@ -1,6 +1,7 @@
 //! The events of a chat completion, put together again. Every program writes them a little differently.
 
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::{Value, json};
 
 use super::thoughts::Thoughts;
@@ -87,6 +88,21 @@ struct Piece {
     extra_content: Option<Value>,
 }
 
+impl Piece {
+    fn name(&self) -> Option<&str> {
+        let name = self.function.as_ref()?.name.as_deref();
+        name.filter(|name| !name.is_empty())
+    }
+
+    fn has_arguments(&self) -> bool {
+        match self.function.as_ref().and_then(|it| it.arguments.as_ref()) {
+            Some(Value::String(part)) => !part.trim().is_empty(),
+            Some(Value::Null) | None => false,
+            Some(Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_)) => true,
+        }
+    }
+}
+
 #[derive(Default, Deserialize)]
 struct Function {
     #[serde(default)]
@@ -140,7 +156,18 @@ impl Coming {
     fn goes_on(&self, piece: &Piece) -> bool {
         let is_same_place = piece.index.is_none() || piece.index == self.index;
         let id = piece.id.as_deref().unwrap_or_default();
-        is_same_place && (id.is_empty() || self.id.is_empty() || id == self.id)
+        // Without ids another name is another call, and so is the same one when this is whole. A few say it in every piece.
+        let is_next = id.is_empty()
+            && piece.name().is_some_and(|name| {
+                let is_other = !self.name.is_empty() && name != self.name;
+                is_other || (self.is_whole() && piece.has_arguments())
+            });
+        is_same_place && !is_next && (id.is_empty() || self.id.is_empty() || id == self.id)
+    }
+
+    /// Whether nothing is missing. Arguments that go on are no JSON before they end.
+    fn is_whole(&self) -> bool {
+        !self.name.is_empty() && serde_json::from_str::<IgnoredAny>(&self.arguments).is_ok()
     }
 
     fn add(&mut self, piece: Piece) {
