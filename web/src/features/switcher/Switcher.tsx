@@ -105,7 +105,10 @@ function SwitcherOf({ buttons }: { buttons: boolean }) {
   const [texts] = useState(() => new TextHits(client, id));
   const [near] = useState(() => new SimilarPages(client, id));
   const [model] = useState(() => new SwitcherModel(titles, undefined, texts, near));
-  useWorkspaceEvents((event) => near.heard(event));
+  useWorkspaceEvents((event) => {
+    texts.heard(event);
+    near.heard(event);
+  });
   // The text decides what is asked for: tags and people only once a filter names them.
   const text = useSyncExternalStore(model.subscribe, () => model.view().text);
   const lists = useLists(text);

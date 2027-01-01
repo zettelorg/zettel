@@ -116,3 +116,17 @@ it("says nothing when the server cannot tell the second time", async () => {
   expect(screen.queryByRole("group", { name: "Similar pages" })).toBeNull();
   expect(screen.queryAllByText("Something went wrong on the server. Try again.")).toEqual([]);
 });
+
+it("takes a row of a database that was found by its words off the screen, which no tree has", async () => {
+  let isTaken = false;
+  const row = aNode(23, { title: "Salaries" });
+  const { user, say } = await searching(() =>
+    found(isTaken ? [aHit(minutes)] : [aHit(row), aHit(minutes)], { meaning: "off" }),
+  );
+  await user.paste("sick calls");
+  await screen.findByRole("option", { name: /^Salaries/ });
+  isTaken = true;
+  act(() => say({ type: "access_changed" }));
+  await waitFor(() => expect(screen.queryByRole("option", { name: /^Salaries/ })).toBeNull());
+  expect(screen.getByRole("option", { name: /^Minutes of May/ })).toBeVisible();
+});

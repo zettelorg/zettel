@@ -4,6 +4,7 @@ import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { MeaningState, SearchHit, WorkspaceEvent, WorkspaceId } from "@/api/types";
 
+import { lostWith } from "./losses";
 import { asRequest, questionKey, type TextQuestion } from "./text-hits";
 
 /** The pages that say something like a question in other words. */
@@ -13,26 +14,6 @@ export interface SimilarAnswer {
   hits: readonly SearchHit[];
   meaning: MeaningState;
 }
-
-/**
- * After which events somebody may be able to open less than before, whatever page it is. The access of
- * any can be another one, and after a gap in the connection nobody knows what was missed.
- */
-const mayTakeAway = {
-  access_changed: true,
-  tree_changed: true,
-  spaces_changed: true,
-  ready: true,
-  resync: true,
-  pages_changed: false,
-  members_changed: false,
-  workspace_changed: false,
-  favorites_changed: false,
-  inbox_changed: false,
-  tags_changed: false,
-  values_changed: false,
-  properties_changed: false,
-} as const satisfies Record<Exclude<WorkspaceEvent["type"], "pages_removed">, boolean>;
 
 /**
  * The pages that say what somebody looks for in other words, for a server that knows what pages
@@ -83,14 +64,12 @@ export class SimilarPages {
 
   /** Something has changed in the workspace. */
   heard(event: WorkspaceEvent): void {
-    if (event.type !== "pages_removed") {
-      if (mayTakeAway[event.type]) this.#anew();
-      return;
-    }
-    const gone = new Set(event.page_ids);
+    const lost = lostWith(event);
+    if (lost === null) return;
     // What is on its way can have been found before the page was taken away.
     const isFlying = this.#flying !== null;
-    if (isFlying || this.#answer?.hits.some(({ id }) => gone.has(id)) === true) this.#anew();
+    const has = lost === "any" || this.#answer?.hits.some(({ id }) => lost.has(id)) === true;
+    if (isFlying || has) this.#anew();
   }
 
   /** Forgets the answer. Whoever shows it asks again. */

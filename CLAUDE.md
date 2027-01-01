@@ -583,6 +583,8 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   `crates/doc/tests/blocks/in_their_place.rs`, look at _where_ a text is, not only whether it is there.
 - **Similar pages** in the quick switcher are its last rows (`NearPages` in `features/switcher/near.ts`): they are asked for by a request of their own once everything else is there and the
   typing has rested, so they move no row, and Enter opens none by itself. `web/e2e/search-order.spec.ts` holds it.
+- **What the switcher shows does not outlive the right to it.** A page need not be in the tree for that: a row of a database is in none. `lostWith` (`features/search/losses.ts`) says for every
+  event which pages can be lost, and whatever keeps hits hears it (`heard`): similar pages go at once, and what was found by words keeps its places until the server has said it anew.
 - **Comments on words:** the text and the comments beside it tell each other of threads and marked words by one object, `TextComments`
   (`web/src/editor/ui/comments/talk.ts`), which `usePageComments` makes and nothing else. The text stores the mark and asks `lookOf` how the
   words of a thread look: a highlight is a decoration of one thread that the server has listed for this person. What only draws over the
