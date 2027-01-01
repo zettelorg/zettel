@@ -88,7 +88,12 @@ class World {
     const cell = cells?.[columns.indexOf(column) + 1];
     if (cell === undefined) throw new Error("no such cell");
     act(() => cell.focus());
-    await this.#does(() => fireEvent.keyDown(cell, { key: letter ?? "Enter" }));
+    const isPressed = letter === null && this.next() < 0.5;
+    await this.#does(() =>
+      isPressed
+        ? fireEvent.pointerUp(cell, { button: 0 })
+        : fireEvent.keyDown(cell, { key: letter ?? "Enter" }),
+    );
   }
 
   async #ends(field: HTMLElement, way: Way): Promise<void> {

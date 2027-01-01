@@ -93,7 +93,11 @@ export function useGrid(lines: readonly Line[], columns: readonly Column[], page
       const isOther = editing !== null && !isSame(editing.cell, cell);
       if (isOther) return;
       setEditing(null);
-      if (onward === "away") return;
+      if (onward === "away") {
+        // A press that has opened the cell has asked for the focus as well.
+        takes.current = false;
+        return;
+      }
       const from = only(cell);
       go(onward === "stay" ? from : (moved(grid, from, onwards[onward]) ?? from));
     },
