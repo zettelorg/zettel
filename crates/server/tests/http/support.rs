@@ -82,6 +82,8 @@ pub(crate) struct App {
     router: Router,
     /// The handle that it works with.
     db: Db,
+    /// What the server has.
+    state: AppState,
     /// What keeps the right to write the text of pages, for as long as the application is there.
     rooms: Option<Arc<Rooms>>,
     /// How many requests were made for it: the next one is packed as its turn says.
@@ -135,7 +137,8 @@ impl App {
     pub(crate) fn with_state(state: AppState) -> Self {
         Self {
             db: state.db().clone(),
-            router: zettel_server::router(state),
+            router: zettel_server::router(state.clone()),
+            state,
             rooms: None,
             asked: Arc::default(),
         }
@@ -181,6 +184,11 @@ impl App {
     /// What the server asks, which hears what it does itself.
     pub(crate) fn database(&self) -> &Db {
         &self.db
+    }
+
+    /// Whether the assistant does something still that somebody has asked for, and whose answer they have.
+    pub(crate) fn is_assistant_at_work(&self) -> bool {
+        self.state.is_assistant_at_work()
     }
 
     /// What the server has, for one with rooms.

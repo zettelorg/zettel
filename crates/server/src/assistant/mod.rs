@@ -40,6 +40,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use tokio::sync::Semaphore;
+use zettel_api::TextHelpState;
 use zettel_db::assistant::KeyOfConnection;
 
 pub(crate) use self::inside::around;
@@ -75,6 +76,12 @@ impl Assistant {
             helps: Arc::default(),
             places: Semaphore::new(ANSWERED_AT_ONCE),
         }
+    }
+
+    pub(crate) fn is_at_work(&self) -> bool {
+        // Help that has ended stays there for whoever asked to read it.
+        let is_written = |help: &Standing| help.state == TextHelpState::Running;
+        self.live.has(|_turn| true) || self.helps.has(is_written) || self.checks.is_any_running()
     }
 
     pub(crate) fn with_places(self, places: usize) -> Self {
