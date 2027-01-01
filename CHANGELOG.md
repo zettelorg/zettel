@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.2](https://github.com/zettelorg/zettel/compare/0.3.1...0.3.2) (2027-01-01)
+
+
+### Features
+
+* databases, an assistant, import of Markdown and Obsidian, and a better search ([#105](https://github.com/zettelorg/zettel/issues/105)) ([ec5d0f4](https://github.com/zettelorg/zettel/commit/ec5d0f406840a46946f18a6216b2c63b3bb46c31))
+* search finds pages by what they mean ([#106](https://github.com/zettelorg/zettel/issues/106)) ([35e5941](https://github.com/zettelorg/zettel/commit/35e5941e748c322a2a94f37be9700cbd40adf8f9))
+
 ## [0.3.1](https://github.com/zettelorg/zettel/compare/0.3.0...0.3.1) (2026-12-31)
 
 
