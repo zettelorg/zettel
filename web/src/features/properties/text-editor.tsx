@@ -1,4 +1,12 @@
-import { useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+} from "react";
 
 import type { PropertyValue } from "@/api/types";
 import { cx } from "@/ui";
@@ -28,7 +36,8 @@ export interface TextEditorProps {
  * The field for whatever is written: it lies over its cell, begins as large as that, and grows with the text. Enter and Tab
  * store the text and go on, Escape gives it up, and leaving the field stores it too. A text that is no such value is not
  * stored: the field says why and stays, and if the person goes all the same, `onWrong` has it. A field that was only opened
- * changes nothing: what it shows can be older than what is on its way.
+ * changes nothing: what it shows can be older than what is on its way. Nor does one that a letter has opened over a value and that is
+ * empty again: whoever takes a value away has seen it.
  */
 export function TextEditor({
   value,
@@ -66,6 +75,10 @@ export function TextEditor({
   /** Whether the text was a value. */
   const save = (): string | null => {
     if (!isTouched) return null;
+    if (start !== null && text.trim() === "") {
+      onTyped(null);
+      return null;
+    }
     const answer = read(text);
     if (answer.is === "value") {
       onSave(answer.value);
@@ -80,12 +93,13 @@ export function TextEditor({
     isOver.current = true;
     onEnd(onward);
   };
-  const leave = () => {
+  const leave = ({ target }: FocusEvent) => {
     if (isOver.current) return;
     isOver.current = true;
     const wrong = save();
     if (wrong !== null) onWrong(text, wrong);
-    onEnd("stay");
+    // Another window has the keyboard for a while. It comes back to where the field was.
+    onEnd(document.activeElement === target ? "stay" : "away");
   };
   const onKeyDown = (event: KeyboardEvent) => {
     event.stopPropagation();

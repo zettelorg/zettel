@@ -6,6 +6,7 @@ import { cx, Icon } from "@/ui";
 
 import { kinds } from "./kinds";
 import { type CellAt, cellOf } from "./change";
+import type { Onward } from "./editing";
 import { useCellEditing } from "./use-cell-editing";
 import { ValueEditor, type ValueEditorProps } from "./value-editor";
 import { ValueView } from "./value-view";
@@ -60,9 +61,9 @@ export function PageLine({ property, editable, seen, isNew, writes, page }: Page
     const written = writes.view().pending.get(cellOf(page, property.id));
     return written === undefined ? latest.current : written;
   };
-  const close = () => {
+  const close = (onward: Onward) => {
     setOpen(false);
-    box?.querySelector("button")?.focus();
+    if (onward !== "away") box?.querySelector("button")?.focus();
   };
   return (
     <div className="flex items-start gap-1">

@@ -126,11 +126,20 @@ class World {
     const cell = this.#open;
     if (cell === null || this.#field() === null) return;
     const { name } = this.pick([todo, doing, done]);
-    await this.#enters(name);
-    const isIn = cell.has.includes(name);
+    const isThere = cell.has.includes(name);
+    // Whoever says a name wants it there. A press on what is chosen takes it out.
+    const isPressed = this.next() < 0.5;
+    if (isPressed) {
+      const field = this.#field();
+      if (field !== null) fireEvent.change(field, { target: { value: "" } });
+      await this.#does(() => fireEvent.click(screen.getByRole("option", { name })));
+      this.log.push(`press ${name}`);
+    } else await this.#enters(name);
+    const isIn = isPressed && cell.has.includes(name);
     const others = cell.column === areas ? cell.has.filter((one) => one !== name) : [];
     cell.has = isIn ? others : [...others, name];
-    cell.wanted = null;
+    // To say what is there already is no change, and a new option that comes later is still wanted.
+    if (isPressed || !isThere) cell.wanted = null;
     if (cell.column === status) this.#open = null;
   }
 

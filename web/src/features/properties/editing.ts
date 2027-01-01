@@ -1,7 +1,7 @@
 import type { Person, Property, PropertyValue } from "@/api/types";
 
-/** Where somebody goes on when they are done in a cell. */
-export type Onward = "stay" | "down" | "next" | "before";
+/** Where somebody goes on when they are done in a cell. `away`: they are elsewhere already, and the keyboard is there. */
+export type Onward = "stay" | "down" | "next" | "before" | "away";
 
 /** What the editor of a value needs, whatever its kind is, and what it says. */
 export interface Editing {

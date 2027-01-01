@@ -290,3 +290,18 @@ it("deletes an option once with a double press, and says nothing of the second o
   );
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("leaves the keyboard where somebody has pressed when they leave the name of a new card", async () => {
+  const views = [aView(1, { layout: "board", group_by: status.id })];
+  const { user } = await openTasks(rows(), { columns, views });
+  const [add] = await screen.findAllByRole("button", { name: "New card" });
+  if (add === undefined) throw new Error("no column");
+  await user.click(add);
+  await user.keyboard("Weed");
+  const title = screen.getByRole("textbox", { name: "Title" });
+  await user.click(title);
+  expect(title).toHaveFocus();
+  await user.click(add);
+  await user.keyboard("{Escape}");
+  expect(add).toHaveFocus();
+});

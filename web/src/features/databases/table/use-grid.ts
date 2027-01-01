@@ -14,7 +14,7 @@ export interface Editing {
 
 type Moving = Extract<GridAction, { do: "move" | "jump" | "page" | "next" }>;
 
-const onwards: Record<Exclude<Onward, "stay">, Moving> = {
+const onwards: Record<Exclude<Onward, "stay" | "away">, Moving> = {
   down: { do: "move", lines: 1, columns: 0, extends: false },
   next: { do: "next", by: 1 },
   before: { do: "next", by: -1 },
@@ -84,12 +84,16 @@ export function useGrid(lines: readonly Line[], columns: readonly Column[], page
       setCursor(only(cell));
       setEditing({ cell, start });
     },
-    /** The editor is done. The focus is in the table again, on the cell or on the one that the person goes on to. */
+    /**
+     * The editor is done. The focus is in the table again, on the cell or on the one that the person goes on to,
+     * unless they have gone elsewhere with it.
+     */
     done: (cell: Cell, onward: Onward) => {
       // An editor that ends late has nothing to say about the one that is open by now.
       const isOther = editing !== null && !isSame(editing.cell, cell);
       if (isOther) return;
       setEditing(null);
+      if (onward === "away") return;
       const from = only(cell);
       go(onward === "stay" ? from : (moved(grid, from, onwards[onward]) ?? from));
     },

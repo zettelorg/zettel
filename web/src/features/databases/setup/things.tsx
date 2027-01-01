@@ -78,9 +78,9 @@ export function Things({ test, property, onValue }: BesideProps & { property: Pr
           onGone={() => undefined}
           onWrong={() => undefined}
           onSave={(next) => onValue([...said, ...(next === null ? [] : (thingsIn(next) ?? []))])}
-          onEnd={() => {
+          onEnd={(onward) => {
             setOpen(false);
-            box?.querySelector("button")?.focus();
+            if (onward !== "away") box?.querySelector("button")?.focus();
           }}
         />
       )}
