@@ -206,4 +206,34 @@ describe("eslint allows", () => {
       }`;
     expect(await broken(UI, code)).toEqual([]);
   });
+
+  // Each of these moves the view of the page, and nobody has asked for that.
+  it.each([
+    `export const a = (b: HTMLElement | null) => b?.focus();`,
+    `export const a = (b: HTMLElement) => { b.focus({ preventScroll: true }); };`,
+    `export const a = (b: HTMLElement) => { b["focus"](); };`,
+    `export const a = (b: Element) => { b.scrollIntoView({ block: "center" }); };`,
+    `import type { Editor } from "@tiptap/core"; export const a = ({ view }: Editor) => { view.focus(); };`,
+    `import type { Editor } from "@tiptap/core"; export const a = (b: Editor) => b.chain().focus().run();`,
+    `import type { Editor } from "@tiptap/core"; export const a = (b: Editor) => b.commands.focus("end");`,
+  ])(
+    "whatever gives the focus, or scrolls to something, by another way than the door: %s",
+    async (code) => {
+      for (const path of ["src/editor/ui/steps.ts", UI]) {
+        expect(await broken(path, code), path).toContain("view/through-door");
+      }
+      for (const path of [
+        "src/editor/focusText.ts",
+        "src/lib/focus.ts",
+        "src/editor/ui/history.test.ts",
+      ]) {
+        expect(await broken(path, code), path).not.toContain("view/through-door");
+      }
+    },
+  );
+
+  it("nothing of a change to the text that asks for its caret to be shown", async () => {
+    const code = `import type { Editor } from "@tiptap/core"; export const a = (b: Editor) => b.chain().scrollIntoView().run();`;
+    expect(await broken("src/editor/ui/steps.ts", code)).toEqual([]);
+  });
 });

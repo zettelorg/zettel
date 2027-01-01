@@ -11,6 +11,7 @@ import {
 import type { BlockColor } from "@/api/types";
 import { modKey } from "@/lib/platform";
 
+import { focusText } from "../../focusText";
 import { type Kept, type Range, rangeOf } from "../kept";
 import { asOneStep, runAsStep } from "../steps";
 import { asColour } from "./colours";
@@ -30,7 +31,8 @@ export const SIMPLE_MARKS = [
 export type SimpleMark = (typeof SIMPLE_MARKS)[number]["name"];
 
 export function toggleMark(editor: Editor, name: SimpleMark): void {
-  asOneStep(editor, "mark", () => editor.chain().focus().toggleMark(name).run());
+  asOneStep(editor, "mark", () => editor.commands.toggleMark(name));
+  focusText(editor);
 }
 
 /** Which of the two colours of text: its own, or the one behind it. */
@@ -89,7 +91,7 @@ export const paint =
 
 export function paintText(editor: Editor, part: ColourPart, color: BlockColor | null): void {
   runAsStep(editor, "textColour", paint(part, color));
-  editor.view.focus();
+  focusText(editor);
 }
 
 /** Makes the text of the range a link. A mark: the text itself is not written again. */
@@ -121,7 +123,7 @@ export function backToText(editor: Editor, words: Range | null): void {
     const caret = Selection.near(state.doc.resolve(words?.to ?? selection.to), -1);
     view.dispatch(state.tr.setSelection(caret));
   }
-  view.focus();
+  focusText(editor);
 }
 
 /** The caret behind a stretch of text: where somebody goes on writing who has just linked it. */

@@ -31,7 +31,7 @@ import { OneHistory } from "./history";
 import { drawnLater } from "./drawnLater";
 import { Layer, type LayerPart } from "./layer";
 import { type Lazy, lazily } from "./lazy";
-import { ViewStays } from "./viewStays";
+import { PlaceStays, ViewStays } from "./viewStays";
 import type { PageDirectory } from "./pages/directory";
 import { PasteCleaning } from "./paste/paste";
 import { pageBlockView, PageLinks } from "./pages/pageViews";
@@ -219,6 +219,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
   };
   return [
     ViewStays,
+    PlaceStays,
     BlockViews.configure({ more: views }),
     PageLinks.configure({ pages }),
     ...commented(comments, formatLazy),

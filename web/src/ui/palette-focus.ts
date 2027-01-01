@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, type FocusEvent, type MouseEvent } from "react";
+import { focusStill } from "../lib/focus";
 
 /**
  * The focus of a palette: in its box from the step in which that is drawn, so that a key that
@@ -18,7 +19,7 @@ export function usePaletteFocus(open: boolean) {
     if (had instanceof HTMLElement && had !== document.body && popup?.contains(had) !== true) {
       before.current = had;
     }
-    element.focus();
+    focusStill(element);
   }, []);
 
   // Opened again while it was still on its way out: the box is the one of before.
@@ -37,7 +38,7 @@ export function usePaletteFocus(open: boolean) {
     before.current = null;
     const inside = box.current?.closest('[role="dialog"]')?.contains(now) === true;
     const free = now === null || now === document.body || now === box.current || inside;
-    if (free && from?.isConnected === true) from.focus({ preventScroll: true });
+    if (free && from?.isConnected === true) focusStill(from);
     return false;
   }, []);
 
@@ -47,7 +48,7 @@ export function usePaletteFocus(open: boolean) {
    */
   const toBox = useCallback((event: MouseEvent<HTMLElement>) => {
     const pressed = event.target instanceof Element ? event.target : null;
-    if (pressed?.closest("[data-palette-part]") != null) box.current?.focus();
+    if (pressed?.closest("[data-palette-part]") != null) focusStill(box.current);
   }, []);
 
   /** Puts the caret at `at` in the box. */
@@ -77,5 +78,5 @@ const GUARD = "data-base-ui-focus-guard";
 export function keepFocus({ target, relatedTarget, currentTarget }: FocusEvent<HTMLElement>): void {
   if (relatedTarget === null || currentTarget.contains(relatedTarget)) return;
   if (relatedTarget.hasAttribute(GUARD)) return;
-  if (relatedTarget.closest('[role="dialog"], [role="alertdialog"]') === null) target.focus();
+  if (relatedTarget.closest('[role="dialog"], [role="alertdialog"]') === null) focusStill(target);
 }

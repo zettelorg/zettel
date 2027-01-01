@@ -7,6 +7,7 @@ import { Failures, useChange, useNamesToAdd } from "@/features/changes";
 import { called, sentenceStart } from "@/features/tree";
 import { Button, Tag, TextField } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { refusalOf, tidy } from "./other-names";
 
 /** Who may say what else a page is called: whoever may change its title. */
@@ -113,7 +114,7 @@ export function OtherNames({ page }: OtherNamesProps) {
                       null,
                     );
                     // The button is gone with the name: the field is where to go on.
-                    field.current?.focus();
+                    focusStill(field.current);
                   }}
                   removeLabel={`Remove the name ${name}`}
                 >

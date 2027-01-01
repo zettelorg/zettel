@@ -2,6 +2,7 @@ import type { Editor } from "@tiptap/core";
 import type { Command, EditorState } from "@tiptap/pm/state";
 
 import { linkShowOf } from "../../schema/kinds";
+import { focusText } from "../../focusText";
 import { asOneStep } from "../steps";
 import type { Asked, Entry, Source } from "../suggest/suggest";
 import { BLOCK_CHOICES, type BlockChoice, type Make } from "./catalogue";
@@ -77,10 +78,11 @@ function commandFor(make: Make): Command | null {
 export function makeBlock(editor: Editor, make: Make, typed: Asked | null, makers: BlockMakers) {
   const command = commandFor(make);
   asOneStep(editor, "block", () => {
-    const chain = editor.chain().focus();
+    focusText(editor);
+    const chain = editor.chain();
     if (typed) chain.deleteRange(typed);
     if (command) chain.command(({ state, dispatch }) => command(state, dispatch));
-    chain.run();
+    chain.scrollIntoView().run();
   });
   const needed = outsideOf(make.is);
   if (needed !== null) makers[needed]?.(editor);

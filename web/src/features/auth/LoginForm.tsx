@@ -4,6 +4,7 @@ import { messageAt } from "@/api/form-problem";
 import { ConnectToContinue } from "@/features/sso";
 import { FormError, PasswordField, TextField } from "@/ui";
 
+import { focusShown } from "@/lib/focus";
 import { SubmitButton } from "./AuthPage";
 import { useLogin } from "./use-login";
 
@@ -25,7 +26,7 @@ export function LoginForm({ email = "", passwordRef, onSignedIn }: LoginFormProp
   // The form can come after the dialog around it, once the server has said what it offers: the
   // dialog has given out its first focus by then.
   useEffect(() => {
-    passwordRef?.current?.focus();
+    focusShown(passwordRef?.current);
   }, [passwordRef]);
   return (
     <form ref={attach} onSubmit={submit} noValidate className="grid gap-4">

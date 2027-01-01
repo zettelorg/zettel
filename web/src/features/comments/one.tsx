@@ -7,6 +7,7 @@ import type { Thread } from "@/api/types";
 import { isFocusFree } from "@/lib/focus-free";
 import { Button, Icon } from "@/ui";
 
+import { focusShown } from "@/lib/focus";
 import { useDesk } from "./desk";
 import { LoadFailure } from "./entry";
 import { threadQuery, type WholeThread } from "./queries";
@@ -83,7 +84,7 @@ export function One({ view, who, frozen, onAll }: OneProps) {
     said.current = view;
     if (focus === "text") announce(name);
     else if (focus === "thread" || isFree(place.current)) {
-      place.current?.querySelector("article")?.focus();
+      focusShown(place.current?.querySelector("article"));
     }
   }, [view, focus, name, announce]);
   return (

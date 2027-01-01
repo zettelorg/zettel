@@ -3,6 +3,7 @@ import { EmojiPicker, type EmojiData, type EmojiPickerListComponents } from "fri
 import { Button } from "@/ui";
 import { textInput } from "@/ui/recipes";
 
+import { focusStill } from "@/lib/focus";
 import { draws } from "./draws";
 import { readTable, supportedOnly } from "./emoji-table";
 
@@ -51,7 +52,7 @@ const components: EmojiPickerListComponents = {
 };
 
 /** Gives the search field the focus when it is drawn. One function, so it runs once a field. */
-const takeFocus = (field: HTMLInputElement | null) => field?.focus();
+const takeFocus = (field: HTMLInputElement | null) => focusStill(field);
 
 const note = "absolute inset-0 grid place-items-center px-4 text-center text-sm text-ink-muted";
 

@@ -1,7 +1,36 @@
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type StateField } from "@tiptap/pm/state";
 
+import { PlaceKeeper } from "@/lib/keep-place";
+
+/** How often something asked for the caret to be shown. */
+const asked: StateField<number> = {
+  init: () => 0,
+  apply: (tr, count) => (tr.scrolledIntoView ? count + 1 : count),
+};
+/** The same without a press: that asks as well, and is always where the view is already. */
+const ledAway: StateField<number> = {
+  init: () => 0,
+  apply: (tr, count) => (tr.scrolledIntoView && tr.getMeta("pointer") !== true ? count + 1 : count),
+};
 const key = new PluginKey<number>("viewStays");
+const placeKey = new PluginKey<number>("placeStays");
+
+/**
+ * Whoever gives the text the focus and says that nothing may move is believed (`lib/focus.ts`, and the menus and dialogs as
+ * they close). Safari goes to the caret all the same, if it was in the text before: within the call, so it is put back there
+ * before anybody has seen it.
+ */
+function focusStays(dom: HTMLElement): void {
+  const focus = dom.focus.bind(dom);
+  dom.focus = (options) => {
+    const around: [Element, number][] = [];
+    for (let at: Element | null = dom; at; at = at.parentElement) around.push([at, at.scrollTop]);
+    focus(options);
+    if (options?.preventScroll !== true) return;
+    for (const [at, top] of around) if (at.scrollTop !== top) at.scrollTop = top;
+  };
+}
 
 /**
  * **The view moves only for a change that asks for it** (`tr.scrollIntoView()`), which is one that somebody types,
@@ -21,20 +50,45 @@ export const ViewStays = Extension.create({
     return [
       new Plugin<number>({
         key,
-        // How often it was asked for.
-        state: { init: () => 0, apply: (tr, count) => (tr.scrolledIntoView ? count + 1 : count) },
-        view: () => ({
-          // Right before the view is moved, in the same turn.
-          update: ({ state }, before) => {
-            if (key.getState(state) === key.getState(before)) return;
-            isAsked = true;
-            queueMicrotask(() => {
-              isAsked = false;
-            });
-          },
-        }),
+        state: asked,
+        view: ({ dom }) => {
+          focusStays(dom);
+          return {
+            // Right before the view is moved, in the same turn.
+            update: ({ state }, before) => {
+              if (key.getState(state) === key.getState(before)) return;
+              isAsked = true;
+              queueMicrotask(() => {
+                isAsked = false;
+              });
+            },
+          };
+        },
         props: { handleScrollToSelection: () => !isAsked },
       }),
     ];
   },
+});
+
+/**
+ * What is read stays where it is when something above it changes its size, or a panel opens beside the text. For the text of
+ * a page, beside `ViewStays`.
+ */
+export const PlaceStays = Extension.create({
+  name: "placeStays",
+  addProseMirrorPlugins: () => [
+    new Plugin<number>({
+      key: placeKey,
+      state: ledAway,
+      view: ({ dom }) => {
+        const place = new PlaceKeeper(dom);
+        return {
+          update: ({ state }, before) => {
+            if (placeKey.getState(state) !== placeKey.getState(before)) place.letGo();
+          },
+          destroy: () => place.stop(),
+        };
+      },
+    }),
+  ],
 });

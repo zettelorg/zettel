@@ -5,6 +5,7 @@ import type { AiConversationId, AiStanding } from "@/api/types";
 import { useStanding } from "@/features/ai-settings";
 import { Button, IconButton, Skeleton } from "@/ui";
 
+import { focusShown } from "@/lib/focus";
 import { Agree, Off } from "./off";
 import type { Running } from "./running";
 import { Talk } from "./talk";
@@ -44,7 +45,7 @@ export function Panel(props: PanelProps) {
   const [opened, setOpened] = useState(0);
   // The focus comes to where a question is written, or to the heading where nothing can be asked.
   useEffect(() => {
-    if (ready !== null) (field.current ?? heading.current)?.focus();
+    if (ready !== null) focusShown(field.current ?? heading.current);
   }, [ready, view, opened]);
   const open = (next: AiConversationId | null) => {
     setOpened((times) => times + 1);

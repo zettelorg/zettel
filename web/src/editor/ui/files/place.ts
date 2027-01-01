@@ -6,6 +6,7 @@ import type { BlockId } from "@/api/types";
 
 import { showToast } from "@/ui";
 
+import { focusText } from "../../focusText";
 import { readBlocks } from "../../flat/model";
 import { createRandomId } from "../../schema/ids";
 import { insertBeside } from "../slash/insert";
@@ -135,6 +136,6 @@ export function pickFiles(
   choose(kind, true, (files) => {
     if (editor.isDestroyed) return;
     insertFiles(editor, context, files, undefined, lazy);
-    editor.view.focus();
+    focusText(editor);
   });
 }

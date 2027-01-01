@@ -9,9 +9,6 @@ import { W } from "@/test/workspace";
 
 import { aComment, aThread, ben, field, openPlan, thread, threadServer } from "./testing";
 
-// jsdom lays nothing out, so nothing scrolls there.
-Object.assign(Element.prototype, { scrollIntoView: () => undefined });
-
 /** Opens the page as somebody of this role, and types "@" for a new comment. */
 async function mention(role: WorkspaceRole) {
   const asked = aThread(1, [aComment(1, ben, "Is that the 14th?")]);

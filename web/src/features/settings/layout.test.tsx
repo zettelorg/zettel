@@ -59,26 +59,15 @@ describe("the pages of a workspace's settings", () => {
 
   // On a narrow screen the row of pages is wider than the window.
   it("bring the open page's link into view", async () => {
-    const scrolled: Element[] = [];
-    // The document of the tests cannot scroll an element, so it is given a way to.
-    Object.defineProperty(Element.prototype, "scrollIntoView", {
-      configurable: true,
-      value(this: Element) {
-        scrolled.push(this);
-      },
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    mockApi({
+      "GET /api/session": () => anaAs("guest"),
+      "GET /api/workspaces/{workspace_id}/tokens": () => listOf([]),
     });
-    try {
-      mockApi({
-        "GET /api/session": () => anaAs("guest"),
-        "GET /api/workspaces/{workspace_id}/tokens": () => listOf([]),
-      });
-      renderApp("/w/family/settings/tokens");
-      const nav = await screen.findByRole("navigation", { name: "Family settings" });
-      const current = within(nav).getByRole("link", { name: "API tokens" });
-      await waitFor(() => expect(scrolled).toContain(current));
-    } finally {
-      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
-    }
+    renderApp("/w/family/settings/tokens");
+    const nav = await screen.findByRole("navigation", { name: "Family settings" });
+    const current = within(nav).getByRole("link", { name: "API tokens" });
+    await waitFor(() => expect(scrolled.mock.contexts).toContain(current));
   });
 
   it("load a page's code when its link is pointed at or focused, before it is followed", async () => {

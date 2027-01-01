@@ -4,6 +4,7 @@ import type { Disconnect, PasswordState, ProviderLink } from "@/api/types";
 import { Section } from "@/features/settings";
 import { AlertDialog, Badge, Button, FormError } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { useSignInAddress } from "./address";
 import { FailureNotice, failureWords } from "./failures";
 import { losses, ownerFirst } from "./gifts";
@@ -128,7 +129,7 @@ function UnlinkedRow({ provider: { provider, name } }: { provider: ProviderLink 
   const stopped = inBrowser.state === "stopped";
   // "Cancel" is gone, and this button is what there is in its place.
   useEffect(() => {
-    if (stopped) connect.current?.focus();
+    if (stopped) focusStill(connect.current);
   }, [stopped]);
   if (inBrowser.state === "waiting") {
     return (

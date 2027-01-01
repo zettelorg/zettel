@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 
+import { focusText } from "../../focusText";
 import type { Range } from "../kept";
 
 /** Where the code of the block at that place begins and ends, or `null` once the block is gone. */
@@ -17,7 +18,7 @@ export function selectAllCode(editor: Editor, getPos: () => number | undefined):
   if (!code) return;
   const { state, view } = editor;
   view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, code.from, code.to)));
-  view.focus();
+  focusText(editor);
 }
 
 /**
@@ -32,5 +33,5 @@ export function focusCode(editor: Editor, getPos: () => number | undefined): voi
   if (code && !isInside) {
     view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, code.to)));
   }
-  view.focus();
+  focusText(editor);
 }

@@ -5,6 +5,7 @@ import type { Node } from "@tiptap/pm/model";
 
 import type { BlockColor, ImageAlign } from "@/api/types";
 
+import { focusText } from "../../focusText";
 import { type FlatBlock, readBlocks, touchedRun } from "../../flat/model";
 import { blockSelection, isAmongChosen } from "../select/blockSelection";
 import {
@@ -62,7 +63,7 @@ export function onBlock(
     view.dispatch(state.tr.setSelection(meant));
   }
   runAsStep(editor, step, command);
-  view.focus();
+  focusText(editor);
 }
 
 /** Gives every chosen block of the kind an attribute. So nobody's text is touched. */
@@ -142,11 +143,12 @@ export function addBelow(editor: Editor, id: string): void {
   if (!block) return;
   const isEmptyLine = block.node.type.name === "textBlock" && block.node.content.size === 0;
   const isDone = asOneStep(editor, "addBelow", () => {
-    const chain = editor.chain().focus();
+    focusText(editor);
+    const chain = editor.chain();
     if (isEmptyLine) chain.setTextSelection(block.pos + 1);
     else chain.command(({ state, dispatch }) => lineBelow(block.index)(state, dispatch));
     // Typed, so that the menu opens as if the person had typed it.
-    chain.insertContent(SIGN).run();
+    chain.insertContent(SIGN).scrollIntoView().run();
   });
   if (isDone) takeBackUnused(editor, idAt(editor, editor.state.selection.$head.index(0)));
 }

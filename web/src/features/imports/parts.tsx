@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { createContext, use, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { Button, cx, Icon } from "@/ui";
+import { focusShown } from "@/lib/focus";
 
 /** Whether the focus is in a question that was asked over the page: a dialog. */
 const isInQuestion = (at: Element | null): boolean =>
@@ -37,7 +38,7 @@ function createStage() {
           frames -= 1;
           requestAnimationFrame(take);
         } else if (isOurs(at)) {
-          heading.focus();
+          focusShown(heading);
         }
       };
       take();

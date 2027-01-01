@@ -14,6 +14,8 @@ import {
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { IconButton } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
+import { focusText } from "../../focusText";
 import { floating, useFloating, type Where } from "../floating";
 import { useCanEdit } from "../useCanEdit";
 import { Agreeing } from "./Agreeing";
@@ -143,9 +145,9 @@ export function HelpCard({ editor, desk, press }: HelpCardProps) {
   useLayoutEffect(() => {
     const element = card.current;
     // What draws the card can take a while to come, and somebody may be typing by then.
-    if (editor.state.doc === press.page) element?.focus({ preventScroll: true });
+    if (editor.state.doc === press.page) focusStill(element);
     return () => {
-      if (element?.contains(document.activeElement) && !editor.isDestroyed) editor.view.focus();
+      if (element?.contains(document.activeElement) && !editor.isDestroyed) focusText(editor);
     };
   }, [editor, press]);
   // From the page nothing else leads here without a mouse.
@@ -155,7 +157,7 @@ export function HelpCard({ editor, desk, press }: HelpCardProps) {
       const first = card.current?.querySelector<HTMLElement>(
         ".hp-text, textarea, .hp-choices button",
       );
-      (first ?? card.current)?.focus({ preventScroll: true });
+      focusStill(first ?? card.current);
     };
     enter.set(go);
     return () => {

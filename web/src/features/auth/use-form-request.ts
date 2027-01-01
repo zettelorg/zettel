@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ApiError, behaviourOf, errorCode } from "@/api/errors";
 import { problemOf, type FormWords, type Problem } from "@/api/form-problem";
 import type { ApiErrorCode } from "@/api/types";
+import { focusShown } from "@/lib/focus";
 
 interface FormRequestOptions<Input extends string, Body, Answer> extends FormWords<Input> {
   send: (body: Body) => Promise<Answer>;
@@ -59,7 +60,7 @@ export function useFormRequest<Input extends string, Body, Answer>({
   useEffect(() => {
     // To the input that has to change, where its message is read out and Tab goes on from.
     const input = at === undefined ? null : form?.elements.namedItem(at);
-    if (input instanceof HTMLElement) input.focus();
+    if (input instanceof HTMLElement) focusShown(input);
     // Again for every refusal, also when it is about the same input as the last one.
   }, [at, form, found, error]);
 

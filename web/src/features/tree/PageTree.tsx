@@ -18,6 +18,7 @@ import { newSpace } from "@/lib/new-space";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { ContextMenu, showToast } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { SpacesMenu } from "./about-spaces";
 import { DropLine } from "./DropLine";
 import { stepMove, stillThere, type RowList, type Step } from "./drop-target";
@@ -116,7 +117,7 @@ function useRowMenu(
     if (state.open || key === null) return;
     closed.current = null;
     if (renaming !== null) return;
-    if (at.current?.isConnected === true) at.current.focus({ preventScroll: true });
+    if (at.current?.isConnected === true) focusStill(at.current);
     // A row that is gone has a neighbour, which the list finds.
     else if (!focusRow(key)) take(key);
   }, [state.open, renaming, take]);
@@ -183,7 +184,7 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
   );
   // A name field belongs to the row it was opened on. When that page is taken away the field
   // goes for good, also if the page comes back.
-  const { renaming, rename } = ui;
+  const { renaming, rename, focus } = ui;
   useEffect(() => {
     if (renaming !== null && !rowsNow.index.has(renaming)) rename(null);
   }, [renaming, rename, rowsNow]);
@@ -195,7 +196,7 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
     ),
     {
       onStart: (key) => {
-        ui.focus(key);
+        focus(key);
         selected.leaveFor(key);
         setHeld(rowsNow);
       },

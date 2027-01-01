@@ -16,6 +16,8 @@ import { useCallback, useEffect, useRef, useSyncExternalStore, type KeyboardEven
 
 import { Button, Icon, IconButton, Menu, MenuGroup, MenuItem, Tag, Tooltip } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
+import { focusText } from "../../focusText";
 import { turnInto } from "../../flat/turnInto";
 import { displayKind, displayLevel } from "../../schema/kinds";
 import { commentsOf } from "../comments/beside";
@@ -81,7 +83,7 @@ function TurnInto({ editor }: { editor: Editor }) {
           icon={BLOCK_LOOKS[look].icon}
           onClick={() => {
             if (make.is === "text") runAsStep(editor, "turnInto", turnInto(make.target));
-            editor.view.focus();
+            focusText(editor);
           }}
         >
           {label}
@@ -126,9 +128,9 @@ function onBarKey(event: KeyboardEvent<HTMLDivElement>, editor: Editor): void {
   const buttons = [...event.currentTarget.querySelectorAll("button")];
   const at = buttons.findIndex((button) => button === document.activeElement);
   const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-  if (event.key === "Escape") editor.view.focus();
+  if (event.key === "Escape") focusText(editor);
   else if (step !== undefined && at !== -1) {
-    buttons[(at + step + buttons.length) % buttons.length]?.focus();
+    focusStill(buttons[(at + step + buttons.length) % buttons.length]);
   } else return;
   event.preventDefault();
 }
@@ -254,7 +256,7 @@ export function FormatBar({ editor, state, desk = null }: FormatBarProps) {
     [float],
   );
   useEffect(() => {
-    if (focusAsked > 0) bar.current?.querySelector("button")?.focus();
+    if (focusAsked > 0) focusStill(bar.current?.querySelector("button"));
   }, [focusAsked]);
   if (marked === null || isHelping || isMarking || editing !== null || may === "nothing")
     return null;

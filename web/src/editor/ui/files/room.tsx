@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 
 import { Button } from "@/ui";
 
+import { focusText } from "../../focusText";
 import { useCanEdit } from "../useCanEdit";
 import { leaveOnEscape, type Reached } from "./controls";
 import { type FileBlockKind, fileIdOf } from "./kinds";
@@ -87,7 +88,7 @@ function Notice({ coming, again, ...block }: Reached & Pick<UnloadedProps, "comi
         loading={coming === "retrying"}
         onKeyDown={leaveOnEscape(block)}
         onClick={(event) => {
-          if (event.detail > 0) block.editor.view.focus();
+          if (event.detail > 0) focusText(block.editor);
           again();
         }}
       >

@@ -1,5 +1,6 @@
 import { IconButton, Tooltip } from "@/ui";
 
+import { focusText } from "../../focusText";
 import { ALIGNS, alignOf, storedAlign } from "./align";
 import { leaveOnEscape } from "./controls";
 import type { FilePartProps } from "./pieces";
@@ -22,7 +23,7 @@ export function AlignBar({ part }: { part: FilePartProps }) {
             onClick={(event) => {
               if (align !== now) part.setAttribute("align", "align", storedAlign(align));
               // Whoever pressed it with the mouse goes on writing.
-              if (event.detail > 0) part.editor.view.focus();
+              if (event.detail > 0) focusText(part.editor);
             }}
           />
         </Tooltip>

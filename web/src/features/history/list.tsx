@@ -5,6 +5,7 @@ import type { KeptVersion, PageNode, Timestamp, VersionId } from "@/api/types";
 import { fromNow } from "@/lib/from-now";
 import { Button, FormError, Skeleton } from "@/ui";
 
+import { focusShown } from "@/lib/focus";
 import { Naming } from "./naming";
 import type { Where } from "./queries";
 import { Choice, useArrowClicks, VersionRow } from "./row";
@@ -136,7 +137,7 @@ export function VersionList({
     const before = named.current;
     named.current = naming;
     if (before === null || naming !== null) return;
-    group.current?.querySelector<HTMLElement>("input[type=radio]:checked")?.focus();
+    focusShown(group.current?.querySelector<HTMLElement>("input[type=radio]:checked"));
   }, [naming]);
   return (
     <div className="flex flex-col p-1.5">

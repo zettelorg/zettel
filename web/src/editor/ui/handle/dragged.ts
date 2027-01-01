@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { EditorState } from "@tiptap/pm/state";
 
+import { focusText } from "../../focusText";
 import { type FlatBlock, idOf, readBlocks, subtreeEnd } from "../../flat/model";
 import { moveBlock } from "../../flat/moving";
 import { BlockSelection, blockSelection, isAmongChosen } from "../select/blockSelection";
@@ -124,5 +125,5 @@ export function dropBlocks(editor: Editor, ids: readonly string[], place: DropPl
   });
   if (!isDone) return;
   choose(editor, ids);
-  editor.view.focus();
+  focusText(editor);
 }

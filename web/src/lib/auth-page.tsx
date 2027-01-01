@@ -1,6 +1,7 @@
 import { useLocation } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
 
+import { focusShown } from "./focus";
 import { AppIcon } from "./app-icon/AppIcon";
 import { PageHeading } from "./page-heading";
 
@@ -35,7 +36,7 @@ function useOutcomeFocus(title: string, standIn: boolean) {
     if (standIn) return;
     const outcome = shown !== null && shown.visit === visit && shown.title !== title;
     shown = { visit, title };
-    if (outcome) panel.current?.querySelector("h1")?.focus();
+    if (outcome) focusShown(panel.current?.querySelector("h1"));
   }, [visit, title, standIn]);
   return panel;
 }

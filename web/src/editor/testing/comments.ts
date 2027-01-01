@@ -5,6 +5,7 @@ import type { Comment, Thread } from "@/api/types";
 import type { MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
 
+import { focusText } from "../focusText";
 import { select } from "../fuzz/client";
 import { press } from "../ui/testing";
 import { plan, shownEditor } from "./app";
@@ -60,7 +61,7 @@ export async function commentOnFirst() {
   const editor = await shownEditor();
   act(() => {
     select({ editor }, 0, 0, 5);
-    editor.view.focus();
+    focusText(editor);
   });
   expect(press({ editor }, "Mod-Alt-m")).toBe(true);
   const field = await screen.findByRole("textbox", { name: "Comment on the marked words" });

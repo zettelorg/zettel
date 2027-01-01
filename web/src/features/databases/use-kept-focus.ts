@@ -1,4 +1,5 @@
 import { useEffect, useRef, type FocusEvent, type RefObject } from "react";
+import { focusStill } from "@/lib/focus";
 
 /**
  * Keeps the keyboard in a box. A browser gives it to nobody when what has it is taken off the screen, as a card is that goes to
@@ -24,7 +25,7 @@ export function useKeptFocus(
     const was = had.current;
     if (was === null || box.current === null || was.isConnected) return;
     if (document.activeElement !== document.body) return;
-    find(was, box.current)?.focus({ preventScroll: true });
+    focusStill(find(was, box.current));
   });
   return {
     onFocus: ({ target }: FocusEvent<HTMLElement>) => {

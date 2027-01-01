@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { useCallback, useLayoutEffect, useRef } from "react";
 
+import { focusStill } from "@/lib/focus";
 import { floating, isTouch, useFloating, type Where } from "../floating";
 import { rangeOf } from "../kept";
 import { useStore } from "../store";
@@ -77,7 +78,7 @@ function FieldRoom({ editor, state, link }: Omit<ShownProps, "lazy"> & { link: L
   useLayoutEffect(() => {
     const element = room.current;
     // It is no part of the text, and the page stays where it is.
-    element?.focus({ preventScroll: true });
+    focusStill(element);
     return () => {
       // The field takes the keyboard itself. A link that was given up gives it back to the text,
       // and nobody chose that moment, so nothing is left marked for the next letter to replace.

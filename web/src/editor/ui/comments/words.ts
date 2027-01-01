@@ -6,6 +6,8 @@ import * as Y from "yjs";
 import { parseId } from "@/api/boundary";
 import type { DocAnchor, ThreadId } from "@/api/types";
 
+import { focusStill, leadThere } from "@/lib/focus";
+import { focusText } from "../../focusText";
 import { lettersIn, placeOfLetters } from "../../collab/followed";
 import { formattingOf } from "../format/range";
 import { isTouch } from "../floating";
@@ -102,11 +104,11 @@ function show(editor: Editor, thread: ThreadId, again: () => void): boolean {
   again();
   const text = editor.view.dom;
   if (canEdit(editor)) {
-    if (!isTouch()) editor.view.focus();
+    if (!isTouch()) focusText(editor);
   } else {
-    text.querySelector<HTMLElement>(`[data-of="${thread}"]`)?.focus({ preventScroll: true });
+    focusStill(text.querySelector<HTMLElement>(`[data-of="${thread}"]`));
   }
-  text.querySelector(`[data-thread-id="${thread}"]`)?.scrollIntoView({ block: "center" });
+  leadThere(text.querySelector(`[data-thread-id="${thread}"]`));
   return true;
 }
 
@@ -126,6 +128,6 @@ export const commentedText = (editor: Editor, again: () => void): CommentedText 
     if (!canEdit(editor)) return;
     const range = placeOfLetters(editor.state, words.letters);
     if (range) mark(editor, range);
-    editor.view.focus();
+    focusText(editor);
   },
 });

@@ -1,16 +1,25 @@
 import "./field.css";
 
 import type { Editor } from "@tiptap/core";
+import { Selection } from "@tiptap/pm/state";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { limits } from "@/api/limits";
 import type { Inline, PageId, ThreadId, UserId } from "@/api/types";
 import { Button } from "@/ui";
 
+import { focusText } from "../focusText";
 import type { PageDirectory } from "../ui/pages/directory";
 import { useEditorValue } from "../ui/useEditorValue";
 import { measureOf, openField, type Send, send } from "./field";
 import { type Opening, takesFocus } from "./opening";
+
+/** The field is there to be written in, and goes on behind what it says. */
+function goToEnd(editor: Editor): void {
+  const { state, view } = editor;
+  focusText(editor);
+  view.dispatch(state.tr.setSelection(Selection.atEnd(state.doc)).scrollIntoView());
+}
 
 export interface CommentFieldProps {
   /**
@@ -127,7 +136,7 @@ export function CommentField({
         send: (said, words) => latest.current.onSend(said, words),
         close: () => latest.current.onClose(),
       });
-      if (takesFocus(first.current.opening)) made.commands.focus("end");
+      if (takesFocus(first.current.opening)) goToEnd(made);
       setEditor(made);
       return () => {
         setEditor(null);

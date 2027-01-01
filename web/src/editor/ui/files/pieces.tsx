@@ -6,6 +6,7 @@ import type { BlockId } from "@/api/types";
 
 import { Button, Icon } from "@/ui";
 
+import { focusText } from "../../focusText";
 import { idOf } from "../../flat/model";
 import type { BlockPartProps } from "../blocks/portals";
 import { createStore, useStore } from "../store";
@@ -54,7 +55,7 @@ function removeBlock({ editor, node }: FilePartProps): void {
         return true;
       },
   );
-  if (removed) editor.view.focus();
+  if (removed) focusText(editor);
 }
 
 const percent = (sent: number, size: number): number =>

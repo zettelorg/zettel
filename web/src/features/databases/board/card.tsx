@@ -4,6 +4,7 @@ import type { GroupKey, Icon as PageIcon, PageId, Property, PropertyValue } from
 import { TITLE, ValueView, valueText } from "@/features/properties";
 import { cx } from "@/ui";
 
+import { focusShown } from "@/lib/focus";
 import { useShown } from "../context";
 import { type ArrowKey, arrowOf } from "./moving";
 import type { Carrying } from "./use-carrying";
@@ -69,7 +70,7 @@ export function Card({
   // The card that is carried with the keys is drawn in another column then, and keeps the keyboard.
   const isHeld = isCarried && now.by === "keys";
   useEffect(() => {
-    if (isHeld) box.current?.focus();
+    if (isHeld) focusShown(box.current);
   }, [isHeld, now?.to.set, now?.to.at]);
   const keys = (event: KeyboardEvent) => {
     if (mayMove) onKeyDown(event, id, set);

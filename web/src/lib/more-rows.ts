@@ -1,3 +1,4 @@
+import { focusShown } from "./focus";
 /**
  * Asks for more rows of a list, and puts the focus on the first of them once it is drawn. The
  * button that asked is often gone by then, when the last part has come, and the focus with it:
@@ -24,7 +25,7 @@ export async function showMore(
     const now = document.activeElement;
     if (now !== asker && now !== null && now !== document.body) return;
     // What the row leads to, or the row itself, which then has to take the focus.
-    (row.querySelector<HTMLElement>("a[href], button") ?? row).focus();
+    focusShown(row.querySelector<HTMLElement>("a[href], button") ?? row);
   });
   watch.observe(list, { childList: true });
   let failed = true;
