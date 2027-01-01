@@ -331,6 +331,17 @@ pub enum SearchReason {
     ByMeaning,
 }
 
+impl SearchReason {
+    /// Whether the page has all of the words, near each other or far apart, as they were typed or as they were read.
+    #[must_use]
+    pub const fn has_all_words(&self) -> bool {
+        match self {
+            Self::AsTyped | Self::Respelled => true,
+            Self::Without { .. } | Self::ByMeaning => false,
+        }
+    }
+}
+
 /// Whether a page is sure to have all that was typed. What lacks a word comes after every page that has all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]

@@ -3,6 +3,7 @@ import { useRef } from "react";
 import type { PropertyValue } from "@/api/types";
 import { Button, FormError } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { valueText } from "./format";
 import type { Change, Unsaved } from "./change";
 
@@ -77,7 +78,7 @@ export function UnsavedValues({ unsaved, nameOf, onAgain, onDrop }: UnsavedValue
   if (unsaved.length === 0) return null;
   const then = (act: () => void) => () => {
     act();
-    list.current?.focus();
+    focusStill(list.current);
   };
   return (
     <ul

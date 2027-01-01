@@ -7,6 +7,7 @@ import tseslint from "typescript-eslint";
 
 import { strictRules } from "./eslint.base.js";
 import { httpClients } from "./tooling/http-clients.js";
+import { VIEW_DOORS, viewRules } from "./tooling/view-rule.js";
 
 /** The one module that may assert a type. It turns untyped input into wire types. */
 const BOUNDARY = "src/api/boundary.ts";
@@ -265,6 +266,13 @@ export default defineConfig(
       ],
       ...restrictProperties([...networkApis, "sendBeacon"]),
     },
+  },
+  {
+    // A test plays the person, who gives the focus as it comes.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [...VIEW_DOORS, "src/**/*.test.{ts,tsx}", "src/test/**"],
+    plugins: { view: viewRules },
+    rules: { "view/through-door": "error" },
   },
   {
     files: ["src/lib/**"],

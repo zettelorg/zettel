@@ -5,6 +5,7 @@ import type { PageId } from "@/api/types";
 import { headingLook, PageHeading } from "@/lib/page-heading";
 import { Button, FormError } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { shownName, UNTITLED } from "./names";
 import type { TitleState } from "./title-state";
 import { useTitle } from "./use-title";
@@ -97,7 +98,7 @@ export function TitleField({ page, title, stands = "on_its_page" }: TitleFieldPr
   useEffect(() => {
     const gone = hadNotice.current && !noticed;
     hadNotice.current = noticed;
-    if (gone && document.activeElement === document.body) field.current?.focus();
+    if (gone && document.activeElement === document.body) focusStill(field.current);
   }, [noticed]);
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {

@@ -6,6 +6,7 @@ import { readTitle, TextEditor, TITLE, valueText } from "@/features/properties";
 import { atLeastLevel } from "@/features/sharing";
 import { Button, Icon, IconButton } from "@/ui";
 
+import { focusShown, focusStill } from "@/lib/focus";
 import { shownColumns, withFolded } from "../columns";
 import { useShown } from "../context";
 import { newId } from "../desk-parts";
@@ -72,7 +73,7 @@ function NewCard({ set }: { set: GroupKey }) {
           }}
           onEnd={(onward) => {
             setOpen(false);
-            if (onward !== "away") button.current?.focus();
+            if (onward !== "away") focusStill(button.current);
           }}
         />
       )}
@@ -207,7 +208,7 @@ export function BoardView() {
     const next = besideCard(drawn, set, id, key);
     if (next === null) return;
     const at = columns.findIndex((one) => one.key === next.set);
-    board.current?.children[at]?.querySelector<HTMLElement>(`[data-card="${next.id}"]`)?.focus();
+    focusShown(board.current?.children[at]?.querySelector<HTMLElement>(`[data-card="${next.id}"]`));
   };
   // A card that is put back, or that the server does not let go, is drawn anew where it was.
   const kept = useKeptFocus(

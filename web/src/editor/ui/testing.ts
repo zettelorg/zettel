@@ -4,6 +4,7 @@ import { act } from "@testing-library/react";
 import { afterEach } from "vitest";
 import * as Y from "yjs";
 
+import { focusText } from "../focusText";
 import { openBody, pageBodyOptions } from "../collab/body";
 import type { MergeGuard } from "../collab/mergeGuard";
 import { readBlocks } from "../flat/model";
@@ -39,9 +40,6 @@ export interface OpenPage {
   doc: Y.Doc;
   guard: MergeGuard;
 }
-
-// jsdom lays nothing out: `src/test/dom.ts` says where a caret is. What scrolls there scrolls nothing.
-Object.assign(Element.prototype, { scrollIntoView: () => undefined });
 
 const open: OpenPage[] = [];
 
@@ -117,7 +115,7 @@ export function caretAt(
   act(() => {
     editor.view.dispatch(editor.state.tr.setSelection(selection));
     // Of two pages in one window only one has the focus.
-    if (focus) editor.view.focus();
+    if (focus) focusText(editor);
   });
 }
 

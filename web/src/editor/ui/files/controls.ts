@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 import type { KeyboardEvent } from "react";
+import { focusText } from "../../focusText";
 
 /** What in a block that holds a file is worked by itself: a button, a field, a link, the handle for the width. */
 export const CONTROLS = 'button, input, a, [role="slider"]';
@@ -16,7 +17,7 @@ export function backToText({ editor, getPos }: Reached): void {
   const pos = getPos();
   const { state, view } = editor;
   if (pos !== undefined) view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, pos)));
-  view.focus();
+  focusText(editor);
 }
 
 /** Escape in a control of the block leaves the block. */

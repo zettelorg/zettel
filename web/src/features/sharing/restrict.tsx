@@ -8,6 +8,7 @@ import { Confirm, problemIn } from "@/features/settings";
 import { asksToPublish, belowPage, PublicConfirm } from "@/features/tree";
 import { Button, FormError, Icon, Switch } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import {
   modeRefusals,
   useInherit,
@@ -44,7 +45,7 @@ function KeepChoice({ page, onDone }: ChoiceProps) {
   const restrict = useRestrict(page);
   const first = useRef<HTMLInputElement>(null);
   // The switch that opened this is where focus was. The question is what comes next.
-  useEffect(() => first.current?.focus(), []);
+  useEffect(() => focusStill(first.current), []);
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     if (keep !== null && !restrict.isPending) restrict.mutate(keep, { onSuccess: onDone });

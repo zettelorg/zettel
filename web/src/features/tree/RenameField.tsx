@@ -4,6 +4,7 @@ import { onOneLine, PAGE_TITLE_MAX } from "@/api/single-line";
 import type { PageId, PageTitle } from "@/api/types";
 import { isSwitcherKey } from "@/lib/quick-open";
 
+import { focusShown } from "@/lib/focus";
 import { dropTitle, keepTitle, keptTitle, knownWith, type UnsavedTitle } from "./unsaved-titles";
 
 export interface RenameFieldProps {
@@ -20,7 +21,7 @@ export interface RenameFieldProps {
  * replace all they had typed.
  */
 function takeFocus(field: HTMLInputElement | null): void {
-  field?.focus();
+  focusShown(field);
   field?.select();
 }
 

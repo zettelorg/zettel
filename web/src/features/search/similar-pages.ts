@@ -5,7 +5,7 @@ import { request } from "@/api/request";
 import type { MeaningState, SearchHit, WorkspaceEvent, WorkspaceId } from "@/api/types";
 
 import { lostWith } from "./losses";
-import { asRequest, questionKey, type TextQuestion } from "./text-hits";
+import { ASK_AFTER_MS, asRequest, questionKey, type TextQuestion } from "./text-hits";
 
 /** The pages that say something like a question in other words. */
 export interface SimilarAnswer {
@@ -36,6 +36,10 @@ export class SimilarPages {
   /** The question asked last, as its key. */
   #wanted: string | null = null;
   #flying: readonly unknown[] | null = null;
+  /** The question is sent once this is over. */
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  /** Whoever asks now does so because the answer was taken away. */
+  #isAgain = false;
 
   constructor(client: QueryClient, workspace: WorkspaceId) {
     this.#client = client;
@@ -43,6 +47,9 @@ export class SimilarPages {
   }
 
   answer = (): SimilarAnswer | null => this.#answer;
+
+  /** Something is asked, and its answer is still to come. */
+  waits = (): boolean => this.#timer !== undefined || this.#flying !== null;
 
   subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
@@ -57,9 +64,19 @@ export class SimilarPages {
     if (wanted === this.#wanted) return;
     this.#wanted = wanted;
     this.#answer = null;
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
     if (this.#flying !== null) void this.#client.cancelQueries({ queryKey: this.#flying });
     this.#flying = null;
-    if (question !== null) void this.#send(question, wanted);
+    if (question === null) return;
+    if (!this.#isAgain) void this.#send(question, wanted);
+    else {
+      // Changes come in bursts.
+      this.#timer = setTimeout(() => {
+        this.#timer = undefined;
+        void this.#send(question, wanted);
+      }, ASK_AFTER_MS);
+    }
   }
 
   /** Something has changed in the workspace. */
@@ -67,15 +84,20 @@ export class SimilarPages {
     const lost = lostWith(event);
     if (lost === null) return;
     // What is on its way can have been found before the page was taken away.
-    const isFlying = this.#flying !== null;
     const has = lost === "any" || this.#answer?.hits.some(({ id }) => lost.has(id)) === true;
-    if (isFlying || has) this.#anew();
+    if (this.waits() || has) this.#anew();
   }
 
   /** Forgets the answer. Whoever shows it asks again. */
   #anew(): void {
     if (this.#wanted === null) return;
     this.ask(null);
+    this.#isAgain = true;
+    this.#changed();
+    this.#isAgain = false;
+  }
+
+  #changed(): void {
     for (const listener of this.#listeners) listener();
   }
 
@@ -107,11 +129,16 @@ export class SimilarPages {
       });
       if (wanted !== this.#wanted) return;
       this.#answer = answer;
-      for (const listener of this.#listeners) listener();
+      this.#changed();
     } catch (error) {
       // Somebody has emptied the cache while it was on its way, and nobody has answered: it is asked for again.
-      if (error instanceof CancelledError && this.#flying === queryKey) this.#anew();
-      // Whoever searches has what the words found. That there could be more is not worth a line.
+      if (this.#flying !== queryKey) return;
+      if (error instanceof CancelledError) this.#anew();
+      else {
+        // Whoever searches has what the words found. That there could be more is not worth a line.
+        this.#flying = null;
+        this.#changed();
+      }
     } finally {
       if (this.#flying === queryKey) this.#flying = null;
     }

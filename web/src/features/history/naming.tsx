@@ -9,6 +9,7 @@ import { refusals, said, shownHere, TypedBefore } from "@/features/changes";
 import { useFormDraft } from "@/lib/form-draft";
 import { Button, TextField } from "@/ui";
 
+import { focusShown } from "@/lib/focus";
 import type { Where } from "./queries";
 import { timeOf } from "./words";
 
@@ -47,7 +48,7 @@ function useRename(where: Where, version: KeptVersion, onDone: () => void) {
  * function for every drawing, since React calls a new one again each time.
  */
 function takeFocus(field: HTMLInputElement | null): void {
-  field?.focus();
+  focusShown(field);
 }
 
 export interface NamingProps {

@@ -10,6 +10,7 @@ import { Confirm, When } from "@/features/settings";
 import { isFocusFree } from "@/lib/focus-free";
 import { Avatar, IconButton, Menu, MenuItem } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { type Act, placeName, useDesk } from "./desk";
 import type { Reader } from "./reader";
 import { Said } from "./said";
@@ -109,7 +110,7 @@ function useFocusBack(editing: boolean) {
   const was = useRef(editing);
   useEffect(() => {
     if (was.current && !editing && isFocusFree()) {
-      acts.current?.querySelector<HTMLElement>("[aria-haspopup='menu']")?.focus();
+      focusStill(acts.current?.querySelector<HTMLElement>("[aria-haspopup='menu']"));
     }
     was.current = editing;
   }, [editing]);

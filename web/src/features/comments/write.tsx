@@ -6,6 +6,7 @@ import { hasCommentDraft } from "@/api/comment-drafts";
 import { isFocusFree } from "@/lib/focus-free";
 import { Avatar } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { type Place, placeName, useDesk, type Written } from "./desk";
 import type { Reader } from "./reader";
 import { Said } from "./said";
@@ -120,7 +121,7 @@ export function Write({ place, line, label, action, reader, open, onOpen }: Writ
     <button
       ref={(button) => {
         // Whoever went on to something else meanwhile keeps the focus there.
-        if (returning.current && isFocusFree()) button?.focus();
+        if (returning.current && isFocusFree()) focusStill(button);
         returning.current = false;
       }}
       type="button"

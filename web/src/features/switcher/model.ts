@@ -146,8 +146,7 @@ export class SwitcherModel {
    * Enter. It opens the selected row. Pressed before the answer to what was typed is there, it
    * waits for it and opens its first row: the rows on screen until then belong to another text.
    * That holds for the server's answer too, while no row is selected. The wait ends where a
-   * written filter was not understood (`#refresh`): what comes then is not what was asked for,
-   * and a line says why. With no row selected and nothing to wait for it does nothing.
+   * written filter was not understood (`#refresh`), which a line says.
    */
   enter(target: Target): void {
     const { rows, selected } = this.view();
@@ -160,7 +159,8 @@ export class SwitcherModel {
 
   /** The arrow keys: one step goes around the ends, a longer one stops. See `EarlyKeys`. */
   move(by: number): void {
-    const to = movedBy(this.#choosable(), this.view().selected, by);
+    const away = this.#near.place.is === "away";
+    const to = away ? null : movedBy(this.#choosable(), this.view().selected, by);
     if (to === null && this.#awaitsRows()) this.#early.move(by);
     if (to === null) return;
     this.#selected = to;
@@ -324,6 +324,7 @@ export class SwitcherModel {
       near: this.#nearPages,
       all: this.#allTitles,
       gone: this.#gone,
+      selected: this.#selected,
     });
     this.#pending = list === null;
     this.#near = list?.near ?? nothingNear;
@@ -332,14 +333,10 @@ export class SwitcherModel {
     // While a list that a filter names is on its way nothing was looked for, or found.
     if (this.#asked.waits()) this.#memory.apply({ type: "waiting" });
     if (list !== null) {
-      const { rows, found, waiting } = list;
-      this.#waiting = waiting;
-      if (found) this.#memory.apply({ type: "found", rows });
-      // While the server still looks, it is too early to say that nothing was found.
-      else if (waiting) this.#memory.apply({ type: "waiting" });
-      else this.#memory.apply({ type: "none", at: this.#clock.now() });
-      this.#grown(rows);
-      this.#settle([...rows, ...list.near.rows], this.#asked.typed());
+      this.#waiting = list.waiting || list.near.place.is === "away";
+      this.#memory.listed(list);
+      this.#grown(list.rows);
+      this.#settle([...list.rows, ...list.near.rows], this.#asked.typed());
     }
     this.#say();
     this.#changed();
@@ -352,6 +349,10 @@ export class SwitcherModel {
    * Then come the keys that waited. An Enter waits on while the server may still find a row.
    */
   #settle(rows: readonly Row[], typed: Typed): void {
+    const { place } = this.#near;
+    if (place.is !== "elsewhere") this.#selected = place.key;
+    if (place.is === "away") return;
+    if (place.is === "gone") this.#early.forget();
     const kept = rows.some((row) => row.key === this.#selected && canBeSelected(row));
     if (!kept && !this.#none) this.#selected = firstByItself(rows, typed)?.key ?? null;
     const there = this.#memory.now.dimmed ? [] : rows;
@@ -384,9 +385,8 @@ export class SwitcherModel {
   }
 
   /**
-   * Nothing is said about rows that are not the answer to what is typed: while the titles are
-   * still read, or the server still looks, "nothing found" would be false, and nobody would hear
-   * the rows that follow. So there is one thing to hear, when everything is there.
+   * While the titles are still read, or the server still looks, "nothing found" would be false,
+   * and nobody would hear the rows that follow. So there is one thing to hear, at the end.
    */
   #say(): void {
     if (!this.#rested || this.#pending || this.#waiting) return;

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 
 import { Button } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import type { BrowserTrip } from "./browser-trip";
 import { stopInBrowser } from "./leave";
 
@@ -24,7 +25,7 @@ export function GoOnInBrowser({ trip: { name, openAgain, stop } }: GoOnInBrowser
     // Not for a screen that is only drawn a second time, as React does with each while it is developed.
     window.clearTimeout(leaving.current);
     // The button that had focus is gone.
-    group.current?.focus();
+    focusStill(group.current);
     return () => {
       leaving.current = window.setTimeout(stopInBrowser);
     };

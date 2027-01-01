@@ -5,6 +5,7 @@ import { vi } from "vitest";
 import { parseText } from "@/api/boundary";
 import type { Block } from "@/api/types";
 
+import { focusText } from "../../focusText";
 import type { PageDirectory } from "../pages/directory";
 import { type OpenPage, openPage } from "../testing";
 import * as helpParts from "./helpParts";
@@ -72,7 +73,7 @@ export function markWords({ editor }: OpenPage, first: string, last = first): vo
   };
   const selection = TextSelection.create(editor.state.doc, at(first), at(last) + last.length);
   act(() => {
-    editor.view.focus();
+    focusText(editor);
     editor.view.dispatch(editor.state.tr.setSelection(selection));
   });
 }

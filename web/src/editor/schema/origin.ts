@@ -18,3 +18,13 @@ export function causedByYjs(transactions: readonly Transaction[]): boolean {
 /** True for a batch in which this client changed the document itself. */
 export const changedHere = (transactions: readonly Transaction[]): boolean =>
   transactions.some((tr) => tr.docChanged) && !causedByYjs(transactions);
+
+/** True for what somebody else, or a program, has changed, and not for an undo of our own, which comes from Yjs too. */
+export function isByOthers(tr: Transaction): boolean {
+  const meta: unknown = tr.getMeta(ySyncPluginKey);
+  if (typeof meta !== "object" || meta === null) return false;
+  return (
+    Reflect.get(meta, "isChangeOrigin") === true &&
+    Reflect.get(meta, "isUndoRedoOperation") !== true
+  );
+}

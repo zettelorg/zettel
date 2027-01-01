@@ -1,3 +1,4 @@
+import { focusStill } from "@/lib/focus";
 /**
  * Where the reader is, as far as a page can know it of a frame of another site, which shows the page
  * nothing of what happens in it. `inside`: they went into the player, by a press of ours in its room
@@ -119,7 +120,7 @@ export function guard(parts: Guarded): Guard {
   const options = { signal: stop.signal, capture: true };
   const enter = () => {
     put(seen, parts, "inside");
-    parts.room.focus({ preventScroll: true });
+    focusStill(parts.room);
   };
   const lookNow = () => {
     if (!stop.signal.aborted) look(seen, parts);

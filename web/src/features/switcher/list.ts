@@ -24,6 +24,7 @@ export interface ListInput {
   all: boolean;
   /** The pages that left the workspace's tree while the list was open. */
   gone: ReadonlySet<PageId>;
+  selected: Row["key"] | null;
 }
 
 export interface List {
@@ -42,7 +43,7 @@ export interface List {
  * the pages in it with those that the quality gate of the search judges.
  */
 export function listOf(input: ListInput): List | null {
-  const { asked, lists, titles, question, state, all, gone } = input;
+  const { asked, lists, titles, question, state, all, gone, selected } = input;
   const guesses = input.guesses.now(verdictOf(question, state), placeIsFree(state));
   const local = localAnswer({
     typed: asked.typed(),
@@ -61,7 +62,7 @@ export function listOf(input: ListInput): List | null {
   const rows = inOrder([...local.rows, ...text.rows]);
   return {
     rows,
-    near: input.near.now({ question, state, rows, gone }),
+    near: input.near.now({ question, state, rows, gone, selected }),
     found: local.found || text.fresh > 0,
     waiting: text.waiting,
   };

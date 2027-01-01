@@ -1,3 +1,4 @@
+import { focusStill } from "@/lib/focus";
 /** The card around an element. */
 const CARD = ".hp-card";
 
@@ -9,5 +10,5 @@ const CARD = ".hp-card";
 export function takeFocus(element: HTMLElement | null): void {
   const at = document.activeElement;
   const isFree = at === null || at === document.body || element?.closest(CARD)?.contains(at);
-  if (isFree) element?.focus({ preventScroll: true });
+  if (isFree) focusStill(element);
 }

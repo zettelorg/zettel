@@ -1,5 +1,7 @@
 import type { Editor } from "@tiptap/core";
 
+import { focusStill } from "@/lib/focus";
+import { focusText } from "../../focusText";
 import { backToText } from "./controls";
 
 /** Whether the keyboard is on nothing: the next key would start from the top of the page. */
@@ -81,8 +83,8 @@ export function attend({ editor, mount, getPos }: Attended): () => void {
     if (editor.isDestroyed) return;
     const stays = mount.isConnected && !byPointer;
     const next = stays ? mount.querySelector<HTMLElement>(NEXT) : null;
-    if (next) next.focus();
+    if (next) focusStill(next);
     else if (stays) backToText({ editor, getPos });
-    else editor.view.focus();
+    else focusText(editor);
   });
 }

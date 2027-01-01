@@ -13,6 +13,7 @@ import { textLink } from "@/lib/text-link";
 import { closeDesktopWindow } from "@/lib/windows";
 import { Button, FormError, Kbd, TextArea, TextField } from "@/ui";
 
+import { focusShown } from "@/lib/focus";
 import { isEmpty, type Draft } from "./draft";
 import { useChosenWorkspace, usePlace } from "./place";
 import { saveNote, whyNot, type Saved } from "./save";
@@ -121,7 +122,7 @@ function Note({ me, workspaces, main, text }: NoteProps) {
         onSuccess: () => {
           // The desktop app may keep the window for the next note: it starts as a new one.
           if (closeDesktopWindow()) save.reset();
-          text.current?.focus();
+          focusShown(text.current);
         },
       });
     });
@@ -132,7 +133,7 @@ function Note({ me, workspaces, main, text }: NoteProps) {
   };
   useKeys(main, { send, leave });
   useEffect(() => {
-    text.current?.focus();
+    focusShown(text.current);
   }, [text]);
 
   const toText = (event: KeyboardEvent) => {
@@ -140,7 +141,7 @@ function Note({ me, workspaces, main, text }: NoteProps) {
     if (event.key !== "Enter" || !plain) return;
     // Enter in a field of one line would send the form.
     event.preventDefault();
-    text.current?.focus();
+    focusShown(text.current);
   };
 
   return (

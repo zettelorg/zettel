@@ -4,7 +4,7 @@ import { addDays, addMonths, today, utcOf } from "@/api/days";
 import type { Day } from "@/api/types";
 
 import { atLeastLevel } from "@/features/sharing";
-
+import { focusShown } from "@/lib/focus";
 import { useShown } from "../context";
 import { type Bar, barsOf, type Entry, weeksOf } from "./bars";
 import { DayCell } from "./day-cell";
@@ -52,7 +52,7 @@ function goIn(element: HTMLElement, key: "ArrowUp" | "ArrowDown" | "Escape"): vo
   if (cell === null) return;
   const all = [...cell.querySelectorAll<HTMLElement>("[data-entry], [data-more], [data-add]")];
   const at = all.indexOf(element) + (key === "ArrowDown" ? 1 : -1);
-  (key === "Escape" ? cell : (all[at] ?? cell)).focus();
+  focusShown(key === "Escape" ? cell : (all[at] ?? cell));
 }
 
 interface WeekProps extends Omit<WeeksProps, "grid" | "kept" | "days"> {

@@ -13,6 +13,7 @@ import {
   within,
 } from "@/ui/shown/html";
 
+import { focusStill } from "@/lib/focus";
 import type { LeafProps } from "./leaves";
 
 /** How high a block is by itself: as what it shows, within limits. */
@@ -50,7 +51,7 @@ export function Framed({ content }: LeafProps<"html">) {
   useEffect(() => {
     if (isIn || !isBack.current) return;
     isBack.current = false;
-    way.current?.focus({ preventScroll: true });
+    focusStill(way.current);
   }, [isIn]);
   const own = useOwnHeight(shown.height);
   return (

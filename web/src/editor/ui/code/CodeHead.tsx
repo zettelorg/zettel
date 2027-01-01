@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 
 import { Button, IconButton, Select, type SelectOption, Tooltip } from "@/ui";
 
+import { focusText } from "../../focusText";
 import type { BlockPartProps } from "../blocks/portals";
 import { AS_HTML, MERMAID } from "../../schema/codeBlock";
 import { useCanEdit } from "../useCanEdit";
@@ -75,7 +76,7 @@ export function CodeHead({ node, editor, setAttribute, onSelect, onCode }: CodeH
   const showResult = () => {
     setAttribute("view", "view", AS_HTML);
     // This head and the button go. The caret is where it was.
-    editor.view.focus();
+    focusText(editor);
   };
   return (
     <div className="flex items-center gap-2 pt-1.5 pr-2 pl-2 font-sans text-ink-muted">
@@ -104,7 +105,7 @@ export function CodeHead({ node, editor, setAttribute, onSelect, onCode }: CodeH
             onClick={(event) => {
               setAttribute("longLines", "longLines", longLinesOf(!isWrapped(node)));
               // Whoever pressed it with the mouse goes on writing.
-              if (event.detail > 0) editor.view.focus();
+              if (event.detail > 0) focusText(editor);
             }}
           />
         </Tooltip>

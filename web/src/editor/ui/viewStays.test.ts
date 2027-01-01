@@ -1,4 +1,5 @@
 import { NodeSelection, type Selection, TextSelection } from "@tiptap/pm/state";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { act } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -53,4 +54,15 @@ it("moves for a change that asks for it, and not for the next one", async () => 
   moved.mockClear();
   act(() => view.dispatch(select(NodeSelection.create(view.state.doc, 5))));
   expect(moved).not.toHaveBeenCalled();
+});
+
+it("does not move for what somebody else writes, while the caret is in sight", () => {
+  const { view, moved } = onlyRead();
+  act(() => view.focus());
+  const theirs = { isChangeOrigin: true, isUndoRedoOperation: false };
+  act(() => view.dispatch(view.state.tr.setMeta(ySyncPluginKey, theirs).scrollIntoView()));
+  expect(moved).not.toHaveBeenCalled();
+  const undone = { ...theirs, isUndoRedoOperation: true };
+  act(() => view.dispatch(view.state.tr.setMeta(ySyncPluginKey, undone).scrollIntoView()));
+  expect(moved).toHaveBeenCalled();
 });

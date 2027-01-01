@@ -8,6 +8,7 @@ import { fromNow } from "@/lib/from-now";
 import { PageHeading } from "@/lib/page-heading";
 import { Skeleton } from "@/ui";
 
+import { focusStill } from "@/lib/focus";
 import { FirstLook } from "./first-look";
 import { PageLink } from "./page-link";
 import { useFavourites, useRecent, type Kept } from "./personal";
@@ -153,7 +154,7 @@ export function HomePanel() {
         <FirstLook
           spaces={spaces}
           opened={recent.list?.length}
-          onRead={() => panel.current?.querySelector("h1")?.focus()}
+          onRead={() => focusStill(panel.current?.querySelector("h1"))}
         />
       )}
       <List

@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { focusStill } from "../lib/focus";
 import { useControllable } from "../lib/useControllable";
 import { NARROW_QUERY, useMediaQuery } from "../lib/useMediaQuery";
 import { cx } from "./cx";
@@ -83,7 +84,7 @@ function usePanelFocusReturn(hasPanel: boolean, main: { current: HTMLElement | n
     const lost = document.activeElement === null || document.activeElement === document.body;
     if (!lost) return;
     const back = cameFrom.current?.isConnected === true ? cameFrom.current : main.current;
-    back?.focus();
+    focusStill(back);
   }, [hasPanel, main]);
   return {
     onFocus(event: FocusEvent<HTMLElement>) {

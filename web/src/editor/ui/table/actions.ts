@@ -10,6 +10,7 @@ import {
   Trash2,
 } from "lucide-react";
 
+import { focusText } from "../../focusText";
 import { asOneStep, blockWithId, canEdit } from "../steps";
 
 /** What can be done to the table with the caret. The table pads itself before each of them. */
@@ -61,7 +62,7 @@ export function runTableAction(editor: Editor, action: TableAction, id: string):
   if (!isThere)
     view.dispatch(state.tr.setSelection(Selection.near(state.doc.resolve(table.pos + 1))));
   asOneStep(editor, "table", () => action.run(editor));
-  view.focus();
+  focusText(editor);
 }
 
 /** Whether the caret, or the chosen cells, are in a table. */

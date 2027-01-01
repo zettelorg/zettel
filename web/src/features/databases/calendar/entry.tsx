@@ -3,6 +3,7 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 import type { Day } from "@/api/types";
 import { daysText, TITLE, valueText } from "@/features/properties";
 
+import { focusShown } from "@/lib/focus";
 import { useShown } from "../context";
 import type { Bar } from "./bars";
 import type { CarryingDays } from "./use-carrying-days";
@@ -46,7 +47,7 @@ export function EntryBar({ bar, days, first, last, mayMove, carrying, onGo }: En
   }, [attachEntry, mayMove, id, days]);
   // It is drawn on another day as it is carried, and keeps the keyboard. Of one in several weeks, the first bar has it.
   useEffect(() => {
-    if (isHeld && !goesBefore) box.current?.focus();
+    if (isHeld && !goesBefore) focusShown(box.current);
   }, [isHeld, goesBefore, first]);
 
   const carry = (event: KeyboardEvent, carried: NonNullable<typeof now>) => {

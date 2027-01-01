@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Button, IconButton, Menu } from "@/ui";
 import { Head as Bar } from "@/ui/shown/Head";
 
+import { focusText } from "../../focusText";
 import { indexAt } from "../../flat/model";
 import { CopyCode } from "../code/CopyCode";
 import { blockSelection } from "../select/blockSelection";
@@ -27,7 +28,7 @@ function choose({ editor, getPos }: Reached): void {
 export function backToText(part: Reached): void {
   if (part.editor.isDestroyed) return;
   choose(part);
-  part.editor.view.focus();
+  focusText(part.editor);
 }
 
 /** Closes the source. A caret in it goes to the block as a whole. */

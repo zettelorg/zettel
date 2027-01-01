@@ -8,7 +8,7 @@ import { aNode } from "@/test/pages";
 import { aHit, found } from "@/test/search";
 
 import { SimilarPages } from "./similar-pages";
-import { questionKey, TextHits } from "./text-hits";
+import { ASK_AFTER_MS, questionKey, TextHits } from "./text-hits";
 
 const SEARCH = "POST /api/workspaces/{workspace_id}/search";
 const family = testId("WorkspaceId", 1);
@@ -73,7 +73,7 @@ it("has its pages among those that are kept, so that one that is taken away leav
   expect(texts.kept()).toEqual(new Set());
 });
 
-it("says nothing when it fails", async () => {
+it("has no answer when it fails, and waits for none", async () => {
   const { api, similar, changes } = setUp();
   let failed = 0;
   api.mock({
@@ -83,9 +83,12 @@ it("says nothing when it fails", async () => {
     },
   });
   similar.ask(asking("warm meal"));
-  await vi.waitFor(() => expect(failed).toBe(1));
+  expect(similar.waits()).toBe(true);
+  // Whoever keeps a place for it has to know.
+  await vi.waitFor(() => expect(changes).toHaveBeenCalledOnce());
+  expect(failed).toBe(1);
   expect(similar.answer()).toBeNull();
-  expect(changes).not.toHaveBeenCalled();
+  expect(similar.waits()).toBe(false);
 });
 
 it("asks again when the cache is emptied while its answer is on the way", async () => {
@@ -144,6 +147,25 @@ describe("what is shown does not outlive the right to it", () => {
     answer("cold meal");
     await vi.waitFor(() => expect(similar.answer()).not.toBeNull());
     expect(similar.answer()?.question).toBe(questionKey(asking("cold meal")));
+  });
+
+  it("is asked for once after many changes", async () => {
+    const { similar, sent } = await shown();
+    similar.subscribe(() => similar.ask(asking("warm meal")));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      for (let change = 0; change < 5; change += 1) {
+        similar.heard({ type: "access_changed" });
+        expect(similar.answer()).toBeNull();
+        expect(similar.waits()).toBe(true);
+        await vi.advanceTimersByTimeAsync(ASK_AFTER_MS - 1);
+      }
+      expect(sent).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sent).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("what other people do otherwise changes nothing", async () => {
