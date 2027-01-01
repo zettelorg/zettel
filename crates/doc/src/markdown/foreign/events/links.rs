@@ -58,12 +58,20 @@ fn shortened(text: &str) -> String {
 
 impl<'a, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, '_, I> {
     pub(super) fn html_picture(&mut self, picture: html::Picture) {
-        self.shown(&Named {
+        let named = Named {
             address: picture.address,
             is_name: false,
             alt: picture.alt,
             width: picture.width,
-        });
+        };
+        let Some(address) = picture.link else {
+            return self.shown(&named);
+        };
+        let words = Words {
+            pictures: vec![named],
+            ..Words::default()
+        };
+        self.link((LinkType::Inline, &address, "".into()), words);
     }
 
     /// Everything until the end of the link or the picture that has begun.
@@ -209,6 +217,10 @@ impl<'a, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, '_, I> {
                     title,
                     id,
                 }));
+                // A link without words is none that anybody could see.
+                if words.plain.trim().is_empty() {
+                    self.push(text(shortened(href.as_str())));
+                }
                 words.steps.into_iter().for_each(|step| self.push(step));
                 self.event(Event::End(TagEnd::Link));
                 return;

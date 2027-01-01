@@ -9,6 +9,8 @@ pub(super) struct Picture {
     pub(super) alt: String,
     /// In pixels.
     pub(super) width: Option<u32>,
+    /// Where the link leads that it is in. Of several in one link the first has it.
+    pub(super) link: Option<String>,
 }
 
 /// Takes the comments out, and says how many there were. The two that mean something to a page stay.
@@ -32,12 +34,25 @@ pub(super) fn without_comments(html: &str) -> (String, usize) {
 
 /// The pictures in some HTML that has nothing else to read.
 pub(super) fn only_pictures(html: &str) -> Vec<Picture> {
-    let (mut pictures, mut rest) = (Vec::new(), html);
+    let (mut pictures, mut rest, mut link) = (Vec::new(), html, None);
     while let Some((before, from)) = rest.split_once('<') {
         let Some((tag, after)) = tag(from).filter(|_| before.trim().is_empty()) else {
             return Vec::new();
         };
-        pictures.extend(picture(tag));
+        let name = tag.split(char::is_whitespace).next().unwrap_or_default();
+        if name.eq_ignore_ascii_case("a") {
+            each_attribute(tag, |name, value| {
+                if name == "href" {
+                    link = Some(text(value));
+                }
+            });
+        } else if name.eq_ignore_ascii_case("/a") {
+            link = None;
+        }
+        pictures.extend(picture(tag).map(|picture| Picture {
+            link: link.take(),
+            ..picture
+        }));
         rest = after;
     }
     match rest.trim().is_empty() {
@@ -61,11 +76,25 @@ fn tag(html: &str) -> Option<(&str, &str)> {
 }
 
 fn picture(tag: &str) -> Option<Picture> {
-    let (name, mut rest) = tag.split_once(char::is_whitespace)?;
+    let (name, _) = tag.split_once(char::is_whitespace)?;
     if !name.eq_ignore_ascii_case("img") {
         return None;
     }
     let mut picture = Picture::default();
+    each_attribute(tag, |name, value| match name {
+        "src" => picture.address = text(value),
+        "alt" => picture.alt = text(value),
+        "width" => picture.width = value.trim_end_matches("px").parse().ok(),
+        _ => {}
+    });
+    (!picture.address.is_empty()).then_some(picture)
+}
+
+/// Hands over the attributes of a tag, each with its name in small letters.
+fn each_attribute(tag: &str, mut take: impl FnMut(&str, &str)) {
+    let Some((_, mut rest)) = tag.split_once(char::is_whitespace) else {
+        return;
+    };
     loop {
         rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
         if rest.is_empty() {
@@ -77,15 +106,9 @@ fn picture(tag: &str) -> Option<Picture> {
             Some(value) => value_in(value.trim_start()),
             None => ("", after),
         };
-        match &*name.to_ascii_lowercase() {
-            "src" => picture.address = text(value),
-            "alt" => picture.alt = text(value),
-            "width" => picture.width = value.trim_end_matches("px").parse().ok(),
-            _ => {}
-        }
+        take(&name.to_ascii_lowercase(), value);
         rest = after;
     }
-    (!picture.address.is_empty()).then_some(picture)
 }
 
 fn value_in(rest: &str) -> (&str, &str) {
