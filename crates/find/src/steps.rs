@@ -376,10 +376,16 @@ impl Step {
         spelled.flat_map(|(term, typed)| {
             let added = term.alternatives.iter().skip(*typed);
             added.filter_map(|alternative| match &alternative.form {
-                Form::Word(word) if word.end == WordEnd::Whole => Some(Spelling {
-                    typed: &term.typed.as_ref()?.text,
-                    word: &word.text,
-                }),
+                // An abbreviation of several words is no other way to write one of them.
+                Form::Word(word)
+                    if word.end == WordEnd::Whole
+                        && alternative.proof.evidence() != Evidence::Initials =>
+                {
+                    Some(Spelling {
+                        typed: &term.typed.as_ref()?.text,
+                        word: &word.text,
+                    })
+                }
                 Form::Word(_)
                 | Form::Stem(_)
                 | Form::Akin(_)
