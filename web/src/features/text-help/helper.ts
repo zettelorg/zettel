@@ -23,6 +23,7 @@ export class Helper implements TextHelp {
   #standing: HelpStanding = OFF;
   #known: AiStanding | undefined;
   #unfollow: (() => void) | null = null;
+  #again: (() => void) | null = null;
 
   constructor(client: QueryClient, workspace_id: WorkspaceId, page_id: PageId) {
     this.#client = client;
@@ -39,7 +40,11 @@ export class Helper implements TextHelp {
   };
 
   want = (): void => {
-    if (this.#unfollow !== null) return;
+    // What could not be had the last time is asked for once more.
+    if (this.#again !== null) {
+      this.#again();
+      return;
+    }
     const { workspace_id } = this.#path;
     const observer = new QueryObserver(this.#client, {
       queryKey: keys.assistant(workspace_id),
@@ -48,7 +53,18 @@ export class Helper implements TextHelp {
       // Without an answer there is no help, and nobody has asked for any.
       meta: { handles: "all" },
     });
-    this.#unfollow = observer.subscribe(({ data }) => void this.#hear(data));
+    const unfollow = observer.subscribe(({ data }) => void this.#hear(data));
+    const again = () => {
+      const { data, isError } = observer.getCurrentResult();
+      if (isError) void observer.refetch();
+      void this.#hear(data);
+    };
+    window.addEventListener("online", again);
+    this.#again = again;
+    this.#unfollow = () => {
+      unfollow();
+      window.removeEventListener("online", again);
+    };
     void this.#hear(observer.getCurrentResult().data);
   };
 
@@ -57,11 +73,16 @@ export class Helper implements TextHelp {
     this.#known = known;
     if (known.state === "off") this.#tell(OFF);
     else if (known.agreement.state === "given") this.#tell(READY);
-    else {
-      const { asksFor } = await work();
-      const asks = asksFor(known);
-      if (this.#known === known) this.#tell(asks);
-    }
+    else await this.#say(known);
+  }
+
+  /** What somebody has to agree to, in words that are fetched then. */
+  async #say(known: Extract<AiStanding, { state: "on" }>): Promise<void> {
+    const code = await work().catch(() => null);
+    if (this.#known !== known) return;
+    if (code !== null) this.#tell(code.asksFor(known));
+    // Nothing is known then, so that the next time begins anew.
+    else this.#known = undefined;
   }
 
   #tell(standing: HelpStanding): void {
@@ -114,5 +135,6 @@ export class Helper implements TextHelp {
   end(): void {
     this.#unfollow?.();
     this.#unfollow = null;
+    this.#again = null;
   }
 }

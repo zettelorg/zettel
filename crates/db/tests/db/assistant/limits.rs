@@ -112,6 +112,22 @@ async fn a_call_takes_its_part_of_the_day_beforehand_and_what_it_used_afterwards
     t.test_db.close().await
 }
 
+/// A call that took nothing leaves nothing behind, as if it had never been, and nothing of another one goes with it.
+#[tokio::test]
+async fn a_day_in_which_nothing_was_used_has_no_row() -> Result<()> {
+    let t = Asking::begin().await?;
+    let turn = t.ask("When is the rent due?").await?;
+    let (first, second) = (
+        t.go_ahead(&turn, 1_000).await?,
+        t.go_ahead(&turn, 1_000).await?,
+    );
+    t.db.settle_ai_usage(first, Tokens::default()).await?;
+    assert_eq!(t.counted().await?, [Some(format!("{ONE_CALL} 0 0 0"))]);
+    t.db.settle_ai_usage(second, Tokens::default()).await?;
+    assert!(t.counted().await?.is_empty());
+    t.test_db.close().await
+}
+
 /// Nobody knows which earlier answers go along with a call before the database has been asked. So whoever
 /// calls says how much the call takes once it is told, and that is taken of the day.
 #[tokio::test]
@@ -119,7 +135,8 @@ async fn a_call_takes_its_part_of_the_day_with_the_earlier_answers_that_go_along
     let t = Asking::begin().await?;
     let long = "The rent is due on the third [[s1]]. ".repeat(100);
     t.answered(&long, &[t.pages.root]).await?;
-    assert_eq!(t.counted().await?, [Some("0 0 0 0".to_owned())]);
+    // Nothing was used for it, so the day has no row.
+    assert!(t.counted().await?.is_empty());
     let turn = t.ask("Say that again.").await?;
     let with_answers = |earlier: &[Earlier]| {
         let answers = earlier.iter().map(|it| it.answer.as_str().chars().count());
