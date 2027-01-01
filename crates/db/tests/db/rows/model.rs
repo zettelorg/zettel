@@ -59,6 +59,14 @@ fn some_of_three(chance: &mut Chance) -> Vec<usize> {
     (0..3).filter(|_| chance.below(3) == 0).collect()
 }
 
+/// The same for a test, which names one at least.
+fn some_named(chance: &mut Chance) -> Vec<usize> {
+    let first = chance.below(3);
+    (0..3)
+        .filter(|at| *at == first || chance.below(3) == 0)
+        .collect()
+}
+
 /// The things that rows name, as a request says them: people, tags and pages.
 struct Things {
     people: [String; 3],
@@ -241,7 +249,7 @@ fn test(chance: &mut Chance, things: &Things) -> (Value, Judge) {
             )
         }
         4 => {
-            let some: Vec<usize> = (0..3).filter(|_| chance.below(2) == 0).collect();
+            let some = some_named(chance);
             let is = chance.one(&["any_of", "none_of"]);
             let names: Vec<_> = some.iter().map(|at| STATUS[*at]).collect();
             let judge = move |line: &Line| {
@@ -255,7 +263,7 @@ fn test(chance: &mut Chance, things: &Things) -> (Value, Judge) {
         5 => {
             let of = chance.one(&["Who", "Tags", "Goes with"]);
             let is = chance.one(&["any_of", "none_of", "empty", "filled"]);
-            let some = some_of_three(chance);
+            let some = some_named(chance);
             let has = move |line: &Line| match of {
                 "Who" => line.who.clone(),
                 "Tags" => line.tags.clone(),
