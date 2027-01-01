@@ -7,6 +7,7 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{AccessListId, PageId, SpaceId, TagId, UserId, WorkspaceId};
 use zettel_doc::blocks::SearchText;
+use zettel_text::SEARCHED_TEXT;
 
 use super::uuids;
 use crate::comments::{plain_text, said_in, there};
@@ -37,7 +38,10 @@ pub struct PageToIndex {
     pub names: Vec<String>,
     pub text: SearchText,
     /// What people say about it, as plain text, in the order of the threads. Whoever can read the page reads them.
+    /// The newest, as far as the text leaves room for them in [`SEARCHED_TEXT`].
     pub comments: Vec<String>,
+    /// Whether there are no older ones.
+    pub has_all_comments: bool,
 }
 
 /// What came of asking for some pages.
@@ -67,6 +71,19 @@ struct Row {
     /// `None` if there was too much.
     search_text: Option<String>,
     said: Vec<String>,
+    has_all_said: bool,
+}
+
+/// The comments `c` on the page `p`.
+macro_rules! said_on_page {
+    () => {
+        concat!(
+            "comment_threads h JOIN comments c ON ",
+            said_in!("c", "h.page_id", "h.id"),
+            " WHERE h.workspace_id = $1 AND h.page_id = p.id AND ",
+            there!("h"),
+        )
+    };
 }
 
 impl Row {
@@ -94,6 +111,7 @@ impl Row {
                 .iter()
                 .filter_map(|said| plain_text(said))
                 .collect(),
+            has_all_comments: self.has_all_said,
         }
     }
 }
@@ -162,7 +180,8 @@ impl Db {
             .collect())
     }
 
-    /// Reads pages for an index, each as it is now. About `text` bytes of text at once, and one page at least. Those of a workspace that was deleted are gone.
+    /// Reads pages for an index, each as it is now. About `text` bytes of text and comments at once, and one page at
+    /// least. Those of a workspace that was deleted are gone.
     ///
     /// # Errors
     ///
@@ -173,19 +192,26 @@ impl Db {
         pages: &[PageId],
         text: usize,
     ) -> Result<PagesToIndex, DbError> {
-        // The length of a text is known without reading it.
+        // The length of a text is known without reading it. Comments count as they are stored, which is longer than what
+        // they say. Those for which there is no room do not leave the database.
         let rows: Vec<Row> = sqlx::query_as(concat!(
             "WITH sized AS (
-               SELECT p.id, coalesce(octet_length(t.search_text), 0)::bigint AS bytes
+               SELECT p.id, written.bytes + least(said.bytes, greatest($4 - written.bytes, 0)) AS bytes,
+                      greatest($4 - written.bytes, 0) AS room_to_say
                  FROM pages p
                  LEFT JOIN page_projection t ON t.workspace_id = $1 AND t.page_id = p.id
+                CROSS JOIN LATERAL (SELECT coalesce(octet_length(t.search_text), 0)::bigint AS bytes) written
+                CROSS JOIN LATERAL (
+                  SELECT coalesce(sum(octet_length(c.body::text)), 0)::bigint AS bytes FROM ",
+            said_on_page!(),
+            ") said
                 WHERE p.workspace_id = (SELECT id FROM workspaces WHERE id = $1 AND deleted_at IS NULL)
                   AND p.id = ANY($2) AND p.trashed_at IS NULL
              ), chosen AS MATERIALIZED (
-               SELECT id, sum(bytes) OVER (ORDER BY id) - bytes < $3 AS has_room FROM sized
+               SELECT id, room_to_say, sum(bytes) OVER (ORDER BY id) - bytes < $3 AS has_room FROM sized
              )
              SELECT p.id, p.search_version, p.access_list_id, p.space_id, p.parent_id, p.created_by, p.updated_at,
-                    p.created_at, p.title, p.other_names, tagged.tags, tagged.tag_names, about.said,
+                    p.created_at, p.title, p.other_names, tagged.tags, tagged.tag_names, about.said, about.has_all_said,
                     CASE WHEN chosen.has_room THEN coalesce(t.search_text, '') END AS search_text
                FROM chosen
                JOIN pages p ON p.workspace_id = $1 AND p.id = chosen.id
@@ -199,18 +225,19 @@ impl Db {
                     ON o.workspace_id = $1 AND o.property_id = v.property_id AND o.id = v.option_id
                  WHERE v.workspace_id = $1 AND v.page_id = p.id) tagged
               CROSS JOIN LATERAL (
-                SELECT coalesce(array_agg(c.body::text ORDER BY c.thread_id, c.id), '{}') AS said
-                  FROM comment_threads t
-                  JOIN comments c ON ",
-            said_in!("c", "t.page_id", "t.id"),
-            "
-                 WHERE t.workspace_id = $1 AND t.page_id = p.id AND ",
-            there!("t"),
-            ") about",
+                SELECT coalesce(array_agg(n.body ORDER BY n.thread_id, n.id)
+                                FILTER (WHERE n.up_to_here <= chosen.room_to_say), '{}') AS said,
+                       coalesce(bool_and(n.up_to_here <= chosen.room_to_say), true) AS has_all_said
+                  FROM (SELECT c.body::text AS body, c.thread_id, c.id,
+                               sum(octet_length(c.body::text)) OVER (ORDER BY c.id DESC) AS up_to_here
+                          FROM ",
+            said_on_page!(),
+            " AND chosen.has_room) n) about",
         ))
         .bind(workspace.0)
         .bind(uuids(pages))
         .bind(i64::try_from(text).unwrap_or(i64::MAX))
+        .bind(i64::try_from(SEARCHED_TEXT).unwrap_or(i64::MAX))
         .fetch_all(&self.pool)
         .await?;
         let mut found = PagesToIndex::default();

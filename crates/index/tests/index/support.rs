@@ -74,6 +74,7 @@ impl Sheet {
             names: &self.names,
             body: &self.body(),
             comments: &comments,
+            comments_given: zettel_index::Coverage::Whole,
         };
         writer.put(&page).unwrap();
     }
