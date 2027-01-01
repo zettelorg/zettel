@@ -5,6 +5,7 @@ import type { Typed } from "./actions";
 import { canBeChosen, canBeSelected, firstByItself, movedBy, selectedAfterMore } from "./answer";
 import { Asked } from "./asked";
 import { announcementFor, viewOf, type Shown } from "./draw";
+import { EarlyKeys } from "./early-keys";
 import { Guesses } from "./guesses";
 import { listOf } from "./list";
 import { NearPages, nothingNear } from "./near";
@@ -69,8 +70,8 @@ export class SwitcherModel {
   #pending = false;
   /** The server has not answered what is typed yet. */
   #waiting = false;
-  /** An Enter that came before the answer to what was typed, and waits for it. */
-  #held: Target | null = null;
+  /** An Enter and arrow keys that came before the answer to what was typed, and wait for it. */
+  readonly #early = new EarlyKeys();
   #chosen: (row: Row, target: Target) => void = () => undefined;
   #view: SwitcherView | null = null;
   #stopAnnounce: (() => void) | null = null;
@@ -152,26 +153,31 @@ export class SwitcherModel {
     const { rows, selected } = this.view();
     const row = this.#pending ? undefined : rows.find(({ key }) => key === selected);
     const waits = this.#pending || (row === undefined && this.#waiting);
-    if (waits) this.#held = target;
+    if (waits) this.#early.enter(target);
     // A row that is busy fetching what it was chosen for is not chosen twice.
     else if (row !== undefined && canBeChosen(row)) this.#chosen(row, target);
   }
 
-  /** The arrow keys: one step goes around the ends, a longer one stops at them. */
+  /** The arrow keys: one step goes around the ends, a longer one stops. See `EarlyKeys`. */
   move(by: number): void {
     const to = movedBy(this.#choosable(), this.view().selected, by);
+    if (to === null && this.#awaitsRows()) this.#early.move(by);
     if (to === null) return;
     this.#selected = to;
-    // Whoever chooses a row is not waiting for another one.
-    this.#held = null;
+    this.#early.forgetEnter();
     this.#changed();
+  }
+
+  /** Rows for what was typed are still to come: from this browser, the server or the workspace. */
+  #awaitsRows(): boolean {
+    return this.#pending || this.#waiting || this.#lists.sources === null;
   }
 
   /** The pointer is on a row. */
   select(key: Row["key"]): void {
     if (key === this.#selected || !this.#choosable().some((row) => row.key === key)) return;
     this.#selected = key;
-    this.#held = null;
+    this.#early.forgetEnter();
     this.#changed();
   }
 
@@ -214,7 +220,7 @@ export class SwitcherModel {
   #edit(change: (asked: Asked) => void): void {
     change(this.#asked);
     this.#selected = null;
-    this.#held = null;
+    this.#early.forget();
     this.#rested = false;
     this.#allTitles = false;
     this.#growing = null;
@@ -283,7 +289,7 @@ export class SwitcherModel {
     this.#announcement = "";
     this.#rested = false;
     this.#selected = null;
-    this.#held = null;
+    this.#early.forget();
     this.#titles.ask("");
     this.#texts?.ask(null);
     this.#texts?.forget();
@@ -322,7 +328,7 @@ export class SwitcherModel {
     this.#pending = list === null;
     this.#near = list?.near ?? nothingNear;
     // An Enter that waits ends where a written filter turns out not to be one.
-    if (this.#asked.unread.length > 0) this.#held = null;
+    if (this.#asked.unread.length > 0) this.#early.forgetEnter();
     // While a list that a filter names is on its way nothing was looked for, or found.
     if (this.#asked.waits()) this.#memory.apply({ type: "waiting" });
     if (list !== null) {
@@ -343,16 +349,17 @@ export class SwitcherModel {
    * The rows are the answer to what is typed, or the part of it that is there. The selection
    * stays on its row when that is still there, whoever changed the rows. After a key, and when
    * its page is gone, it goes to the first row that may be selected by itself (`firstByItself`).
-   * An Enter that waited opens that row now, or waits on while the server may still find one.
+   * Then come the keys that waited. An Enter waits on while the server may still find a row.
    */
   #settle(rows: readonly Row[], typed: Typed): void {
     const kept = rows.some((row) => row.key === this.#selected && canBeSelected(row));
     if (!kept && !this.#none) this.#selected = firstByItself(rows, typed)?.key ?? null;
+    const there = this.#memory.now.dimmed ? [] : rows;
+    this.#selected = this.#early.walk(there, this.#selected, this.#awaitsRows());
     const row = rows.find(({ key }) => key === this.#selected);
     if (row === undefined && this.#waiting) return;
-    const held = this.#held;
-    this.#held = null;
-    if (held !== null && row !== undefined) this.#chosen(row, held);
+    const target = this.#early.takeEnter(row);
+    if (target !== null && row !== undefined) this.#chosen(row, target);
   }
 
   #changed(): void {
