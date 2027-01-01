@@ -13,7 +13,7 @@ use zettel_db::Db;
 use zettel_embed_mock::MockModel;
 use zettel_server::{Cpu, Meaning, Search};
 use zettel_test_support::fixtures::{Actor, Comments, Tree, words};
-use zettel_test_support::until;
+use zettel_test_support::{Seen, until, until_seen};
 
 use super::{Library, query, with};
 use crate::support::App;
@@ -363,6 +363,8 @@ fn by_words(answer: &SearchResponse) -> Result<Value> {
     let fields = answer.as_object_mut().context("no object")?;
     fields.remove("similar");
     fields.remove("meaning").context("it is always there")?;
+    // Where the next part begins has the second in it in which this was asked for.
+    fields["next"] = fields["next"].is_null().into();
     Ok(answer)
 }
 
@@ -405,16 +407,23 @@ async fn what_is_found_by_words_is_the_same_with_it_and_without() -> Result<()> 
             json!({ "sort": "edited_oldest" }),
         ] {
             let search = with(typed(text), &more);
-            let with_it = library.ask(&member, &search).await?;
-            similar += with_it.similar.len();
-            let without = send(&library.without, &member, Method::POST, &at, search.clone());
-            let without: SearchResponse = without.await?.json()?;
-            let next = |answer: &SearchResponse| answer.next.is_some();
-            assert_eq!(next(&with_it), next(&without), "{search}");
-            let (mut one, mut other) = (by_words(&with_it)?, by_words(&without)?);
-            // It has the second in which it was asked for.
-            (one["next"], other["next"]) = (Value::Null, Value::Null);
-            assert_eq!(one, other, "{search}");
+            let without = async || {
+                let answer = send(&library.without, &member, Method::POST, &at, search.clone());
+                by_words(&answer.await?.json()?)
+            };
+            // A page loses a little of its score with each second, so two copies can change places between two answers. What is
+            // compared is an answer before which and after which the words alone have found the same.
+            let with_it = until_seen("nothing got older meanwhile", async || {
+                let before = without().await?;
+                let with_it = library.ask(&member, &search).await?;
+                Ok(if before == without().await? {
+                    assert_eq!(by_words(&with_it)?, before, "{search}");
+                    Seen::Yes(with_it)
+                } else {
+                    Seen::NotYet("the pages have changed places".to_owned())
+                })
+            });
+            similar += with_it.await?.similar.len();
         }
     }
     assert!(
