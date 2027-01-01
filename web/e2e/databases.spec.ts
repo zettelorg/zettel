@@ -10,6 +10,7 @@ import {
   rowOf,
   showView,
   table,
+  valuesStored,
 } from "./support/databases.ts";
 import { pageAddress, pageIdOf, row, teamSpace, titleField } from "./support/pages.ts";
 
@@ -46,6 +47,7 @@ test("a database is made with one press, and filled without the mouse", async ({
   await page.keyboard.press("Enter");
   await expect.poll(() => rowNames(page)).toEqual(["Order seeds", "Dig the beds", "Compost"]);
 
+  await valuesStored(page);
   await page.reload();
   await expect.poll(() => rowNames(page)).toEqual(["Order seeds", "Dig the beds", "Compost"]);
   await expect(cellOf(page, "Order seeds", 1)).toHaveText("Doing");
@@ -151,8 +153,11 @@ test("a card is dragged to another column, and carried there with the keys", asy
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("status").getByText("Doing, place 2.")).toBeAttached();
+  // A card is in its new column before the server knows of it.
+  const moved = page.waitForResponse((answer) => /\/rows\/[^/]+$/.test(answer.url()));
   await page.keyboard.press("Space");
   await expect(inColumn("Doing")).toHaveText([/^Sand/, /^Paint/]);
+  await moved;
   await page.reload();
   await expect(inColumn("Doing")).toHaveText([/^Sand/, /^Paint/]);
 });
@@ -170,6 +175,7 @@ test("a row is dragged to another day, and stays as long as it is", async ({ pag
   await expect(
     page.locator(`[data-day="${to}"]`).getByRole("button", { name: /^Paint/ }),
   ).toBeVisible();
+  await valuesStored(page);
   await page.reload();
   await showView(page, "Table");
   await expect(cellOf(page, "Paint", 2)).not.toHaveText("");
