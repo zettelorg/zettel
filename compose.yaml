@@ -36,7 +36,7 @@ services:
       ZETTEL_BIND: 0.0.0.0:8080
       # Where the volume below is. All of `.env` goes to the server, and would lead away from it.
       ZETTEL_CACHE_DIR: /var/cache/zettel
-      # In the image. It is read only with ZETTEL_MEANING=on.
+      # In the image. With ZETTEL_MEANING=off nobody reads it.
       ZETTEL_MEANING_MODEL: /model
     volumes:
       # Made from the database whenever something is missing. It needs no backup.

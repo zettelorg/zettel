@@ -118,7 +118,7 @@ fn search_by_meaning_has_nothing_to_do_with_the_switch_for_ai() {
     let config = read(&[DATABASE, on, model, ("ZETTEL_AI", "off")]).unwrap();
     assert_eq!((config.meaning, config.ai), (ByMeaning::On, Ai::Off));
     assert_eq!(config.meaning_model, Some(PathBuf::from("/opt/model")));
-    assert_eq!(read(&[DATABASE]).unwrap().meaning, ByMeaning::Off);
+    assert_eq!(read(&[DATABASE]).unwrap().meaning, ByMeaning::WherePossible);
 }
 
 #[cfg(unix)]

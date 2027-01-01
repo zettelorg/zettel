@@ -291,7 +291,7 @@ fn defaults() -> BTreeMap<String, String> {
         (
             "ZETTEL_MEANING",
             match bare.meaning {
-                ByMeaning::On => "on",
+                ByMeaning::On | ByMeaning::WherePossible => "on",
                 ByMeaning::Off => "off",
             }
             .to_owned(),

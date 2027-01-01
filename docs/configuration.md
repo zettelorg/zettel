@@ -1118,15 +1118,16 @@ below everything else, once somebody has stopped typing for a moment. The answer
 A search waits for them half a second at most, beyond what it takes for the words, and `meaning` says why there is nothing similar yet. Of several copies of a page there is one. It is not asked for a search with words in quotes, with a word to leave out, for titles
 only or by date: whoever searches like that wants exactly this.
 
-It is off by default. The container image has the model, so there `ZETTEL_MEANING=on` is all that it takes.
+It is on by default where there is a model and enough memory: in the container image, with a limit of 640 MiB or more. A server that is updated to this version reads all pages once, in the
+background, and says so in its log. Outside of the image there is no model unless you get it, and then nothing of this happens.
 
 ### `ZETTEL_MEANING`
 
 Whether the model reads the pages.
 
-- **Default:** `off`
+- **Default:** `on` where there is a model and enough memory. Where not, search finds words only. If you write `on` yourself, the log says it as an error
 - **Values:** `on` or `off`, or `true` or `false`. With `off` nothing is read, and what the model has made of pages before is kept.
-- **Example:** `ZETTEL_MEANING=on`
+- **Example:** `ZETTEL_MEANING=off`
 - **Depends on:** [`ZETTEL_MEANING_MODEL`](#zettel_meaning_model), and [`ZETTEL_MEMORY`](#zettel_memory) of 640 MiB at least
 
 ```console
@@ -1137,7 +1138,7 @@ Error: ZETTEL_MEANING="never" must be on or off, or true or false
 If the model cannot be used, the server starts all the same, and search finds words as ever. The log says why, for example:
 
 ```text
-ERROR zettel_server::meaning::room: ZETTEL_MEANING is on, and this server has too little memory for it. Search finds words only has_mib=256 needed_mib=640
+ERROR zettel_server::meaning::room: ZETTEL_MEANING is on, and this server has too little memory for it: it has 256 MiB, and 640 MiB are needed. Search finds words only
 ```
 
 It takes 144 MiB for the model, and one part in 32 of `ZETTEL_MEMORY` for what it knows of pages, 16 MiB at least. That is set aside at the start, and the pages that people have open do without
@@ -1213,15 +1214,15 @@ else could take its requests while the database is away. [kubernetes.md](kuberne
 
 ## What the container image sets by itself
 
-| Name                     | Value                                                          | Why                                                                                                         |
-| ------------------------ | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `ZETTEL_BIND`            | `0.0.0.0:8080`                                                 | Otherwise nobody outside of the container could reach the server                                            |
-| `ZETTEL_CACHE_DIR`       | `/var/cache/zettel`                                            | The only place that the server writes to                                                                    |
-| `ZETTEL_MEANING_MODEL`   | `/model`                                                       | The model behind [search by meaning](#search-by-meaning) is there. It is read only with `ZETTEL_MEANING=on` |
-| `SSL_CERT_FILE`          | `/etc/ssl/certs/ca-certificates.crt`                           | The certificate authorities that are in the image                                                           |
-| `PATH`                   | `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` | So that `zettel` is found by its name                                                                       |
-| `MALLOC_ARENA_MAX`       | `2`                                                            | Without these two the server keeps memory that it does not use, and the system may end it for that.         |
-| `MALLOC_MMAP_THRESHOLD_` | `131072`                                                       | Without a container set both yourself, on Linux                                                             |
+| Name                     | Value                                                          | Why                                                                                                          |
+| ------------------------ | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `ZETTEL_BIND`            | `0.0.0.0:8080`                                                 | Otherwise nobody outside of the container could reach the server                                             |
+| `ZETTEL_CACHE_DIR`       | `/var/cache/zettel`                                            | The only place that the server writes to                                                                     |
+| `ZETTEL_MEANING_MODEL`   | `/model`                                                       | The model behind [search by meaning](#search-by-meaning) is there. With `ZETTEL_MEANING=off` nobody reads it |
+| `SSL_CERT_FILE`          | `/etc/ssl/certs/ca-certificates.crt`                           | The certificate authorities that are in the image                                                            |
+| `PATH`                   | `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` | So that `zettel` is found by its name                                                                        |
+| `MALLOC_ARENA_MAX`       | `2`                                                            | Without these two the server keeps memory that it does not use, and the system may end it for that.          |
+| `MALLOC_MMAP_THRESHOLD_` | `131072`                                                       | Without a container set both yourself, on Linux                                                              |
 
 The server runs as the user 65532, never as root, and listens on port 8080. There is no shell in the
 image: [the commands of `zettel`](#the-commands-of-the-program) are all that can run in it.
@@ -1230,23 +1231,23 @@ image: [the commands of `zettel`](#the-commands-of-the-program) are all that can
 
 These do not belong to Zettel. The parts that it is made of read them, and some are useful:
 
-| Name               | What it does                                                                                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PGPASSWORD`       | The password of the database, if there is none in `DATABASE_URL`. Every character can be in it as it is                                                      |
-| `PGPASSFILE`       | A file with that password, in the format of `.pgpass`, which only the user of the server may read                                                            |
-| `PGHOST`           | The host, if there is none in `DATABASE_URL`                                                                                                                 |
-| `PGPORT`           | The port, in the same way                                                                                                                                    |
-| `PGUSER`           | The user, in the same way                                                                                                                                    |
-| `PGDATABASE`       | The database, in the same way                                                                                                                                |
-| `PGSSLMODE`        | With `require`, `verify-ca` or `verify-full` Zettel does not start: it cannot speak TLS with Postgres                                                        |
-| `SSL_CERT_FILE`    | A file with the certificate authorities for the sign-in provider and for the providers of language models, in place of the usual ones                        |
-| `SSL_CERT_DIR`     | Folders with such files                                                                                                                                      |
-| `HTTPS_PROXY`      | A proxy on the way out, to the sign-in provider. Zettel calls nobody else                                                                                    |
-| `NO_PROXY`         | The names that need no such proxy                                                                                                                            |
-| `TMPDIR`           | Where `ZETTEL_CACHE_DIR` is by default                                                                                                                       |
-| `NO_COLOR`         | With `1` the log has no colors at a terminal either                                                                                                          |
-| `RTEN_NUM_THREADS` | How many threads the model behind search by meaning gets while it is opened. With `ZETTEL_MEANING` on, the server makes it `1` for itself, unless you set it |
-| `RUST_BACKTRACE`   | With `1` an error at the start also says where in the program it happened. Leave it out unless somebody asks you for that                                    |
+| Name               | What it does                                                                                                                                                                                  |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PGPASSWORD`       | The password of the database, if there is none in `DATABASE_URL`. Every character can be in it as it is                                                                                       |
+| `PGPASSFILE`       | A file with that password, in the format of `.pgpass`, which only the user of the server may read                                                                                             |
+| `PGHOST`           | The host, if there is none in `DATABASE_URL`                                                                                                                                                  |
+| `PGPORT`           | The port, in the same way                                                                                                                                                                     |
+| `PGUSER`           | The user, in the same way                                                                                                                                                                     |
+| `PGDATABASE`       | The database, in the same way                                                                                                                                                                 |
+| `PGSSLMODE`        | With `require`, `verify-ca` or `verify-full` Zettel does not start: it cannot speak TLS with Postgres                                                                                         |
+| `SSL_CERT_FILE`    | A file with the certificate authorities for the sign-in provider and for the providers of language models, in place of the usual ones                                                         |
+| `SSL_CERT_DIR`     | Folders with such files                                                                                                                                                                       |
+| `HTTPS_PROXY`      | A proxy on the way out, to the sign-in provider. Zettel calls nobody else                                                                                                                     |
+| `NO_PROXY`         | The names that need no such proxy                                                                                                                                                             |
+| `TMPDIR`           | Where `ZETTEL_CACHE_DIR` is by default                                                                                                                                                        |
+| `NO_COLOR`         | With `1` the log has no colors at a terminal either                                                                                                                                           |
+| `RTEN_NUM_THREADS` | How many threads the model behind search by meaning gets while it is opened. Where there is a model, and `ZETTEL_MEANING` is not `off`, the server makes it `1` for itself, unless you set it |
+| `RUST_BACKTRACE`   | With `1` an error at the start also says where in the program it happened. Leave it out unless somebody asks you for that                                                                     |
 
 `ztl`, the command line for people, has variables of its own: [ztl.md](ztl.md#4-in-scripts).
 

@@ -111,9 +111,12 @@ pub enum Embeds {
 /// Search by meaning. The model runs on this server and nothing leaves it, so [`Ai`] says nothing about this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ByMeaning {
+    /// Somebody has asked for it, and is told why if it cannot be.
     On,
-    /// What the model has made of pages before is kept, for when this is on again.
+    /// Nobody has said anything: it is on where there is a model and enough memory, as in the container image.
     #[default]
+    WherePossible,
+    /// What the model has made of pages before is kept, for when this is on again.
     Off,
 }
 
@@ -281,7 +284,7 @@ impl Config {
             embeds: Embeds::On,
             public_links: PublicLinks::On,
             secret_key: None,
-            meaning: ByMeaning::Off,
+            meaning: ByMeaning::default(),
             meaning_model: None,
             cache_dir: default_cache(),
             memory: Memory::from_mib(1024),

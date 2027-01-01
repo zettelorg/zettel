@@ -24,10 +24,11 @@ mod unix {
     /// Fails if it cannot be done. **The server must not go on then**: what Rust does before it replaces a program has made a
     /// closed pipe deadly for this one, and the next line of the log could end it.
     pub(crate) fn begin_again_with_one() -> anyhow::Result<()> {
-        let is_on = |value: &OsStr| matches!(value.to_str().map(str::trim), Some("on" | "true"));
+        let is_off = |value: &OsStr| matches!(value.to_str().map(str::trim), Some("off" | "false"));
         let is_server = std::env::args_os().len() == 1;
-        let is_on = std::env::var_os("ZETTEL_MEANING").is_some_and(|value| is_on(&value));
-        if !is_server || !is_on || std::env::var_os("RTEN_NUM_THREADS").is_some() {
+        let is_off = std::env::var_os("ZETTEL_MEANING").is_some_and(|value| is_off(&value));
+        let has_model = std::env::var_os("ZETTEL_MEANING_MODEL").is_some();
+        if !is_server || is_off || !has_model || std::env::var_os("RTEN_NUM_THREADS").is_some() {
             return Ok(());
         }
         replace_with(&std::env::current_exe().context(AGAIN)?)

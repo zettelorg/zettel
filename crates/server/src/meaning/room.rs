@@ -72,39 +72,48 @@ impl MeaningPlan {
     /// Logs why there is none if somebody has asked for it. Then nothing is set aside.
     #[must_use]
     pub fn of(config: &Config) -> Self {
-        let folder = match (config.meaning, &config.meaning_model) {
-            (ByMeaning::Off, _) => return Self::Off,
-            (ByMeaning::On, Some(folder)) => folder.clone(),
-            (ByMeaning::On, None) => {
-                tracing::error!(
-                    "ZETTEL_MEANING is on, and ZETTEL_MEANING_MODEL does not say where the model is. Search finds words only"
-                );
-                return Self::Off;
-            }
+        let is_asked_for = match config.meaning {
+            ByMeaning::Off => return Self::Off,
+            ByMeaning::On => true,
+            ByMeaning::WherePossible => false,
         };
-        if let Err(error) = look_in(&folder) {
-            let (place, error) = (
-                folder.display(),
-                format!("{:#}", anyhow::Error::from(error)),
-            );
-            tracing::error!(
-                %place,
-                %error,
-                "ZETTEL_MEANING is on, and there is no such model where ZETTEL_MEANING_MODEL says. Search finds words only"
-            );
-            return Self::Off;
-        }
-        match MeaningRoom::of(config.memory) {
-            Ok(room) => Self::On { room, folder },
-            Err(TooLittle { needed }) => {
-                tracing::error!(
-                    has_mib = config.memory.bytes() / MIB,
-                    needed_mib = needed.bytes() / MIB,
-                    "ZETTEL_MEANING is on, and this server has too little memory for it. Search finds words only"
+        match (Self::find(config), is_asked_for) {
+            (Ok(plan), true) => plan,
+            (Ok(plan), false) => {
+                let mib = plan.memory() / MIB;
+                tracing::info!(
+                    mib,
+                    "a model on this server reads the pages for search by meaning, and nothing leaves the server. ZETTEL_MEANING=off turns it off"
+                );
+                plan
+            }
+            // Nobody has asked for a model: one that is not there is no news.
+            (Err(NotPossible::NoFolder), false) => Self::Off,
+            (Err(error), false) => {
+                tracing::warn!(
+                    "there is no search by meaning: {error}. Search finds words only. ZETTEL_MEANING=off ends this line"
                 );
                 Self::Off
             }
+            (Err(error), true) => {
+                tracing::error!("ZETTEL_MEANING is on, and {error}. Search finds words only");
+                Self::Off
+            }
         }
+    }
+
+    fn find(config: &Config) -> Result<Self, NotPossible> {
+        let folder = config.meaning_model.clone().ok_or(NotPossible::NoFolder)?;
+        look_in(&folder).map_err(|error| NotPossible::NoModel {
+            place: folder.display().to_string(),
+            error: format!("{:#}", anyhow::Error::from(error)),
+        })?;
+        let room = MeaningRoom::of(config.memory);
+        let room = room.map_err(|TooLittle { needed }| NotPossible::TooLittle {
+            has: config.memory.bytes() / MIB,
+            needed: needed.bytes() / MIB,
+        })?;
+        Ok(Self::On { room, folder })
     }
 
     /// What it sets aside, in bytes.
@@ -114,6 +123,19 @@ impl MeaningPlan {
             Self::On { room, .. } => MeaningRoom::MODEL + room.cache,
         }
     }
+}
+
+/// Why there is no search by meaning.
+#[derive(Debug, thiserror::Error)]
+enum NotPossible {
+    #[error("ZETTEL_MEANING_MODEL does not say where the model is")]
+    NoFolder,
+    #[error("there is no such model where ZETTEL_MEANING_MODEL says ({place}: {error})")]
+    NoModel { place: String, error: String },
+    #[error(
+        "this server has too little memory for it: it has {has} MiB, and {needed} MiB are needed"
+    )]
+    TooLittle { has: usize, needed: usize },
 }
 
 #[cfg(test)]
@@ -148,6 +170,8 @@ mod tests {
             config(1024, folder, ByMeaning::Off),
             config(1024, None, ByMeaning::On),
             config(1024, folder, ByMeaning::On),
+            config(1024, folder, ByMeaning::WherePossible),
+            config(1024, None, ByMeaning::WherePossible),
         ] {
             assert_eq!(MeaningPlan::of(&config).memory(), 0);
         }

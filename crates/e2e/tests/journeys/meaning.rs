@@ -158,7 +158,7 @@ async fn a_server_that_cannot_have_the_model_starts_all_the_same() -> Result<()>
     let little = settings.clone().set("ZETTEL_MEMORY", "256MiB");
     starts(
         little,
-        "too little memory for it. Search finds words only has_mib=256 needed_mib=640",
+        "too little memory for it: it has 256 MiB, and 640 MiB are needed. Search finds words only",
     )
     .await?;
     let nowhere = settings.clone().unset("ZETTEL_MEANING_MODEL");
@@ -173,7 +173,16 @@ async fn a_server_that_cannot_have_the_model_starts_all_the_same() -> Result<()>
         "there is no such model where ZETTEL_MEANING_MODEL says",
     )
     .await?;
-    starts(settings, "the model behind search by meaning is open").await?;
+    starts(
+        settings.clone(),
+        "the model behind search by meaning is open",
+    )
+    .await?;
+    // Whoever has said nothing has it where it can be, and is told how to be without it.
+    let usual = settings.unset("ZETTEL_MEANING");
+    starts(usual.clone(), "ZETTEL_MEANING=off turns it off").await?;
+    let little = usual.set("ZETTEL_MEMORY", "256MiB");
+    starts(little, "ZETTEL_MEANING=off ends this line").await?;
     let nothing = db.texts("SELECT count(*)::text FROM page_meaning", &[]);
     assert_eq!(nothing.await?, [Some("0".to_owned())]);
     db.close().await
