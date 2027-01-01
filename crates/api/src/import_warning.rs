@@ -51,6 +51,7 @@ use crate::words::words;
 /// stay as they are written. `callout_as_toggle`: a callout that was folded. `picture_moved`: one in a heading or a table comes
 /// after that. `picture_as_link`: one inside of bold words or the like. `comment_removed`: a comment that Obsidian shows nobody.
 /// `comment_unclear`: two signs `%%` can be the beginning and the end of a comment or not, so they stay with all that is between them.
+/// `picture_version_left_out`: another file for the same picture, such as one for a dark screen.
 /// `anchor_lost`: a link to a heading leads to its page. `name_guessed`: the ZIP has the name of a file in the letters of an older
 /// system, and it can be another one.
 ///
@@ -144,6 +145,7 @@ pub enum ImportWarning {
     PictureAsLink,
     NameGuessed,
     CommentUnclear,
+    PictureVersionLeftOut,
     PeopleInValuesLeftOut,
     RelationsLeftOut,
     PropertyTaken,
@@ -230,6 +232,7 @@ words!(ImportWarning {
     PictureAsLink = "picture_as_link",
     NameGuessed = "name_guessed",
     CommentUnclear = "comment_unclear",
+    PictureVersionLeftOut = "picture_version_left_out",
     PeopleInValuesLeftOut = "people_in_values_left_out",
     RelationsLeftOut = "relations_left_out",
     PropertyTaken = "property_taken",

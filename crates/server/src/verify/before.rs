@@ -77,10 +77,12 @@ impl<F: FnMut(News)> Look<'_, F> {
             return Ok(UnderAnOldKey::Left(count.before));
         }
         let closed = count.closed;
-        let known = readable(self.db.secret_keys().await)?;
+        // Without that table, which is named already, nobody can say which key is missing.
+        let Some(known) = readable(self.db.secret_keys().await)? else {
+            return Ok(UnderAnOldKey::NotAsked);
+        };
         let ids = vault.ids().map_err(DbError::Internal)?;
-        let can_go = known.is_some_and(|known| can_go(&known, (ids.0, &ids.1), closed));
-        Ok(if can_go {
+        Ok(if can_go(&known, (ids.0, &ids.1), closed) {
             UnderAnOldKey::CanGo
         } else {
             UnderAnOldKey::Unclear { closed }

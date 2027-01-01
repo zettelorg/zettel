@@ -121,7 +121,9 @@ impl<'a, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, '_, I> {
                 Event::InlineHtml(html) => {
                     let (kept, comments) = without_comments(&html);
                     count(self.changed, Changed::CommentRemoved, comments);
-                    let inner = only_pictures(&kept).into_iter();
+                    let inner = only_pictures(&kept).unwrap_or_default();
+                    count(self.changed, Changed::PictureVersion, inner.versions);
+                    let inner = inner.all.into_iter();
                     let before = words.pictures.len();
                     words.pictures.extend(inner.map(|picture| Named {
                         address: picture.address,

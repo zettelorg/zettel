@@ -101,6 +101,8 @@ pub enum Changed {
     RemotePictureAsLink,
     /// A picture inside of words that are bold or the like. It is a link.
     PictureAsLink,
+    /// Another file for the same picture, such as one for a dark screen. Only the usual one is there.
+    PictureVersion,
     /// A picture in a heading or a table. It comes after that.
     PictureMoved,
     /// What only its author was to see.

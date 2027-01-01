@@ -1,3 +1,5 @@
+mod html;
+
 use std::fmt::Write as _;
 
 use zettel_api::{Icon, Mark};

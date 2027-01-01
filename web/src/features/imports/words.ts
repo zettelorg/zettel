@@ -190,6 +190,10 @@ export const warningWords = {
     group: "changed",
     what: "HTML in the text of a note. It stays as it was written.",
   },
+  picture_version_left_out: {
+    group: "left_out",
+    what: "Further versions of a picture, such as one for a dark screen. The usual one is there.",
+  },
   picture_moved: {
     group: "changed",
     what: "Pictures in a heading or a table. They come after it.",
