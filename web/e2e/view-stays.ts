@@ -1,6 +1,8 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { panel } from "./support/comments.ts";
+import { cellOf, makeDatabase, rowOf, table } from "./support/databases.ts";
+import { pageAddress, teamSpace } from "./support/pages.ts";
 import { type Deed, DEEDS } from "./view-stays-deeds.ts";
 import {
   arrive,
@@ -17,6 +19,7 @@ import {
   quote,
   read,
   text,
+  TWO_FRAMES,
 } from "./view-stays-page.ts";
 
 /**
@@ -224,6 +227,55 @@ export function viewStays(): void {
     await read(phone, address);
     expect(await doAll(phone, address, deeds)).toEqual(stayed(deeds));
     await phone.context().close();
+  });
+
+  test("the rows of a database", async ({ page }) => {
+    await arrive(page);
+    const space_id = await teamSpace(page, "General");
+    const rows = Array.from({ length: 60 }, (_, n) => ({ title: `Row ${n}.` }));
+    const id = await makeDatabase(page, { title: "Rows", space_id }, rows);
+    await page.goto(pageAddress(id));
+    const row = rowOf(page, "Row 40.");
+    const name = cellOf(page, "Row 40.", 0);
+    await cellOf(page, "Row 0.", 0).click();
+    await table(page).hover();
+    await expect(async () => {
+      await page.mouse.wheel(0, 400);
+      await expect(name).toBeInViewport({ ratio: 1, timeout: 500 });
+    }).toPass();
+    // In its table: what stands over that can need one line more beside a panel, and pushes all of it down.
+    const at = async () => {
+      const [place, around] = [
+        await row.boundingBox(),
+        await table(page).locator("..").boundingBox(),
+      ];
+      return place && around && place.y - around.y;
+    };
+    await page.evaluate(TWO_FRAMES);
+    let before = await at();
+    const stays = async (what: string) => {
+      await page.evaluate(TWO_FRAMES);
+      expect(await at(), what).toBe(before);
+    };
+    await row.hover();
+    await page.getByRole("button", { name: "Open Row 40.", exact: true }).click();
+    const close = page.getByRole("button", { name: "Close the row" });
+    await expect(close).toBeVisible();
+    await stays("a row is opened beside its table");
+    await close.click();
+    await expect(close).toHaveCount(0);
+    await stays("that row is closed");
+    await name.click();
+    before = await at();
+    await expect(page.locator(":focus")).toHaveValue("Row 40.");
+    await page.keyboard.press("Escape");
+    await expect(name).toBeFocused();
+    await stays("a cell is left with Escape");
+    await row.getByRole("button", { name: "Actions for Row 40." }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await stays("the menu of a row is closed");
   });
 
   test("any of it, in any order", async ({ page }) => {
