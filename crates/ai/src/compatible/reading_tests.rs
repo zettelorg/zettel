@@ -39,6 +39,13 @@ fn the_dialects_of_several_servers_are_understood() {
             r#"{"choices":[{"delta":{"content":"<think>hm</th"}}]}"#,
             r#"{"choices":[{"delta":{"content":"ink>ready"},"finish_reason":"stop"}]}"#,
         ],
+        // An empty end with every event, before the real one and after it.
+        &[
+            r#"{"choices":[{"delta":{"content":""},"finish_reason":""}]}"#,
+            r#"{"choices":[{"delta":{"content":"<think>hm</think>rea"},"finish_reason":""}]}"#,
+            r#"{"choices":[{"delta":{"content":"dy"},"finish_reason":"stop"}]}"#,
+            r#"{"choices":[{"delta":{},"finish_reason":""}]}"#,
+        ],
     ] {
         let heard = read_all(events).unwrap();
         assert_eq!(
@@ -56,6 +63,7 @@ fn half_an_answer_is_none() {
     for events in [
         &[][..],
         &[begun],
+        &[r#"{"choices":[{"delta":{"content":"rea"},"finish_reason":""}]}"#],
         &["[DONE]"],
         &["<html>"],
         &[r#"{"error":"no"}"#],

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
 import { settle } from "@/test/rest";
 import { openApp } from "@/test/workspace";
@@ -224,4 +225,46 @@ it("keeps what was in view when older questions come before it", async () => {
   // The button is gone with the last of them, and the keyboard is still in the conversation.
   await waitFor(() => expect(box).toHaveFocus());
   height.mockRestore();
+});
+
+describe("what became of a question", () => {
+  const words = "You ask too much";
+  const refuses: MockHandlers = {
+    [ASK]: () => apiFailure("conflict", { message: words }),
+  };
+
+  it("is said in the conversation that it began, and not in a new one", async () => {
+    const { panel, user } = await open(refuses);
+    await user.type(await panel.findByRole("textbox", field), "Rent?{Enter}");
+    expect(await panel.findByText(words)).toBeInTheDocument();
+    await user.click(panel.getByRole("button", { name: "New conversation" }));
+    expect(panel.queryByText(words)).not.toBeInTheDocument();
+  });
+
+  it("is shown on its way in its own conversation alone, and no other goes meanwhile", async () => {
+    const answer = deferred();
+    server.talks = [aTalk(1, "Rent?")];
+    server.turns = [aTurn(1, { state: { state: "failed", why: "busy" } })];
+    const { panel, user, api } = await open({
+      [ASK]: async () => {
+        await answer.promise;
+        return apiFailure("conflict", { message: words });
+      },
+    });
+    await user.click(await panel.findByRole("button", { name: "Earlier conversations" }));
+    await user.click(await panel.findByRole("button", { name: /^Rent/ }));
+    await panel.findByRole("button", { name: "Try again" });
+    await user.type(panel.getByRole("textbox", field), "And the water?{Enter}");
+    const onItsWay = () =>
+      panel.queryAllByRole("listitem").filter((it) => it.textContent.includes("And the water?"));
+    await waitFor(() => expect(onItsWay()).toHaveLength(1));
+
+    await user.click(panel.getByRole("button", { name: "New conversation" }));
+    expect(onItsWay()).toHaveLength(0);
+    await user.type(panel.getByRole("textbox", field), "{Enter}");
+    answer.resolve();
+    await settle();
+    expect(panel.queryByText(words)).not.toBeInTheDocument();
+    expect(api.calls(ASK)).toHaveLength(1);
+  });
 });
