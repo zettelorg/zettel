@@ -2,6 +2,7 @@ import { parseId } from "@/api/boundary";
 import { ApiError } from "@/api/errors";
 import type { OfGroup } from "@/api/rows";
 import type { GroupKey, NamedValue, PageId, RowsGroup } from "@/api/types";
+import { holdWork } from "@/editor";
 import type { Change } from "@/features/properties";
 import { randomUuid } from "@/lib/random-uuid";
 
@@ -46,6 +47,14 @@ export function withValues(
     ...values.filter(({ property_id }) => !ids.has(property_id)),
     ...said.filter(({ value }) => value !== null),
   ];
+}
+
+/** A row is drawn where it was moved to already: whoever closes the tab before the server has answered is asked first. */
+export function holdTab(moved: Promise<unknown>, page: PageId, title: string): void {
+  const work = `move:${newId()}`;
+  holdWork(work, { page, text: title || "Untitled" });
+  const end = () => holdWork(work, null);
+  moved.then(end, end);
 }
 
 /** The most rows that one request changes. */
