@@ -213,6 +213,13 @@ impl AppState {
         &self.parts.collab
     }
 
+    /// Whether something that somebody asked of the assistant goes on after its answer: a question, help with a text or
+    /// the check of a connection. It does from that answer on until all that comes of it is stored.
+    #[must_use]
+    pub fn is_assistant_at_work(&self) -> bool {
+        self.parts.assistant.is_at_work()
+    }
+
     pub(crate) fn assistant(&self) -> &Assistant {
         &self.parts.assistant
     }

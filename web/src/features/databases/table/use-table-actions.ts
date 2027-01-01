@@ -189,7 +189,7 @@ export function useTableActions({ table, grid, paste, active }: Around) {
   };
   const onNew: TableContext["onNew"] = (set, title, onward) => {
     const { id } = desk.add(sheet, placeOf(set), title);
-    grid.done({ line: newKey(set), column: TITLE }, "stay");
+    grid.done({ line: newKey(set), column: TITLE }, onward === "away" ? "away" : "stay");
     // The row goes on in its next cell. Otherwise the next one is typed.
     if (onward === "next") {
       grid.go(only({ line: rowKey(set, id), column: columns[1]?.id ?? TITLE }));

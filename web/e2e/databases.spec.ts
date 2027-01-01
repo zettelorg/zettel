@@ -192,6 +192,33 @@ test("a row opens beside its table, with its properties, and as a page", async (
   await expect(page.getByRole("button", { name: "Status: Done" })).toBeVisible();
 });
 
+test("a date that is only begun takes the place of none, and a press elsewhere takes the keyboard", async ({
+  page,
+}) => {
+  await signIn(page, ana);
+  await page.goto(pageAddress(known.tasks));
+  await showView(page, "Table");
+  const due = cellOf(page, "Sand", 2);
+  const was = (await due.textContent()) ?? "";
+  await due.click();
+  // One part of the day is taken away, and the browser has no value for what is left.
+  await page.getByLabel("First day").focus();
+  await page.keyboard.press("Backspace");
+  await titleField(page).click();
+  await expect(titleField(page)).toBeFocused();
+  const unsaved = page.getByRole("list", { name: "Values that are not saved" });
+  await expect(unsaved).toContainText("is no date");
+  await unsaved.getByRole("button", { name: "Discard" }).click();
+  await expect(due).toHaveText(was);
+
+  await cellOf(page, "Sand", 0).click();
+  await expect(page.getByRole("textbox", { name: "Name of Sand" })).toBeFocused();
+  await titleField(page).click();
+  await expect(titleField(page)).toBeFocused();
+  await page.reload();
+  await expect(due).toHaveText(was);
+});
+
 test("a row is moved and put in the trash from its menu, and is back with one press", async ({
   page,
 }) => {

@@ -13,6 +13,7 @@ use zettel_api::BlockContent;
 use self::links::{Shown, named};
 use super::super::inline::Piece;
 use super::super::parse::Step;
+use super::super::toggle;
 use super::callout::{Fold, Head, Look, head};
 use super::html::{is_known, only_pictures, without_comments};
 use super::{Changed, Changes, Dialect, Surroundings, count};
@@ -377,29 +378,33 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
         if html.trim().is_empty() {
             return;
         }
-        let pictures = only_pictures(&html);
-        if !pictures.is_empty() {
-            for picture in pictures {
-                self.event(Event::Start(Tag::Paragraph));
-                self.html_picture(picture);
-                self.event(Event::End(TagEnd::Paragraph));
+        // The beginning and the end of a toggle have their effect whatever stands beside them.
+        for (piece, is_toggle) in toggle::pieces(&html) {
+            match is_toggle {
+                true => self.html_as_it_is(piece),
+                false => self.html_piece(piece),
             }
-            return;
         }
-        let is_toggle = |line: &str| {
-            line.is_empty()
-                || line.starts_with("<details>")
-                || line == "</details>"
-                || line.starts_with("<summary>") && line.ends_with("</summary>")
+    }
+
+    /// Some HTML that begins and ends no toggle.
+    fn html_piece(&mut self, html: &str) {
+        let Some(pictures) = only_pictures(html) else {
+            let has_tags = html.lines().any(|line| line.trim().starts_with('<'));
+            count(self.changed, Changed::HtmlAsText, usize::from(has_tags));
+            return self.html_as_it_is(html);
         };
-        if !html
-            .lines()
-            .all(|line| is_toggle(line.trim()) || !line.trim().starts_with('<'))
-        {
-            self.count(Changed::HtmlAsText);
+        count(self.changed, Changed::PictureVersion, pictures.versions);
+        for picture in pictures.all {
+            self.event(Event::Start(Tag::Paragraph));
+            self.html_picture(picture);
+            self.event(Event::End(TagEnd::Paragraph));
         }
+    }
+
+    fn html_as_it_is(&mut self, html: &str) {
         self.event(Event::Start(Tag::HtmlBlock));
-        self.event(Event::Html(html.into()));
+        self.event(Event::Html(html.to_owned().into()));
         self.event(Event::End(TagEnd::HtmlBlock));
     }
 
@@ -409,9 +414,12 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
         if kept.is_empty() {
             return;
         }
-        let picture = only_pictures(&html).into_iter().next();
-        if let Some(picture) = picture {
-            self.html_picture(picture);
+        if let Some(pictures) = only_pictures(&html) {
+            count(self.changed, Changed::PictureVersion, pictures.versions);
+            pictures
+                .all
+                .into_iter()
+                .for_each(|picture| self.html_picture(picture));
             return;
         }
         if !kept.starts_with("<!--") && !is_known(&html) {

@@ -1,6 +1,7 @@
 //! Connections to providers of language models, from what an admin enters to what a member is asked. The provider is
 //! a made-up one on this machine.
 
+mod at_work;
 mod connections;
 mod conversations;
 mod people;

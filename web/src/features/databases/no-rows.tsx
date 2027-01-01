@@ -1,14 +1,13 @@
 import { Button } from "@/ui";
 
 import { useShown } from "./context";
-import { aboutIn, isWhole } from "./setup/tests";
+import { wholeOf } from "./setup/tests";
 
 /** Whether the rows are only some of those that there are. */
 export function useIsFiltered(): boolean {
   const { database, view, own } = useShown();
-  const { filters, filter_groups } = { ...view, ...own };
-  const whole = filters.filter((test) => isWhole(test, aboutIn(database, test) ?? null));
-  return whole.length + filter_groups.length > 0;
+  const { filters, filter_groups } = wholeOf(database, { ...view, ...own });
+  return filters.length + filter_groups.length > 0;
 }
 
 /** In the place of rows where there are none: why, and what leads to some. */

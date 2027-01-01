@@ -32,33 +32,57 @@ pub(super) fn without_comments(html: &str) -> (String, usize) {
     (kept, comments)
 }
 
-/// The pictures in some HTML that has nothing else to read.
-pub(super) fn only_pictures(html: &str) -> Vec<Picture> {
-    let (mut pictures, mut rest, mut link) = (Vec::new(), html, None);
+/// What some HTML shows that is nothing but pictures.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Pictures {
+    pub(super) all: Vec<Picture>,
+    /// How many other files there are for the same pictures, for a dark screen or a large one. No page has a place for them.
+    pub(super) versions: usize,
+}
+
+/// Elements that say only where their content stands. What is not among them means something, and whoever wrote it has to
+/// find it on the page.
+const WRAPPERS: [&str; 18] = [
+    "p", "div", "center", "span", "figure", "picture", "br", "b", "strong", "i", "em", "font",
+    "h1", "h2", "h3", "h4", "h5", "h6",
+];
+
+/// The pictures in some HTML, if there is nothing in it but these, the links that they are in and [`WRAPPERS`].
+pub(super) fn only_pictures(html: &str) -> Option<Pictures> {
+    let (mut pictures, mut rest, mut link) = (Pictures::default(), html, None);
+    let mut in_picture = false;
     while let Some((before, from)) = rest.split_once('<') {
-        let Some((tag, after)) = tag(from).filter(|_| before.trim().is_empty()) else {
-            return Vec::new();
-        };
-        let name = tag.split(char::is_whitespace).next().unwrap_or_default();
-        if name.eq_ignore_ascii_case("a") {
-            each_attribute(tag, |name, value| {
-                if name == "href" {
-                    link = Some(text(value));
-                }
-            });
-        } else if name.eq_ignore_ascii_case("/a") {
-            link = None;
-        }
-        pictures.extend(picture(tag).map(|picture| Picture {
-            link: link.take(),
-            ..picture
-        }));
+        let (tag, after) = tag(from).filter(|_| before.trim().is_empty())?;
         rest = after;
+        let is_end = tag.starts_with('/');
+        let name = tag.trim_start_matches('/').split(char::is_whitespace);
+        let name = name.map(|name| name.trim_end_matches('/')).next();
+        let name = name.unwrap_or_default().to_ascii_lowercase();
+        match (&*name, is_end) {
+            ("img", false) => {
+                let (picture, versions) = picture(tag)?;
+                pictures.versions += versions;
+                pictures.all.push(Picture {
+                    link: link.take(),
+                    ..picture
+                });
+            }
+            // A link that no picture has taken is one that nobody would see.
+            ("a", _) if link.is_some() => return None,
+            ("a", false) => link = attribute(tag, "href"),
+            ("a", true) => {}
+            ("source", false) if in_picture => pictures.versions += 1,
+            (name, _) if WRAPPERS.contains(&name) => {
+                in_picture = match name {
+                    "picture" => !is_end,
+                    _ => in_picture,
+                };
+            }
+            _ => return None,
+        }
     }
-    match rest.trim().is_empty() {
-        true => pictures,
-        false => Vec::new(),
-    }
+    let is_all = rest.trim().is_empty() && link.is_none() && !pictures.all.is_empty();
+    is_all.then_some(pictures)
 }
 
 /// What stands between `<` and `>`, and what comes after it.
@@ -75,19 +99,28 @@ fn tag(html: &str) -> Option<(&str, &str)> {
     None
 }
 
-fn picture(tag: &str) -> Option<Picture> {
-    let (name, _) = tag.split_once(char::is_whitespace)?;
-    if !name.eq_ignore_ascii_case("img") {
-        return None;
-    }
+/// A picture, and how many other files there are for it. `None` if it has no address.
+fn picture(tag: &str) -> Option<(Picture, usize)> {
     let mut picture = Picture::default();
+    let mut versions = 0;
     each_attribute(tag, |name, value| match name {
         "src" => picture.address = text(value),
         "alt" => picture.alt = text(value),
         "width" => picture.width = value.trim_end_matches("px").parse().ok(),
+        "srcset" => versions = 1,
         _ => {}
     });
-    (!picture.address.is_empty()).then_some(picture)
+    (!picture.address.is_empty()).then_some((picture, versions))
+}
+
+fn attribute(tag: &str, wanted: &str) -> Option<String> {
+    let mut found = None;
+    each_attribute(tag, |name, value| {
+        if name == wanted {
+            found = Some(text(value));
+        }
+    });
+    found
 }
 
 /// Hands over the attributes of a tag, each with its name in small letters.

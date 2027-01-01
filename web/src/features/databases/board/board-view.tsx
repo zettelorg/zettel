@@ -70,9 +70,9 @@ function NewCard({ set }: { set: GroupKey }) {
             desk.writes.leave(cell());
             setId(newId());
           }}
-          onEnd={() => {
+          onEnd={(onward) => {
             setOpen(false);
-            button.current?.focus();
+            if (onward !== "away") button.current?.focus();
           }}
         />
       )}

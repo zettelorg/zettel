@@ -164,6 +164,11 @@ async fn a_view_that_cannot_be_is_refused_with_what_can() -> Result<()> {
             test("Status", "any_of", json!(["Done"])),
             "There are: \"Doing\"",
         ),
+        // Somebody has begun it, and it would hide every row.
+        (
+            test("Status", "any_of", json!([])),
+            "at least one name or id",
+        ),
         (
             test("Paid", "empty", Value::Null),
             "a checkbox is compared with",

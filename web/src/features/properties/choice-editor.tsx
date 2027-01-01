@@ -139,6 +139,15 @@ export function ChoiceEditor({
       choosing.make(offer.name, make, () => setTyped((now) => (now === typed ? "" : now)));
     }
   };
+  /** Enter after a name. One that is chosen already stays: whoever says it does not want it gone. */
+  const name = (offer: Offer<Choosable> | undefined) => {
+    if (offer?.is !== "item" || !offer.chosen || marked !== null) {
+      pick(offer);
+      return;
+    }
+    setTyped("");
+    if (!holdsSeveral[property.kind]) onEnd("stay");
+  };
   const mark = (by: 1 | -1) => {
     const offer = offers[marked === null && by === 1 ? 0 : nextIn(at, by, offers.length)];
     setMarked(offer === undefined ? null : offerId(offer));
@@ -147,7 +156,7 @@ export function ChoiceEditor({
     ArrowDown: () => mark(1),
     ArrowUp: () => mark(-1),
     // Without a word and without a mark there is nothing that somebody has meant.
-    Enter: () => (typed === "" && marked === null ? onEnd("down") : pick(offers[at])),
+    Enter: () => (typed === "" && marked === null ? onEnd("down") : name(offers[at])),
     Tab: ({ shiftKey }) => onEnd(shiftKey ? "before" : "next"),
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -163,7 +172,12 @@ export function ChoiceEditor({
     act(event);
   };
   return (
-    <PopoverAt anchor={anchor} aria-label={label} onClose={() => onEnd("stay")} className="w-64">
+    <PopoverAt
+      anchor={anchor}
+      aria-label={label}
+      onClose={(how) => onEnd(how === "escape" ? "stay" : "away")}
+      className="w-64"
+    >
       <input
         // At once, and not when the list has been placed: what is typed meanwhile belongs in here.
         ref={focusFirst}

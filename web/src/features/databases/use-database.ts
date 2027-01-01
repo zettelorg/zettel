@@ -9,7 +9,7 @@ import { useWorkspaceEvents } from "@/features/tree";
 import { Desk } from "./desk";
 import { requestsOf } from "./requests";
 import type { Sheet, SheetView } from "./rows/sheet";
-import { aboutIn, isWhole } from "./setup/tests";
+import { wholeOf } from "./setup/tests";
 
 /** Those that somebody has open, or that still have something to send. */
 const living = new Living<Desk>();
@@ -59,13 +59,6 @@ function hear(desk: Desk, event: WorkspaceEvent): void {
     case "inbox_changed":
       return;
   }
-}
-
-/** What the person has set, without what says nothing yet: a filter that is only begun changes no row. */
-function wholeOf(database: Database, own: OwnSetup): OwnSetup {
-  if (own.filters === undefined) return own;
-  const filters = own.filters.filter((test) => isWhole(test, aboutIn(database, test) ?? null));
-  return { ...own, filters };
 }
 
 /** The question for the rows of a view, as somebody looks at it. */

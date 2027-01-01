@@ -108,6 +108,17 @@ describe("the properties of a page", () => {
     });
   });
 
+  it("leave the keyboard where somebody has pressed beside their field", async () => {
+    const { user } = await open(some(), "edit", {
+      [CHANGE]: answers(note, { kind: "text", text: "Ask Ana" }),
+    });
+    await user.click(within(await theList()).getByRole("button", { name: /^Note: ?Ask Ana$/ }));
+    const title = screen.getByRole("textbox", { name: "Title" });
+    await user.click(title);
+    expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull();
+    expect(title).toHaveFocus();
+  });
+
   it("keep what the server refuses, with its reason", async () => {
     const { user } = await open(some(), "edit", {
       [CHANGE]: () => apiFailure("forbidden", { message: "you may not change this" }),

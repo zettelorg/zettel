@@ -77,6 +77,13 @@ impl Checks {
         }
     }
 
+    pub(super) fn is_any_running(&self) -> bool {
+        let slots = self.slots();
+        slots
+            .values()
+            .any(|slot| matches!(slot, Slot::Running { .. }))
+    }
+
     /// Ends the check of a connection that is another one by now, and forgets what came of the last one.
     pub(super) fn forget(&self, id: AiConnectionId) {
         self.slots().remove(&id);

@@ -27,7 +27,7 @@ impl Refusal {
          `within` and two such as `\"today/today+7\"`, or with `empty` or `filled`",
     );
     const THINGS_TEST: Self = wrong(
-        "it is compared with `any_of`, `none_of`, `exactly` or `not` and names or ids as `value`, or with `empty` or `filled`",
+        "it is compared with `any_of`, `none_of`, `exactly` or `not` and at least one name or id as `value`, or with `empty` or `filled`",
     );
 }
 
@@ -231,7 +231,8 @@ pub(super) fn compared(
     }
     let names_things = refusal == Refusal::THINGS_TEST;
     let words = value.listed().filter(|words| match is {
-        Comparison::AnyOf | Comparison::NoneOf => true,
+        // Nothing is one of none: a test that names nothing is one that somebody has only begun.
+        Comparison::AnyOf | Comparison::NoneOf => !words.is_empty(),
         Comparison::Exactly | Comparison::Not => words.len() == 1,
         Comparison::Contains
         | Comparison::Lacks

@@ -95,6 +95,10 @@ fn one_day_is_one_and_exactly_means_one_thing() {
     let maker = Subject::Field(RowField::CreatedBy);
     assert!(compared(maker, Comparison::AnyOf, Some(&two)).is_ok());
     assert!(compared(maker, Comparison::Exactly, Some(&two)).is_err());
+    for none in [SaidValue::List(Vec::new()), text("")] {
+        assert!(compared(maker, Comparison::AnyOf, Some(&none)).is_err());
+        assert!(compared(maker, Comparison::NoneOf, Some(&none)).is_err());
+    }
 }
 
 /// What is stored is a request again, so that whoever reads a view can send what they read.

@@ -7,6 +7,7 @@ import type {
   RowField,
   RowTest,
   SaidValue,
+  View,
 } from "@/api/types";
 import { dayText } from "@/features/properties";
 
@@ -140,11 +141,30 @@ export function firstTest(property: Property | null): RowTest {
 
 /** Whether a test says something already. One that is only begun changes nothing about the rows. */
 export function isWhole(test: RowTest, property: Property | null): boolean {
+  // Also of something that this screen has no words for.
+  if (Array.isArray(test.value)) return test.value.length > 0;
   const beside = wayOf(property, test)?.beside ?? "nothing";
-  if (beside === "nothing") return true;
-  return Array.isArray(test.value)
-    ? test.value.length > 0
-    : test.value !== undefined && test.value !== "";
+  return beside === "nothing" || (test.value !== undefined && test.value !== "");
+}
+
+/**
+ * A setup without what says nothing yet: a filter that is only begun changes no row. This is what is asked with and what is saved,
+ * so that everybody gets the rows that the person sees.
+ */
+export function wholeOf<Setup extends Partial<Pick<View, "filters" | "filter_groups">>>(
+  database: Pick<Database, "columns">,
+  setup: Setup,
+): Setup {
+  const whole = (tests: readonly RowTest[]) =>
+    tests.filter((test) => isWhole(test, aboutIn(database, test) ?? null));
+  const { filters, filter_groups: groups } = setup;
+  return {
+    ...setup,
+    ...(filters !== undefined && { filters: whole(filters) }),
+    ...(groups !== undefined && {
+      filter_groups: groups.map((group) => ({ ...group, filters: whole(group.filters) })),
+    }),
+  };
 }
 
 /** The end of the sentence about a test, after its column and its way. `nameOf` gives a thing its name. */

@@ -13,6 +13,7 @@ import { useNewRow } from "./use-new-row";
 import { NameDialog } from "./dialogs";
 import { Filters } from "./setup/filters";
 import { Sorts } from "./setup/sorts";
+import { wholeOf } from "./setup/tests";
 import { ViewMenu } from "./setup/view-menu";
 import { freeViewName } from "./view-tabs";
 
@@ -35,7 +36,7 @@ export function OwnBar({ onMade }: { onMade: (view: ViewId) => void }) {
     // A change of one's own that is still on its way makes it another version, and is none of somebody else.
     const isAlone = asked === view;
     void setup
-      .changeView(view, (now) => saySetup(own, isAlone ? view : now), true)
+      .changeView(view, (now) => saySetup(wholeOf(database, own), isAlone ? view : now), true)
       .then(
         // What was set meanwhile is not saved.
         () => setOwn((now) => (now === own ? {} : now)),
@@ -77,7 +78,10 @@ export function OwnBar({ onMade }: { onMade: (view: ViewId) => void }) {
           submitLabel="Save"
           alwaysSaves
           onSave={async (name) => {
-            const made = await setup.addView(() => sayCopy(name, view, own), true);
+            const made = await setup.addView(
+              () => sayCopy(name, wholeOf(database, view), wholeOf(database, own)),
+              true,
+            );
             if (made === null) return;
             setOwn({});
             onMade(made.id);

@@ -12,6 +12,15 @@ export function useKeptFocus(
 ) {
   const had = useRef<HTMLElement | null>(null);
   useEffect(() => {
+    // A list beside its cell is taken away while the browser still moves the keyboard to what was pressed, and before React tells
+    // of it. Who hears of that first knows that it goes elsewhere.
+    const leaves = ({ target, relatedTarget }: globalThis.FocusEvent) => {
+      if (relatedTarget !== null && target === had.current) had.current = null;
+    };
+    document.addEventListener("focusout", leaves, true);
+    return () => document.removeEventListener("focusout", leaves, true);
+  }, []);
+  useEffect(() => {
     const was = had.current;
     if (was === null || box.current === null || was.isConnected) return;
     if (document.activeElement !== document.body) return;

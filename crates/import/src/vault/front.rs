@@ -3,7 +3,7 @@
 //! Only as much of YAML is read as programs for notes write. Every value stays as it is written, so `1.10` is no number and
 //! `01:30` no time of day. An alias (`*name`) is not followed: with a few of them a short text stands for one of any length.
 
-use granit_parser::{Event, Parser};
+use granit_parser::{Event, Parser, ScalarStyle};
 
 /// The longest that is read. Properties are a few lines, and there is one of these for each note.
 const LONGEST: usize = 64 << 10;
@@ -148,7 +148,9 @@ fn properties(text: &str) -> Option<Vec<Property>> {
             Event::SequenceStart { .. } => read.begin(Around::LIST)?,
             Event::Comment { value, .. } => read.comments.push(value.trim().to_owned()),
             Event::MappingEnd { .. } | Event::SequenceEnd { .. } => read.end()?,
-            Event::Scalar { value, .. } => read.value(&value)?,
+            Event::Scalar { value, style, .. } => {
+                read.value(&value, matches!(style, ScalarStyle::Plain { .. }))?;
+            }
             Event::Alias { .. } | Event::UnresolvedAlias { .. } => return None,
             // A second text in one.
             Event::DocumentStart { .. } if !read.found.is_empty() => return None,
@@ -205,12 +207,13 @@ impl Reading {
         Some(())
     }
 
-    fn value(&mut self, value: &str) -> Option<()> {
-        // The parser says that of nothing as well.
-        let value = if value == "~" { "" } else { value }.to_owned();
+    fn value(&mut self, written: &str, is_plain: bool) -> Option<()> {
+        // The parser says `~` of nothing as well, and programs write `null`. In quotes it is a word.
+        let is_nothing = is_plain && matches!(written, "~" | "null" | "Null" | "NULL");
+        let value = if is_nothing { "" } else { written }.to_owned();
         let name = match &mut self.open.last_mut()?.0 {
             Around::Map(name @ None) => {
-                *name = Some(value);
+                *name = Some(written.to_owned());
                 return Some(());
             }
             Around::Map(name) => name.take(),
@@ -250,7 +253,7 @@ mod tests {
 
     #[test]
     fn properties_are_what_is_written() {
-        let text = "---\ntitle: \"The: trip\"\ntags: [travel, a/b]\nversion: 1.10\nempty:\nlink: \"[[Plan]]\"\nnone: {}\n# why\nauthor: # who\n  name: Ana\n  pets:\n    - Tom\n    - name: Bo\n---\nText\n---\n";
+        let text = "---\ntitle: \"The: trip\"\ntags: [travel, a/b]\nversion: 1.10\nempty:\nnothing: NULL\nword: 'null'\nlink: \"[[Plan]]\"\nnone: {}\n# why\nauthor: # who\n  name: Ana\n  pets:\n    - Tom\n    - name: Bo\n---\nText\n---\n";
         let one = |name: &str, texts: &[&str]| {
             (
                 name.to_owned(),
@@ -264,6 +267,8 @@ mod tests {
                 one("tags", &["travel", "a/b"]),
                 one("version", &["1.10"]),
                 one("empty", &[""]),
+                one("nothing", &[""]),
+                one("word", &["null"]),
                 one("link", &["[[Plan]]"]),
                 one("none", &[""]),
                 one("author.name", &["Ana"]),
