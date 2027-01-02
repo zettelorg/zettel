@@ -39,11 +39,12 @@ const CalendarView = lazy(async () => ({
   default: (await import("./calendar/calendar-view")).CalendarView,
 }));
 
-/** Whether a key asks for an undo that nobody has answered, and that is not about the text of a field. */
+/** What is looked at of a key that was pressed, whether React or the browser tells of it. */
 type Key = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "defaultPrevented"> & {
   target: EventTarget | null;
 };
 
+/** Whether a key asks for an undo that nobody has answered, and that is not about the text of a field. */
 export function isUndoKey(event: Key): boolean {
   const isField = event.target instanceof HTMLElement && event.target.matches("input, textarea");
   const isUndo = event.key.toLowerCase() === "z" && (event.ctrlKey || event.metaKey);

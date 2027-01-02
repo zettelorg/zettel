@@ -112,6 +112,22 @@ describe("a database in the text of a page", () => {
     );
   });
 
+  it("has a way to all of it where groups without rows are what does not fit", async () => {
+    const more = [1, 2, 3, 4, 5, 6].map((n) => ({
+      ...todo,
+      id: testId("OptionId", 70 + n),
+      name: `Later ${n}`,
+    }));
+    const property = { ...status, options: [todo, doing, done, ...more] };
+    const grouped = aView(1, { group_by: status.id });
+    const { put } = await open({
+      rows: rowsOf(1),
+      changes: { columns: [property, points], views: [grouped] },
+    });
+    put(tasks.id);
+    expect(await screen.findByRole("button", { name: "Open the whole table" })).toBeVisible();
+  });
+
   it("is there twice, each time in a view of its own", async () => {
     const { put, user } = await open();
     put(tasks.id);

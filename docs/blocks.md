@@ -49,7 +49,7 @@ Formulas are in the notation of LaTeX, as mathematics in most programs is. Zette
 - **If something is wrong with it**, its source stands there, underlined. Of a formula on its own line, the reason stands below it.
 - **In Markdown**, as programs and exports have it, a formula in a line is ``$`e = mc^2`$``, and one on its own is a fence with `math` behind it. That
   is how GitHub and GitLab write them. A paragraph between two `$$` is read as well. An export as HTML has the source.
-- **From other programs:** the formulas of Obsidian (`$…$` and `$$…$$`) and of Trilium come along as formulas.
+- **From other programs:** the formulas of Obsidian (`$…$` and `$$…$$`), of Notion and of Trilium come along as formulas.
 - A comment cannot have one, and the assistant shows those in its answers as their source.
 
 If two people change a formula at the same time, both changes stay, as in any other text.

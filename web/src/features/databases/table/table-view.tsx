@@ -62,6 +62,15 @@ function stateOf(where: Where, isInside: boolean, index: number, key: string): L
   };
 }
 
+/** The way to what does not fit in a text. Names of groups are lines too, so a table that is cut can have one row, or none. */
+function OpenAll({ count, onAll }: { count: number; onAll: () => void }) {
+  return (
+    <Button size="sm" variant="ghost" className="mt-1" onClick={onAll}>
+      {count > 1 ? `Open all ${count} rows` : "Open the whole table"}
+    </Button>
+  );
+}
+
 /**
  * A database as a table: a grid that is gone through with the arrows and written in where it stands. Only the rows near the
  * eye are drawn, and they are read part by part as somebody scrolls.
@@ -211,11 +220,7 @@ export function TableView() {
           </div>
         </div>
       </div>
-      {inText !== null && table.isCut && (
-        <Button size="sm" variant="ghost" className="mt-1" onClick={inText.onAll}>
-          Open all {rows.count} rows
-        </Button>
-      )}
+      {inText !== null && table.isCut && <OpenAll count={rows.count} onAll={inText.onAll} />}
       {events.dialogs}
     </Table>
   );
