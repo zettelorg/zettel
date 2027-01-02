@@ -2307,7 +2307,7 @@
             "type": "object"
           },
           {
-            "description": "The server stopped in the middle, or the question was `running` for longer than one may. Nothing of\nthe answer is left.",
+            "description": "The server stopped in the middle, or lost the question. Nothing of the answer is left, and the next one can be\nasked.",
             "properties": {
               "state": {
                 "enum": [

@@ -9,7 +9,7 @@
 //! **Nobody is answered who has gone away.** A question that nobody has asked about for [`GONE_AFTER`] is
 //! stopped, so that nothing is read and sent for somebody who closed the browser.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::hash::Hash;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -234,6 +234,8 @@ pub(super) fn without_half_a_mark(text: &str) -> &str {
 #[derive(Debug)]
 pub(super) struct AllLive<W: Written> {
     by_id: Mutex<HashMap<W::Id, Arc<Live<W>>>>,
+    /// Those that are about to be stored, and are written here after that.
+    beginning: Mutex<HashSet<W::Id>>,
 }
 
 /// The questions to the assistant.
@@ -243,11 +245,28 @@ impl<W: Written> Default for AllLive<W> {
     fn default() -> Self {
         Self {
             by_id: Mutex::default(),
+            beginning: Mutex::default(),
         }
     }
 }
 
 impl<W: Written> AllLive<W> {
+    /// Says of one that it is about to begin, before anybody can hear of it. Hold what this returns until it is entered, or
+    /// until it is known that it has not begun.
+    pub(super) fn begins(self: &Arc<Self>, id: W::Id) -> Beginning<W> {
+        lock(&self.beginning).insert(id);
+        Beginning {
+            all: Arc::clone(self),
+            id,
+        }
+    }
+
+    /// Whether this server writes it, or is about to. Of one that is stored as `running` it means that somebody answers it.
+    pub(super) fn is_here(&self, id: W::Id) -> bool {
+        // In this order: what begins is entered before it is taken out of the first.
+        lock(&self.beginning).contains(&id) || lock(&self.by_id).contains_key(&id)
+    }
+
     /// Puts one in that has just begun. It is there until what this returns is dropped.
     pub(super) fn enter(
         self: &Arc<Self>,
@@ -318,6 +337,18 @@ impl<W: Written> AllLive<W> {
         let live = lock(&self.by_id);
         let there = live.values().filter(|live| live.of == of);
         there.for_each(|live| live.stop());
+    }
+}
+
+/// One that is about to begin: see [`AllLive::begins`].
+pub(super) struct Beginning<W: Written> {
+    all: Arc<AllLive<W>>,
+    id: W::Id,
+}
+
+impl<W: Written> Drop for Beginning<W> {
+    fn drop(&mut self) {
+        lock(&self.all.beginning).remove(&self.id);
     }
 }
 

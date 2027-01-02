@@ -11,7 +11,7 @@ use zettel_db::assistant::{
     TurnEnd,
 };
 
-use super::asked::{Asking, answer, question, talk};
+use super::asked::{Asking, answer, answered_here, question, talk};
 use crate::support::{refusal, refused_as, scope};
 
 #[tokio::test]
@@ -153,7 +153,7 @@ async fn one_question_of_a_person_is_answered_at_a_time_in_a_workspace() -> Resu
         question: &text,
         instead_of: None,
     };
-    let busy = t.db.begin_ai_turn(&t.member, asked).await;
+    let busy = t.db.begin_ai_turn(&t.member, asked, answered_here()).await;
     assert_eq!(refused_as(busy), Some(ApiErrorCode::Conflict));
     assert_eq!(t.turns().await?.len(), 1);
 
@@ -163,7 +163,7 @@ async fn one_question_of_a_person_is_answered_at_a_time_in_a_workspace() -> Resu
         conversation: of_owner,
         ..asked
     };
-    let theirs = t.db.begin_ai_turn(&t.owner, asked).await?;
+    let theirs = t.db.begin_ai_turn(&t.owner, asked, answered_here()).await?;
     assert!(theirs.is_ok(), "{theirs:?}");
 
     t.end(running, TurnEnd::Done, "On the third.").await?;
@@ -172,7 +172,9 @@ async fn one_question_of_a_person_is_answered_at_a_time_in_a_workspace() -> Resu
         conversation: elsewhere,
         ..asked
     };
-    let free = t.db.begin_ai_turn(&t.member, asked).await?;
+    let free =
+        t.db.begin_ai_turn(&t.member, asked, answered_here())
+            .await?;
     assert!(free.is_ok(), "{free:?}");
     t.test_db.close().await
 }
@@ -189,7 +191,9 @@ async fn only_the_last_question_is_asked_again_and_the_one_before_counts_no_more
         instead_of: Some(turn),
     };
     for not_last in [first, AiTurnId::generate()] {
-        let refused = t.db.begin_ai_turn(&t.member, instead_of(not_last)).await;
+        let refused =
+            t.db.begin_ai_turn(&t.member, instead_of(not_last), answered_here())
+                .await;
         assert_eq!(refused_as(refused), Some(ApiErrorCode::Conflict));
     }
     let standing = async || {
@@ -198,7 +202,9 @@ async fn only_the_last_question_is_asked_again_and_the_one_before_counts_no_more
     };
     assert_eq!(standing().await?, [AiTurnStanding::Kept; 2]);
 
-    let again = t.db.begin_ai_turn(&t.member, instead_of(second)).await?;
+    let again =
+        t.db.begin_ai_turn(&t.member, instead_of(second), answered_here())
+            .await?;
     let again = again.ok().context("not begun")?;
     let (kept, replaced) = (AiTurnStanding::Kept, AiTurnStanding::Replaced);
     assert_eq!(standing().await?, [kept, replaced, kept]);
@@ -221,15 +227,21 @@ async fn a_question_is_not_begun_without_an_assistant_an_agreement_or_a_conversa
     // The admin has not agreed.
     let admin = scope(db, &a.admin, a.id).await?;
     let of_admin = talk(db, &admin, "Mine").await?;
-    let not_agreed = db.begin_ai_turn(&admin, asked(of_admin)).await?;
+    let not_agreed = db
+        .begin_ai_turn(&admin, asked(of_admin), answered_here())
+        .await?;
     assert_eq!(not_agreed.err(), Some(NotBegun::NotAgreed));
     // In somebody else's conversation nobody asks, and is not told why they could not.
-    let theirs = db.begin_ai_turn(&admin, asked(t.conversation)).await;
+    let theirs = db
+        .begin_ai_turn(&admin, asked(t.conversation), answered_here())
+        .await;
     assert_eq!(refusal(theirs)?, Refusal::NO_CONVERSATION);
 
     db.change_role(&t.owner, a.member.id, WorkspaceRole::Guest)
         .await?;
-    let guest = db.begin_ai_turn(&t.member, asked(t.conversation)).await;
+    let guest = db
+        .begin_ai_turn(&t.member, asked(t.conversation), answered_here())
+        .await;
     assert_eq!(refused_as(guest), Some(ApiErrorCode::Forbidden));
     db.change_role(&t.owner, a.member.id, WorkspaceRole::Member)
         .await?;
@@ -239,7 +251,9 @@ async fn a_question_is_not_begun_without_an_assistant_an_agreement_or_a_conversa
 
     db.choose_assistant(&t.owner, None).await?;
     let of_owner = talk(db, &t.owner, "Mine").await?;
-    let off = db.begin_ai_turn(&t.owner, asked(of_owner)).await?;
+    let off = db
+        .begin_ai_turn(&t.owner, asked(of_owner), answered_here())
+        .await?;
     assert_eq!(off.err(), Some(NotBegun::Off));
     assert_eq!(t.kept().await?, [Some("3 0 0 0 0".to_owned())]);
     t.test_db.close().await
@@ -390,7 +404,7 @@ async fn a_question_that_runs_for_longer_than_one_may_ends_when_its_person_asks_
         question: &text,
         instead_of: None,
     };
-    let theirs = t.db.begin_ai_turn(&t.owner, asked).await?;
+    let theirs = t.db.begin_ai_turn(&t.owner, asked, answered_here()).await?;
     assert!(theirs.is_ok(), "{theirs:?}");
     let began = "UPDATE ai_turns SET started_at = now() - make_interval(secs => $1::float8)";
     let longest = LONGEST_TURN.as_secs();
@@ -579,7 +593,7 @@ async fn there_is_no_go_ahead_on_a_server_without_ai() -> Result<()> {
         question: &text,
         instead_of: None,
     };
-    let begun = off.begin_ai_turn(&t.member, asked).await?;
+    let begun = off.begin_ai_turn(&t.member, asked, answered_here()).await?;
     assert!(matches!(begun, Err(NotBegun::Off)), "{begun:?}");
     assert_eq!(t.turns().await?.len(), 1);
     t.test_db.close().await

@@ -1,12 +1,13 @@
 //! Which provider a workspace uses, who has agreed, and which spaces are open.
 
 mod again;
-mod asked;
+pub(crate) mod asked;
 mod asks;
 mod at_once;
 mod goes;
 mod helping;
 mod limits;
+mod nobody;
 mod page_readers;
 mod reach;
 mod stale;

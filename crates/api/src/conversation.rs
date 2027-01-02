@@ -203,8 +203,8 @@ pub enum AiTurnState {
     Failed {
         why: AiTurnFailure,
     },
-    /// The server stopped in the middle, or the question was `running` for longer than one may. Nothing of
-    /// the answer is left.
+    /// The server stopped in the middle, or lost the question. Nothing of the answer is left, and the next one can be
+    /// asked.
     Interrupted,
 }
 

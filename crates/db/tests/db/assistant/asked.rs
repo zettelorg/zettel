@@ -4,7 +4,8 @@
 use anyhow::{Context as _, Result, bail};
 use zettel_api::{AiConversationId, AiQuestion, AiTurnId, NewAiConversation, PageId, PartOf};
 use zettel_db::assistant::{
-    AnswerText, AskedTurn, Ended, GoOn, MaySend, NotBegun, RunningTurn, StoredTurn, Tokens, TurnEnd,
+    AnswerText, AskedTurn, Begins, Ended, GoOn, MaySend, NotBegun, RunningTurn, StoredTurn, Tokens,
+    TurnEnd,
 };
 use zettel_db::{Db, DbError, Scope};
 use zettel_test_support::TestDb;
@@ -31,6 +32,14 @@ pub(super) type Sent = (Vec<String>, u32, Vec<PageId>);
 
 pub(super) fn question(text: &str) -> Result<AiQuestion> {
     Ok(AiQuestion::try_from(text.to_owned())?)
+}
+
+/// A question that begins at a server which answers every other one that is running.
+pub(crate) fn answered_here() -> Begins<'static> {
+    Begins {
+        id: AiTurnId::generate(),
+        is_answered: &|_turn| true,
+    }
 }
 
 pub(super) fn answer(text: &str) -> AnswerText {
@@ -70,7 +79,9 @@ impl Asking {
             question: &question,
             instead_of: None,
         };
-        self.db.begin_ai_turn(&self.member, asked).await
+        self.db
+            .begin_ai_turn(&self.member, asked, answered_here())
+            .await
     }
 
     pub(super) async fn ask(&self, text: &str) -> Result<RunningTurn> {
