@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { crc32, deflateSync } from "node:zlib";
 
-import { type Browser, expect, type Locator, type Page } from "@playwright/test";
+import { type Browser, type Cookie, expect, type Locator, type Page } from "@playwright/test";
 
 import { upload, write } from "./public-links-page.ts";
 import { call, claim, newPerson, signIn, whoAmI, workspaceId } from "./support/app.ts";
@@ -15,11 +15,18 @@ import { join, makePage, pageAddress, pageIdOf, teamSpace } from "./support/page
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 
+/** Ana's session from the first test of the file: a server takes only so many sign-ins in a minute. */
+let kept: Cookie[] = [];
+
 /** Brings Ana to her workspace. The first test of a server sets it up. */
 export async function arrive(page: Page): Promise<void> {
+  const context = page.context();
+  await context.addCookies(kept);
   const { body } = await call(page, "GET /api/session");
-  if (JSON.stringify(body).includes("setup_required")) await claim(page, ana, "Family");
-  else await signIn(page, ana);
+  const session = JSON.stringify(body);
+  if (session.includes("setup_required")) await claim(page, ana, "Family");
+  else if (!session.includes('"authenticated"')) await signIn(page, ana);
+  kept = await context.cookies();
 }
 
 const bob = { name: "Bob", email: "bob@example.org", password: "tr0ub4dor and three more" };
@@ -107,8 +114,28 @@ export const quote = (page: Page) => kindOf(page, "quote").filter({ hasText: "So
 
 /** Opens the page as somebody does who comes to read: nothing of it has had the focus. */
 export async function read(page: Page, address: string): Promise<void> {
-  await page.goto("about:blank");
   await page.goto(address);
+  await isDrawn(page);
+}
+
+/**
+ * Goes to another page and back, in the app. That makes the text anew, as it was before anybody pressed anything, and
+ * loads nothing: a page that was loaded anew for every press was most of the time of these tests, and once Safari's
+ * engine waited minutes for an answer to one of so many.
+ */
+export async function readAnew(page: Page): Promise<void> {
+  // A test that failed has left another one.
+  await page
+    .getByRole("tree", { name: "Pages" })
+    .getByRole("link", { name: "Elsewhere" })
+    .first()
+    .click();
+  await expect(page.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("Elsewhere");
+  await page.goBack();
+  await isDrawn(page);
+}
+
+async function isDrawn(page: Page): Promise<void> {
   await expect(text(page)).toContainText("Line b39");
   // The last things that are drawn.
   await expect(block(page, "codeBlock").locator("img, svg, iframe").first()).toBeVisible();
@@ -138,18 +165,20 @@ const LOOK = `(() => {
 export const TWO_FRAMES =
   "new Promise((end) => requestAnimationFrame(() => requestAnimationFrame(end)))";
 
-/** Waits until that has been in the same place for so many pictures of the page. */
-const STILL = `new Promise((end) => {
+/** Waits until that has been in the same place for so many pictures of the page, one after the other. */
+const stillFor = (pictures: number) => `new Promise((end) => {
   let [was, same] = [NaN, 0];
   const look = () => {
     const now = window.seen.y();
     same = now === was ? same + 1 : 0;
     was = now;
-    if (same === 20) end(now);
+    if (same === ${pictures}) end(now);
     else requestAnimationFrame(look);
   };
   look();
 })`;
+/** Longer than a browser takes to give the focus, and ProseMirror to look where the caret is then. */
+const STILL = stillFor(10);
 
 /**
  * Brings a thing to the middle of the window, as somebody does who reads on. It does so until nothing is left to
@@ -163,7 +192,7 @@ export async function goTo(thing: Locator): Promise<void> {
     const by = Math.round(box.y + box.height / 2 - (page.viewportSize()?.height ?? 0) / 2);
     await page.evaluate(`${MAIN}.scrollTop += ${by}`);
     await page.evaluate(LOOK);
-    await page.evaluate(STILL);
+    await page.evaluate(stillFor(3));
     expect(Math.abs(by)).toBeLessThan(2);
   }).toPass({ timeout: 15_000 });
 }

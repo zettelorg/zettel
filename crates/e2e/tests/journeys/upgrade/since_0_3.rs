@@ -18,7 +18,11 @@ impl There<'_> {
         let mut told = Vec::new();
         for who in [&self.owner, &self.member, &self.guest] {
             let list: NotificationList = who.call("list_notifications", &[]).get().await?;
-            told.push(list.items);
+            let of_comments = list.items.into_iter();
+            // Of a mention in a page somebody is told since 0.3.2.
+            let of_comments =
+                of_comments.filter(|it| !matches!(it.about, NotificationAbout::PageMention { .. }));
+            told.push(of_comments.collect::<Vec<_>>());
         }
         let [[of_question], [of_answer], []] = [&told[0][..], &told[1][..], &told[2][..]] else {
             anyhow::bail!("{told:?}");

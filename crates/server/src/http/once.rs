@@ -16,7 +16,7 @@ use futures_util::TryStreamExt as _;
 use serde::Deserialize as _;
 use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
-use zettel_api::{CHANGE_KEY, ChangeKey};
+use zettel_api::{ApiErrorCode, CHANGE_KEY, ChangeKey};
 use zettel_db::{DbError, NameOfChange, NamedChange};
 use zettel_ops::{Audience, Body as Sent, Effect};
 
@@ -96,13 +96,17 @@ async fn by_nobody(
 ///
 /// Whoever sends a change again takes a refusal for the news that it was never made. So if nobody can look now, that
 /// is the answer, and not the refusal.
+///
+/// That a file is still coming is no refusal. It is so until whoever asked comes again, and the same request finds what became of
+/// it: also if the file is being stored at this very moment, when nobody could say of its change whether it was made.
 async fn unless_done(
     response: Response,
     asked: &Parts,
     change: NamedChange,
     state: &AppState,
 ) -> Result<Response, AppError> {
-    if !response.status().is_client_error() {
+    let code = response.extensions().get::<ApiErrorCode>();
+    if !response.status().is_client_error() || code == Some(&ApiErrorCode::StillFetching) {
         return Ok(response);
     }
     Ok(done_already(asked, change, state)
