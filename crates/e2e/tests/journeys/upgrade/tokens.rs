@@ -6,7 +6,6 @@ use zettel_api::{
     ApiTokenList, ApiTokenSecret, CurrentToken, McpWrites, Page, SpaceList, TokenReach, TokenScope,
 };
 use zettel_e2e::{Assistant, Person, Settings, Speaks, Told, shipped};
-use zettel_test_support::TestDb;
 
 use super::{Shipped, there};
 
@@ -25,8 +24,7 @@ const AND_ONE_MORE: &str = "INSERT INTO api_tokens
 #[tokio::test]
 async fn ai_clients_write_only_with_the_token_whose_owner_agreed() -> Result<()> {
     let small = Shipped::V0_1;
-    let db = TestDb::left_at(Some(small.last())).await?;
-    db.load(small.data()).await?;
+    let db = small.left().await?;
     // The data has only hashes of secrets.
     let [unticked, ticked] = [1, 2].map(|n| ApiTokenSecret::from_bytes(&[n; 32]));
     let (unticked, ticked) = (unticked.expose(), ticked.expose());

@@ -23,6 +23,12 @@ const LASTING_OPTIONS: &str = "UPDATE deleted_options SET deleted_at = '2100-01-
 const LASTING_TAKEN: &str = "UPDATE taken_values SET taken_at = '2100-01-01'";
 const LASTING_ACTIVITY: &str = "UPDATE token_activity SET at = '2100-01-01'";
 
+/// What a deleted account left behind goes for good after 30 days: what is in the trash of its private space, and the workspace
+/// that had nobody else in it.
+const LASTING_PRIVATE: &str = "UPDATE spaces SET goes_at = '2100-01-01' WHERE goes_at IS NOT NULL";
+const LASTING_ALONE: &str =
+    "UPDATE workspaces SET goes_at = '2100-01-01' WHERE goes_at IS NOT NULL";
+
 /// The guest is mentioned in the plan, which is closed to them. For a week the server waits for somebody to let them in, and
 /// here it waits for longer.
 const LASTING_MENTIONS: &str =
@@ -76,13 +82,15 @@ pub(crate) async fn write(stage: &Stage) -> Result<()> {
     let link = shipped::link();
     let plan = stage.pages.root.0.to_string();
     let (owner, member) = (stage.world.a.owner.id.0.to_string(), &stage.world.a.member);
-    let changes: [(&'static str, &[&str]); 14] = [
+    let changes: [(&'static str, &[&str]); 16] = [
         (LASTING_SESSIONS, &[]),
         (LASTING_TOKENS, &[]),
         (LASTING_NOTIFICATIONS, &[]),
         (LASTING_OPTIONS, &[]),
         (LASTING_TAKEN, &[]),
         (LASTING_ACTIVITY, &[]),
+        (LASTING_PRIVATE, &[]),
+        (LASTING_ALONE, &[]),
         (LASTING_MENTIONS, &[]),
         (SEARCHED_AGAIN, &[shipped::TAG]),
         (KNOWN_LINK, &[link.expose()]),
