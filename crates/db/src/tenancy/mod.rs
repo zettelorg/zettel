@@ -5,6 +5,7 @@ mod all_workspaces;
 mod groups;
 mod invite_accept;
 mod invites;
+mod leaving;
 mod member_rules;
 mod members;
 mod new_workspaces;
@@ -19,6 +20,7 @@ pub(crate) use activity::{
 pub(crate) use groups::{NO_GROUP, put_in_group, take_from_group};
 pub use invite_accept::Invitee;
 pub(crate) use invites::end_all_invites_of;
+pub(crate) use leaving::Leaving;
 pub(crate) use members::{NO_MEMBER, give_role, has_other_owners, person, take_out};
 pub(crate) use new_workspaces::{LetInBy, keep_let_in};
 pub use new_workspaces::{NewWorkspaceRules, WorkspaceMakers};

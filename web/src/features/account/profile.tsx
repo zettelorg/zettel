@@ -1,11 +1,12 @@
 import { useMe } from "@/app/session";
 import { NameForm, SettingsPage } from "@/features/settings";
 
+import { DeletionSection } from "./deletion";
 import { AccountFrame } from "./frame";
 import { InstallSection } from "./install";
 import { useRenameMe } from "./use-profile";
 
-/** The person's name, which others see, the address they sign in with, and Zettel as an app. */
+/** The person's name, which others see, the address they sign in with, Zettel as an app, and the account's end. */
 export function ProfilePage() {
   const me = useMe();
   const rename = useRenameMe();
@@ -28,6 +29,7 @@ export function ProfilePage() {
         </dl>
         <div className="mt-8">
           <InstallSection />
+          <DeletionSection />
         </div>
       </SettingsPage>
     </AccountFrame>

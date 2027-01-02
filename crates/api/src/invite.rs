@@ -90,7 +90,7 @@ pub enum InviteStatus {
     Expired,
     Accepted {
         at: Timestamp,
-        /// `null` once that account is deleted.
+        /// `null` if nobody knows.
         by: Option<Person>,
     },
 }

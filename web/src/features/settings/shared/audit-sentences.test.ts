@@ -29,6 +29,7 @@ describe("what the audit log says", () => {
     ["user_disabled", null, "Ana disabled the account of Cy."],
     ["user_enabled", null, "Ana enabled the account of Cy again."],
     ["user_made_admin", null, "Ana made Cy a server admin."],
+    ["user_deleted", null, "Ana deleted the account of somebody."],
     ["user_admin_removed", null, "Ana took the server admin role from Cy."],
     ["reset_link_created", null, "Ana made a password reset link for Cy."],
     ["password_reset", null, "Cy chose a new password with a reset link."],
@@ -161,6 +162,11 @@ describe("what the audit log says", () => {
       null,
       "The account of Cy is no longer a member: nobody had ever used it, and its person has connected another one.",
     ],
+    [
+      "member_deleted",
+      null,
+      "An account was deleted, and left the workspace. Its private pages are in the trash, and are gone for good 30 days later.",
+    ],
     ["member_left", null, "Cy left the workspace."],
     ["owner_recovered", null, "Ana made Cy an owner, because no owner could sign in."],
     ["group_created", "Design", "Ana created the group Design."],
@@ -220,7 +226,7 @@ describe("what the audit log says", () => {
   it("has a case above for every action there is", () => {
     // The compiler keeps `sentences` complete. This number keeps the table above complete: with
     // a new action, add its case there and count again.
-    expect(Object.keys(sentences)).toHaveLength(83);
+    expect(Object.keys(sentences)).toHaveLength(85);
   });
 
   it.each<[AuditAction, string | null, string | null, string]>([
@@ -304,6 +310,11 @@ describe("what the audit log says", () => {
     expect(told("member_removed", { subject_name: null })).toBe(
       "Ana removed an account that was deleted from the workspace.",
     );
+  });
+
+  it("tells an account that somebody deleted themselves from one that an admin did", () => {
+    const actor = { user_id: cy, display_name: "Deleted person" };
+    expect(told("user_deleted", { actor })).toBe("Somebody deleted their own account.");
   });
 
   it("starts with a capital, whoever it starts with", () => {

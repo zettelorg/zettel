@@ -16,7 +16,7 @@ pub struct Import {
     pub id: ImportId,
     pub file: ImportFile,
     pub created_at: Timestamp,
-    /// `null` once that account is deleted.
+    /// `null` if nobody knows.
     pub by: Option<Person>,
     pub status: ImportStatus,
 }

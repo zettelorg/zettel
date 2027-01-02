@@ -20,7 +20,7 @@ pub enum PageState {
     Live,
     Trashed {
         at: Timestamp,
-        /// `null` once that account is deleted.
+        /// `null` if nobody knows.
         by: Option<Person>,
     },
 }
@@ -40,7 +40,7 @@ macro_rules! page_answer {
             $(#[$about])*
             pub struct $name {
                 pub state: $crate::PageState,
-                /// `null` once that account is deleted.
+                /// `null` if nobody knows.
                 pub created_by: Option<$crate::Person>,
                 pub created_at: $crate::Timestamp,
                 /// From the space down, without the page itself.

@@ -140,9 +140,9 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 pub use account::{
-    ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, NewWorkspaces,
-    PasswordResetDone, ResetAccount, ResetPassword, SessionDevice, SessionInfo, SessionKind,
-    SessionList, SessionState, UpdateProfile,
+    AccountDeletion, ChangePassword, ClaimInstance, InstanceRole, LeftWorkspace, LoginRequest, Me,
+    NewWorkspaces, PasswordResetDone, ResetAccount, ResetPassword, SessionDevice, SessionInfo,
+    SessionKind, SessionList, SessionState, UpdateProfile, WorkspaceAfter,
 };
 pub use activity::{
     ActivityOutcome, TokenActivity, TokenActivityPage, TokenReads, TokenReadsList, TokenVia,

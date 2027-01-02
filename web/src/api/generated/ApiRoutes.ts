@@ -2,6 +2,7 @@
 import type { AcceptInvite } from "./AcceptInvite";
 import type { AccessChanged } from "./AccessChanged";
 import type { AccessListId } from "./AccessListId";
+import type { AccountDeletion } from "./AccountDeletion";
 import type { AccountSignIn } from "./AccountSignIn";
 import type { AddComment } from "./AddComment";
 import type { AddedComment } from "./AddedComment";
@@ -269,8 +270,10 @@ import type { WrittenMarkdown } from "./WrittenMarkdown";
 export type ApiRoutes = {
   "DELETE /api/admin/assistant/connections/{connection_id}": { path: { connection_id: AiConnectionId }; query: null; body: null; response: null };
   "DELETE /api/admin/sso/scim": { path: null; query: null; body: null; response: null };
+  "DELETE /api/admin/users/{user_id}": { path: { user_id: UserId }; query: null; body: null; response: null };
   "DELETE /api/admin/workspaces/{workspace_id}": { path: { workspace_id: WorkspaceId }; query: { confirm: WorkspaceSlug }; body: null; response: null };
   "DELETE /api/auth/connect": { path: null; query: null; body: null; response: null };
+  "DELETE /api/me": { path: null; query: null; body: null; response: null };
   "DELETE /api/me/sessions": { path: null; query: null; body: null; response: null };
   "DELETE /api/me/sessions/{session_id}": { path: { session_id: SessionId }; query: null; body: null; response: null };
   "DELETE /api/me/sign-in/{provider}": { path: { provider: ProviderKey }; query: null; body: null; response: null };
@@ -306,12 +309,14 @@ export type ApiRoutes = {
   "GET /api/admin/sso/rules": { path: null; query: null; body: null; response: SsoRuleList };
   "GET /api/admin/sso/scim": { path: null; query: null; body: null; response: ScimSettings };
   "GET /api/admin/users": { path: null; query: null; body: null; response: AdminUserList };
+  "GET /api/admin/users/{user_id}/deletion": { path: { user_id: UserId }; query: null; body: null; response: AccountDeletion };
   "GET /api/admin/workspaces": { path: null; query: null; body: null; response: AdminWorkspaceList };
   "GET /api/auth/app": { path: null; query: null; body: null; response: AppSignInQuestion };
   "GET /api/auth/connect": { path: null; query: null; body: null; response: PendingConnection };
   "GET /api/auth/methods": { path: null; query: null; body: null; response: SignInMethods };
   "GET /api/health": { path: null; query: null; body: null; response: Health };
   "GET /api/info": { path: null; query: null; body: null; response: Info };
+  "GET /api/me/deletion": { path: null; query: null; body: null; response: AccountDeletion };
   "GET /api/me/sessions": { path: null; query: null; body: null; response: SessionList };
   "GET /api/me/sign-in": { path: null; query: null; body: null; response: AccountSignIn };
   "GET /api/me/unread": { path: null; query: null; body: null; response: UnreadWorkspaceList };

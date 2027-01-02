@@ -18,7 +18,7 @@ pub struct ScimSettings {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct ScimAccess {
-    /// Who made the secret. `null` once that account is deleted.
+    /// Who made the secret. `null` if nobody knows.
     pub made_by: Option<DisplayName>,
     pub made_at: Timestamp,
     /// To the minute. `null` until the provider has used it.
@@ -134,7 +134,7 @@ pub enum ScimWaitingFor {
     Connection,
     /// The provider sends no address, or no name, that an account can have.
     Address,
-    /// They have disconnected their account, or a reset link has. They connect it again, and get no second one.
+    /// They have disconnected their account, or a reset link has, or it was deleted. The list makes no other one for them.
     Disconnected,
 }
 

@@ -11,7 +11,7 @@ import type { Timestamp } from "./Timestamp";
  */
 export type PublicLink = { id: PublicLinkId, settings: PublicLinkSettings, standing: PublicLinkStanding, address: PublicLinkAddress, 
 /**
- * `null` once that account is deleted.
+ * `null` if nobody knows.
  */
 made_by: Person | null, made_at: Timestamp, 
 /**

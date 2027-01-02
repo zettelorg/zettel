@@ -27,7 +27,7 @@ pub struct TrashedPage {
     pub title: PageTitle,
     pub icon: Option<Icon>,
     pub at: Timestamp,
-    /// `null` once that account is deleted.
+    /// `null` if nobody knows.
     pub by: Option<Person>,
     pub level: AccessLevel,
     pub restore: RestorePlace,

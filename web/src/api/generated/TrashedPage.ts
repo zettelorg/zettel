@@ -13,6 +13,6 @@ import type { Timestamp } from "./Timestamp";
  */
 export type TrashedPage = { id: PageId, title: PageTitle, icon: Icon | null, at: Timestamp, 
 /**
- * `null` once that account is deleted.
+ * `null` if nobody knows.
  */
 by: Person | null, level: AccessLevel, restore: RestorePlace, };

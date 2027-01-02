@@ -5,7 +5,7 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, MovedPage, Page, PageId, PageRestore, PartOf, RestorePlace,
-    SeveralPages, TrashCursor, TrashPart, TrashedPage, TrashedPages,
+    SeveralPages, SpaceId, TrashCursor, TrashPart, TrashedPage, TrashedPages, UserId,
 };
 
 use super::announce::{announce_gone, announce_new, with_lists};
@@ -134,6 +134,50 @@ impl Tops {
         announce_gone(tx, with_lists(trashed));
         Ok(())
     }
+}
+
+/// Puts all of a space in the trash that nobody but `owner` can open, each page with what is below it. A page that they
+/// shared with somebody stays where it is, and so does what it is in. Only the access lists say so: that a link shows a page
+/// to anybody makes it nobody's work.
+pub(crate) async fn trash_unshared(
+    tx: &mut WorkspaceTx,
+    space: SpaceId,
+    owner: UserId,
+) -> Result<(), DbError> {
+    let trashed: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "WITH RECURSIVE shared AS (
+           SELECT l.id FROM access_lists l
+            WHERE l.workspace_id = $1 AND l.space_id = $2
+              AND EXISTS (SELECT 1 FROM access_grants g WHERE g.workspace_id = $1 AND g.access_list_id = l.id
+                                                          AND g.user_id IS DISTINCT FROM $3)
+           UNION
+           SELECT l.id FROM shared s JOIN access_lists l ON l.workspace_id = $1 AND l.inherits_from = s.id
+         ), kept AS (
+           SELECT p.id, p.parent_id FROM pages p
+            WHERE p.workspace_id = $1 AND p.space_id = $2 AND p.trashed_at IS NULL
+              AND p.access_list_id IN (SELECT id FROM shared)
+           UNION
+           SELECT up.id, up.parent_id FROM kept k JOIN pages up ON up.workspace_id = $1 AND up.id = k.parent_id
+         ), sub AS (
+           SELECT p.id, p.id AS root FROM pages p
+            WHERE p.workspace_id = $1 AND p.space_id = $2 AND p.trashed_at IS NULL
+              AND p.id NOT IN (SELECT id FROM kept)
+              AND (p.parent_id IS NULL OR p.parent_id IN (SELECT id FROM kept))
+           UNION ALL
+           SELECT c.id, s.root FROM sub s
+             JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id AND c.trashed_at IS NULL
+         )
+         UPDATE pages p SET trashed_at = now(), trash_root_id = sub.root, trashed_by = $3 FROM sub
+          WHERE p.workspace_id = $1 AND p.id = sub.id
+         RETURNING p.id, p.access_list_id",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(space.0)
+    .bind(owner.0)
+    .fetch_all(tx.conn())
+    .await?;
+    announce_gone(tx, with_lists(trashed));
+    Ok(())
 }
 
 impl PageInTrash {
