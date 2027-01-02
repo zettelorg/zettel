@@ -14,9 +14,10 @@
 //! - [`Db::fail_ai_turn`], which stores nothing that a provider wrote, so that nothing in an answer can keep
 //!   it from being stored.
 //! - A turn that nobody ends, because its server stopped or lost it, is `interrupted`: all of them when a
-//!   server starts ([`Db::interrupt_ai_turns`]), those of one person that are older than a turn may get
-//!   ([`LONGEST_TURN`]) when that person asks the next question, and one that its person stops and that no task
-//!   answers ([`Db::interrupt_ai_turn`]).
+//!   server starts ([`Db::interrupt_ai_turns`]), those of one person when that person asks the next question, and one that
+//!   its person looks at or stops ([`Db::interrupt_ai_turn`]). There is one server on a database, so a turn that it does not
+//!   answer has nobody, such as one whose `COMMIT` was stored and never answered. **Ask the server after the look at the
+//!   database, never before**: it knows a turn from before it is stored ([`Begins`]) until after its end is.
 //!
 //! **It ends once.** Each of these statements is about a turn that is `running`, so of several that come at the
 //! same moment one ends it and the others find nothing to do. The trigger `ai_turns_end_once` refuses every other one.
@@ -86,6 +87,23 @@ pub struct AskedTurn<'a> {
     pub question: &'a AiQuestion,
     /// The last question of the conversation, to ask this in its place.
     pub instead_of: Option<AiTurnId>,
+}
+
+/// What the server that is to answer a question says when it begins.
+#[derive(Clone, Copy)]
+pub struct Begins<'a> {
+    /// The server knows it by this already, so nobody takes the question for one that is not answered.
+    pub id: AiTurnId,
+    /// Whether the server answers this one, or is about to.
+    pub is_answered: &'a (dyn Fn(AiTurnId) -> bool + Sync),
+}
+
+impl std::fmt::Debug for Begins<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Begins")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Why a question was not begun, though whoever asks may ask. Nothing is stored then.
@@ -291,14 +309,16 @@ impl Db {
         &self,
         scope: &Scope,
         asked: AskedTurn<'_>,
+        begins: Begins<'_>,
     ) -> Result<Result<RunningTurn, NotBegun>, DbError> {
-        retry(|| self.begin_ai_turn_once(scope, asked)).await
+        retry(|| self.begin_ai_turn_once(scope, asked, begins)).await
     }
 
     async fn begin_ai_turn_once(
         &self,
         scope: &Scope,
         asked: AskedTurn<'_>,
+        Begins { id, is_answered }: Begins<'_>,
     ) -> Result<Result<RunningTurn, NotBegun>, DbError> {
         own(scope)?;
         if self.ai == Offered::Off {
@@ -308,19 +328,8 @@ impl Db {
         own(tx.scope())?;
         let (workspace, person) = (scope.workspace_id(), scope.user_id());
         of_caller(tx.conn(), scope, asked.conversation).await?;
-        // A question that nobody answers any more must not keep its person from asking for ever.
-        interrupt_the_lost(tx.conn(), workspace, person).await?;
-        let is_busy: bool = sqlx::query_scalar(
-            "SELECT EXISTS (
-               SELECT 1 FROM ai_turns t
-                 JOIN ai_conversations c ON c.workspace_id = t.workspace_id AND c.id = t.conversation_id
-                WHERE t.workspace_id = $1 AND c.user_id = $2 AND t.state = 'running')",
-        )
-        .bind(workspace.0)
-        .bind(person.0)
-        .fetch_one(tx.conn())
-        .await?;
-        if is_busy {
+        // A question that nobody answers any more must not keep its person from asking.
+        if is_busy(tx.conn(), (workspace, person), is_answered).await? {
             return Err(ONE_AT_A_TIME.into());
         }
         let (used, agreed_at) = match assistant_for(tx.conn(), workspace, person).await? {
@@ -352,7 +361,6 @@ impl Db {
                 return Err(NOT_THE_LAST.into());
             }
         }
-        let id = AiTurnId::generate();
         sqlx::query(
             "WITH used AS (
                UPDATE ai_conversations SET used_at = now() WHERE workspace_id = $1 AND id = $2
@@ -549,31 +557,41 @@ impl Db {
     }
 }
 
-/// Says of the turns of `person` that have been `running` for longer than [`LONGEST_TURN`] that nobody
-/// answers them any more. Nothing of their answers is stored: nobody has them.
-async fn interrupt_the_lost(
+/// Whether a question of this person is being answered in this workspace. Of each that is `running` and has nobody, or is
+/// older than [`LONGEST_TURN`], it says first that it is over. Nothing of their answers is stored: nobody has them.
+async fn is_busy(
     conn: &mut PgConnection,
-    workspace: WorkspaceId,
-    person: UserId,
-) -> Result<(), DbError> {
-    let (state, why, resets_at) = TurnEnd::Interrupted.columns();
-    sqlx::query(
-        "UPDATE ai_turns t SET state = $3, failure = $4, resets_at = $5, ended_at = now()
-          WHERE t.workspace_id = $1 AND t.state = 'running'
-            AND t.started_at < now() - make_interval(secs => $6)
-            AND EXISTS (SELECT 1 FROM ai_conversations c
-                         WHERE c.workspace_id = t.workspace_id AND c.id = t.conversation_id
-                           AND c.user_id = $2)",
+    (workspace, person): (WorkspaceId, UserId),
+    is_answered: &(dyn Fn(AiTurnId) -> bool + Sync),
+) -> Result<bool, DbError> {
+    let running: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT t.id, t.started_at < now() - make_interval(secs => $3) FROM ai_turns t
+           JOIN ai_conversations c ON c.workspace_id = t.workspace_id AND c.id = t.conversation_id
+          WHERE t.workspace_id = $1 AND c.user_id = $2 AND t.state = 'running'",
     )
     .bind(workspace.0)
     .bind(person.0)
-    .bind(state)
-    .bind(why)
-    .bind(resets_at)
     .bind(LONGEST_TURN.as_secs_f64())
-    .execute(conn)
+    .fetch_all(&mut *conn)
     .await?;
-    Ok(())
+    let lost = running.iter();
+    let lost = lost.filter(|(id, is_old)| *is_old || !is_answered(AiTurnId(*id)));
+    let lost: Vec<Uuid> = lost.map(|(id, _)| *id).collect();
+    if !lost.is_empty() {
+        let (state, why, resets_at) = TurnEnd::Interrupted.columns();
+        sqlx::query(
+            "UPDATE ai_turns SET state = $3, failure = $4, resets_at = $5, ended_at = now()
+              WHERE workspace_id = $1 AND id = ANY($2) AND state = 'running'",
+        )
+        .bind(workspace.0)
+        .bind(&lost)
+        .bind(state)
+        .bind(why)
+        .bind(resets_at)
+        .execute(conn)
+        .await?;
+    }
+    Ok(lost.len() < running.len())
 }
 
 #[cfg(test)]

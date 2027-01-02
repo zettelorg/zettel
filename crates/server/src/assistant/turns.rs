@@ -13,7 +13,7 @@ use zettel_api::{
     AiConversationId, AiRevision, AiTurnId, AiTurnNow, AiTurnStanding, AiTurnState, Day, NewAiTurn,
     WorkspaceId,
 };
-use zettel_db::assistant::{AnswerText, AskedTurn, NotBegun, StoredTurn};
+use zettel_db::assistant::{AnswerText, AskedTurn, Begins, NotBegun, StoredTurn};
 use zettel_db::{Refusal, Scope};
 
 use super::conversations::{ConversationPath, shown_turn};
@@ -111,7 +111,16 @@ async fn begin(
         question: &question,
         instead_of,
     };
-    let turn = state.db().begin_ai_turn(&scope, asked).await?;
+    let live = &state.assistant().live;
+    let id = AiTurnId::generate();
+    // Without this, somebody who looks between the commit and the entry would take it for one that nobody answers. If nobody
+    // knows whether it is stored, this goes as well, and it is one that nobody answers.
+    let beginning = live.begins(id);
+    let begins = Begins {
+        id,
+        is_answered: &|turn| live.is_here(turn),
+    };
+    let turn = state.db().begin_ai_turn(&scope, asked, begins).await?;
     let turn = turn.map_err(refused)?;
     let begun = StoredTurn {
         id: turn.id(),
@@ -142,6 +151,7 @@ async fn begin(
         .assistant()
         .live
         .enter(&scope, (begun.id, conversation), begun);
+    drop(beginning);
     state.sockets().spawn(answer(asked, seat));
     Ok(now)
 }
@@ -243,15 +253,24 @@ pub(crate) async fn get_assistant_turn(
 }
 
 /// A question that this server is not answering, as it is stored. One that is `running` all the same is nobody's any
-/// more, and has no news: whoever waits for some does not ask again at once.
+/// more, and ends here. One that is about to be answered has no news: whoever waits for some does not ask again at once.
 async fn ended(
     state: &AppState,
     scope: &Scope,
     (conversation, turn): (AiConversationId, AiTurnId),
     seen: Option<AiRevision>,
 ) -> Result<StoredTurn, AppError> {
-    let stored = state.db().ai_turn(scope, conversation, turn).await?;
-    if stored.state == AiTurnState::Running && seen.is_some() {
+    let db = state.db();
+    let stored = db.ai_turn(scope, conversation, turn).await?;
+    if stored.state != AiTurnState::Running {
+        return Ok(stored);
+    }
+    if !state.assistant().live.is_here(turn) {
+        db.interrupt_ai_turn(scope, conversation, turn).await?;
+        // It may have ended by itself a moment ago.
+        return Ok(db.ai_turn(scope, conversation, turn).await?);
+    }
+    if seen.is_some() {
         tokio::select! {
             () = sleep(WAIT / 4) => {}
             () = state.shutdown().cancelled() => {}

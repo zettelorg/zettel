@@ -3,10 +3,15 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, ensure};
-use zettel_api::{ApiErrorCode, Health, HealthStatus, PageId, TokenScope, WorkspaceEvent};
+use serde_json::json;
+use zettel_api::{
+    AiConversation, AiConversationList, AiTurnNow, AiTurnState, ApiErrorCode, Health, HealthStatus,
+    PageId, TokenScope, WorkspaceEvent,
+};
 use zettel_e2e::{
     Commit, Fault, Person, Rounds, Settings, Stage, Wire, free_address, refused, rounds, until,
 };
+use zettel_test_support::fixtures::AssistantWorld;
 use zettel_test_support::{OwnPostgres, TestDb};
 
 use crate::typing::at;
@@ -99,6 +104,48 @@ async fn whether_a_lost_commit_was_stored_is_not_claimed_to_be_known() -> Result
         let titles = owner.titles().await?;
         assert_eq!(titles.contains(&title.to_owned()), is_kept, "{title}");
         owner.write_page(top, "The next one").await?;
+    }
+    stage.end().await
+}
+
+/// The question is stored, and the server never heard that it is. So nobody answers it, and its person asks again at once.
+#[tokio::test]
+async fn a_question_whose_commit_was_not_answered_keeps_nobody_from_asking_again() -> Result<()> {
+    let (stage, wire) = stage().await?;
+    let a = &stage.world.a;
+    let assistant = AssistantWorld::create(&stage.db, a).await?;
+    AssistantWorld::open(&stage.db, stage.pages.team.id).await?;
+    assistant.agree(&stage.db, a, &a.member).await?;
+    let member = stage.member(&a.member)?;
+    let talk = member.call("create_assistant_conversation", &[]);
+    let talk: AiConversation = talk.body(&json!({ "title": "Rent" })).get().await?;
+    let ask = async |question: &str| {
+        let ask = member.call("start_assistant_turn", &[&talk.id]);
+        ask.body(&json!({ "question": question }))
+            .get::<AiTurnNow>()
+            .await
+    };
+    for question in ["When is the rent due?", "And the deposit?"] {
+        wire.set(Commit::Unanswered.of(question));
+        let asked = refused(ask(question).await)?;
+        assert_eq!(asked, ApiErrorCode::OutcomeUnknown, "{question}");
+        recovers(&stage).await?;
+        let list = member.call("list_assistant_conversations", &[]);
+        let running = list.get::<AiConversationList>().await?.running;
+        let running = running.context("it is not stored")?.turn_id;
+        if question == "When is the rent due?" {
+            let read = member.call("get_assistant_turn", &[&talk.id, &running]);
+            let read: AiTurnNow = read.get().await?;
+            assert_eq!(read.turn.state, AiTurnState::Interrupted);
+        }
+        // Nobody is at the address of the provider, so this one ends by itself.
+        let next = ask("Once more?").await?.turn.id;
+        until("it has ended", async || {
+            let read = member.call("get_assistant_turn", &[&talk.id, &next]);
+            let read: AiTurnNow = read.get().await?;
+            Ok(read.turn.state != AiTurnState::Running)
+        })
+        .await?;
     }
     stage.end().await
 }

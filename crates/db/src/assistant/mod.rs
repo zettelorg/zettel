@@ -29,7 +29,7 @@ pub use rests::Earlier;
 pub use sealed::{KeyOfConnection, SealedKey};
 pub(crate) use spaces::{is_open, withdraw_all};
 pub use stored::{AnswerText, Lookup, StoredTurn};
-pub use turns::{AskedTurn, Ended, LONGEST_TURN, NotBegun, RunningTurn};
+pub use turns::{AskedTurn, Begins, Ended, LONGEST_TURN, NotBegun, RunningTurn};
 pub use usage::{FOR_THE_ANSWER, Limit, Tokens};
 pub(crate) use workspace::assistant_may_ask;
 pub use workspace::{AssistantFor, AssistantInUse, OfferedConnection};
