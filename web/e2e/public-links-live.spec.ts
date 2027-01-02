@@ -221,7 +221,7 @@ test("4. the question before a restore names the page whose link shows the old p
   await expect(page.getByText("Restored “Budget”")).toBeVisible();
 });
 
-test("5. the list in the settings offers an admin no ending that the server would refuse", async ({
+test("5. an admin ends a link from the settings without full access to its page, and can do nothing else with it", async ({
   page,
   browser,
 }) => {
@@ -242,23 +242,23 @@ test("5. the list in the settings offers an admin no ending that the server woul
   await dans.goto("/w/family/settings/links");
   await expect(heading(dans, "Public links")).toBeVisible();
   const theirs = dans.getByRole("row", { name: /^Wishes/ });
-  await expect(theirs).toContainText("Somebody with full access to the page can end this link.");
-  await expect(theirs.getByRole("button")).toHaveCount(0);
-  // A page of their own is theirs to end.
-  const own = dans.getByRole("row", { name: /^Recipes/ });
-  const actions = "Actions for the public link without a name of “Recipes”";
-  await expect(own.getByRole("button", { name: actions })).toBeVisible();
-  await expect(own).not.toContainText("Somebody with full access");
+  await expect(theirs).toBeVisible();
   await expectFits(dans);
   await expectAccessible(dans);
-  // The server refuses what the list does not offer.
+  // Its address is not theirs to have, as an admin without full access to the page, nor can they change it.
   const theirOwn = { ...(await path(dans, wishes)), link_id };
-  const refused = await call(dans, `DELETE ${P}/public-links/{link_id}`, { path: theirOwn });
-  expect(refused.status).toBe(403);
-  // Nor is its address theirs to have, as an admin without full access to the page.
-  const read = `POST ${P}/public-links/{link_id}/address/read` as const;
-  const address = await call(dans, read, { path: theirOwn });
-  expect(address.status).toBe(403);
+  const address = `POST ${P}/public-links/{link_id}/address/read` as const;
+  expect((await call(dans, address, { path: theirOwn })).status).toBe(403);
+  const change = `PATCH ${P}/public-links/{link_id}` as const;
+  const changed = await call(dans, change, { path: theirOwn, body: { name: "Mine" } });
+  expect(changed.status).toBe(403);
+
+  const actions = "Actions for the public link without a name of “Wishes”";
+  await theirs.getByRole("button", { name: actions }).click();
+  await dans.getByRole("menuitem", { name: "End link…" }).click();
+  await dans.getByRole("alertdialog").getByRole("button", { name: "End link" }).click();
+  await expect(theirs).toHaveCount(0);
+  await expect(dans.getByRole("row", { name: /^Recipes/ })).toBeVisible();
   await dans.context().close();
 });
 
