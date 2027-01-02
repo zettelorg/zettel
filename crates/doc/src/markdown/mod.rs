@@ -26,6 +26,7 @@
 //! | callout                          | an alert, with the icon before the text: `💡<!-- icon --> …`  |
 //! | toggle                           | `<details><summary>…</summary>`, children, `</details>`       |
 //! | image, file, link to a page      | `![…](zettel:file/…)`, `[…](zettel:file/…)`, `[…](zettel:page/…)`, each alone in a paragraph |
+//! | the headings of the page         | `[TOC]` alone in a paragraph; `[[_TOC_]]` is read, too        |
 //! | HTML block                       | a fence with `html preview` behind it                         |
 //! | link preview, embed              | a paragraph that is one link, with `"preview"` or `"embed"` behind its address: `[…](https://… "preview")` |
 //! | mention                          | `[@Name](zettel:user/…)`                                      |
@@ -106,6 +107,10 @@ const ICON: &str = "<!-- icon -->";
 
 /// What stands behind the fence of an HTML block. Without the second word it is code.
 const HTML_BLOCK: &str = "html preview";
+
+/// The list of the headings of a page, on a line of its own, as many programs write it. Text that says this has a
+/// backslash before each bracket.
+const CONTENTS: &str = "[TOC]";
 
 /// What every address begins with that names something by its id.
 const OURS: &str = "zettel:";

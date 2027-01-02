@@ -58,6 +58,7 @@ const everyBlock: PageCase = {
       content: [words("<h1>Trip</h1>\n")],
     },
     { type: "divider", attrs: { id: "l" } },
+    { type: "contents", attrs: { id: "l1" } },
     {
       type: "image",
       attrs: { id: "m", fileId: file, alt: "A lighthouse", width: 50, align: "end" },
@@ -103,6 +104,7 @@ const everyBlock: PageCase = {
     }),
     block("q", 0, { type: "html", height: 240, text: "<h1>Trip</h1>\n" }),
     block("l", 0, { type: "divider" }),
+    block("l1", 0, { type: "contents" }),
     block("m", 0, { type: "image", file_id: file, alt: "A lighthouse", width: 50, align: "end" }),
     block("n", 0, { type: "file", file_id: file, name: "report.pdf" }),
     block("o", 0, { type: "page_link", page_id: page }),

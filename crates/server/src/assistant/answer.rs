@@ -217,6 +217,8 @@ impl Cited<'_> {
                 text: kept_of_answer(&text),
             },
             B::Divider => A::Divider,
+            // An answer is no page with headings of its own.
+            B::Contents => return None,
             // No model can have put a picture or a file on the server. What it calls one is words.
             B::Image {
                 file_id: _,

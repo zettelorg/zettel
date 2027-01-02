@@ -251,6 +251,7 @@ fn in_line(blocks: Vec<Block>) -> Option<Vec<Inline>> {
             | BlockContent::Code { .. }
             | BlockContent::Html { .. }
             | BlockContent::Divider
+            | BlockContent::Contents
             | BlockContent::LinkPreview { .. }
             | BlockContent::Embed { .. }
             | BlockContent::Table { .. }

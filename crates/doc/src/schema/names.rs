@@ -41,6 +41,7 @@ named! {
         HardBreak = "hardBreak",
         Mention = "mention",
         PageLink = "pageLink",
+        Contents = "contents",
     }
 }
 

@@ -8,6 +8,7 @@ export type Make =
   /** A line of text of that kind, or code. */
   | { is: "text"; target: Target; color: BlockColor | null }
   | { is: "divider" }
+  | { is: "contents" }
   | { is: "table" }
   | { is: "image" }
   | { is: "file" }
@@ -32,6 +33,7 @@ export type BlockLook =
   | "callout"
   | "code"
   | "divider"
+  | "contents"
   | "image"
   | "file"
   | "html"
@@ -76,6 +78,7 @@ const BASIC: Row[] = [
   ["callout", "Callout", null, "note info warning tip box", text({ kind: "callout" })],
   ["code", "Code block", "```", "snippet pre source", text({ kind: "code" })],
   ["divider", "Divider", "---", "hr rule line separator", { is: "divider" }],
+  ["contents", "Table of contents", null, "toc headings outline list", { is: "contents" }],
 ];
 
 const MEDIA: Row[] = [

@@ -1,9 +1,10 @@
 import { ChevronDown, Info } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
-import type { HeadingLevel, TextKind } from "@/api/types";
+import type { TextKind } from "@/api/types";
 import { Icon, IconButton } from "@/ui";
 
+import { ContentsLeaf, LEVELS } from "./contents";
 import { InlineText } from "./inline";
 import { FileLeaf, ImageLeaf, PageLeaf, TableLeaf, UnknownLeaf } from "./leaves";
 import { PreviewLeaf, type Card } from "./link-leaves";
@@ -20,8 +21,6 @@ type LeafContent = Exclude<ReadContent, TextContent>;
 
 /** A length in CSS that is a number: how deep a block is. */
 type Depths = CSSProperties & { "--rb-indent": number; "--rb-frame-indent"?: number };
-
-const LEVELS: Record<HeadingLevel, number> = { one: 1, two: 2, three: 3 };
 
 /** What every block is drawn with, whatever it holds: its depth, and its part of a frame. */
 function rowProps(indent: number, look: Look) {
@@ -162,6 +161,8 @@ function leaf(content: LeafContent, sources: BlockSources, first: First): ReactN
       return <Shown content={content} sources={sources} first={first} />;
     case "divider":
       return <hr className="rb-divider" />;
+    case "contents":
+      return <ContentsLeaf />;
     case "image":
       return <ImageLeaf content={content} sources={sources} />;
     case "file":

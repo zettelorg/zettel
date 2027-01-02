@@ -106,6 +106,7 @@ fn content(element: &Element, attributes: Reader<'_>) -> Option<BlockContent> {
             return Some(BlockContent::Table { rows });
         }
         NodeKind::Divider => Some(BlockContent::Divider),
+        NodeKind::Contents => Some(BlockContent::Contents),
         NodeKind::Image => Some(BlockContent::Image {
             file_id: attributes.id(attribute::FILE_ID),
             alt: attributes.line(attribute::ALT),
@@ -268,6 +269,7 @@ pub(crate) fn inline(element: &Element) -> Option<Inline> {
         NodeKind::TextBlock
         | NodeKind::CodeBlock
         | NodeKind::Divider
+        | NodeKind::Contents
         | NodeKind::Image
         | NodeKind::File
         | NodeKind::PageBlock

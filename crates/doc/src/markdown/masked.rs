@@ -197,6 +197,7 @@ impl Held {
             | BlockContent::Embed { .. }
             | BlockContent::Table { .. }
             | BlockContent::Divider
+            | BlockContent::Contents
             | BlockContent::Unsupported { .. } => {}
         }
     }
@@ -285,6 +286,7 @@ impl Held {
             | BlockContent::Embed { .. }
             | BlockContent::Table { .. }
             | BlockContent::Divider
+            | BlockContent::Contents
             | BlockContent::Unsupported { .. } => {}
         }
         Some(block)

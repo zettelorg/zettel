@@ -141,6 +141,7 @@ impl<'a, R> Rewrite<'a, R> {
             | BlockContent::Code { .. }
             | BlockContent::Html { .. }
             | BlockContent::Divider
+            | BlockContent::Contents
             | BlockContent::LinkPreview { .. }
             | BlockContent::Embed { .. }
             | BlockContent::Table { .. } => {}

@@ -168,6 +168,7 @@ fn lost_look(content: &BlockContent) -> [Option<MarkdownLoss>; 2] {
         | BlockContent::Quote { .. }
         | BlockContent::Callout { .. }
         | BlockContent::Divider
+        | BlockContent::Contents
         | BlockContent::File { .. }
         | BlockContent::PageLink { .. }
         | BlockContent::LinkPreview { .. }
@@ -253,6 +254,7 @@ impl Writer<'_> {
                 self.code(HTML_BLOCK, text)?;
             }
             BlockContent::Divider => self.add("---"),
+            BlockContent::Contents => self.add(CONTENTS),
             BlockContent::Image { file_id, alt, .. } => {
                 let address = file_id.map(|file| self.book.places.file(file));
                 self.add(&format!("!{}", file_link(alt, address.as_deref())));

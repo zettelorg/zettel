@@ -159,6 +159,7 @@ function Content({ content, number, level, names }: ContentProps) {
   }
   if (content.type === "unsupported") return <p className="text-ink-muted">{content.text}</p>;
   if (content.type === "divider") return <hr className="my-2 border-line" />;
+  if (content.type === "contents") return <p className="text-ink-muted">{CONTENTS}</p>;
   if (content.type === "image") {
     return <Named icon={ImageIcon}>Picture{content.alt === "" ? "" : `: ${content.alt}`}</Named>;
   }

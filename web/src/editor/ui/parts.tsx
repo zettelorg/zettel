@@ -11,6 +11,7 @@ import type { TextComments } from "./comments/talk";
 import { codeBlockView } from "./code/CodeBlockView";
 import { codeHighlight } from "./code/highlight";
 import { CodeKeys } from "./code/keys";
+import { contentsView } from "./contents/Contents";
 import type { FilesContext } from "./files/context";
 import { FileBlocks } from "./files/fileBlocks";
 import { lazyFiles, type LoadFiles, sharedFiles } from "./files/lazy";
@@ -214,6 +215,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
   const showing = links && linkShowing(portals, shown, links);
   const views: Record<string, MakeBlockView> = {
     pageBlock: pageBlockView(pages),
+    contents: contentsView(portals, pages),
     codeBlock: codeBlockView(portals, { format: formatLazy, shown }),
     ...(showing && { textBlock: (props) => new TextBlockView(props, showing) }),
   };

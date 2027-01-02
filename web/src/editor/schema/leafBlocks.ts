@@ -41,4 +41,5 @@ export const leafBlocks: AnyExtension[] = [
   }),
   leafBlock("file", { fileId: textAttribute("fileId"), name: textAttribute("name") }),
   leafBlock("pageBlock", { pageId: textAttribute("pageId") }),
+  leafBlock("contents", {}),
 ];

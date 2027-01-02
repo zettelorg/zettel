@@ -116,6 +116,8 @@ function contentOf(node: Node): BlockContent | null {
           };
     case "divider":
       return { type: "divider" };
+    case "contents":
+      return { type: "contents" };
     case "image":
       return {
         type: "image",

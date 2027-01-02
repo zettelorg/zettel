@@ -52,7 +52,7 @@ export function domOf(
   for (const node of nodes) {
     const add = (one: Node) => {
       const isNamed =
-        one.isLeaf && !one.isText && !["hardBreak", "divider"].includes(one.type.name);
+        one.isLeaf && !one.isText && !["hardBreak", "divider", "contents"].includes(one.type.name);
       if (isNamed) named.push(nameOf(one, names));
     };
     add(node);

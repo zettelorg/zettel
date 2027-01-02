@@ -41,6 +41,11 @@
     margin-block-start: calc(var(--rb-gap) * 3.2);
   }
 
+  /* Below whatever stays at the top of the window, when somebody is led to it. */
+  .rb-blk[data-level] {
+    scroll-margin-block-start: calc(var(--shown-head-top, 0px) + 0.5rem);
+  }
+
   .rb-blk[data-level="1"] {
     font-size: 1.75rem;
     margin-block-start: calc(var(--rb-gap) * 4);

@@ -74,9 +74,11 @@ fn node(kind: NodeKind) -> NodeDescription {
     let (group, content) = match kind {
         NodeKind::TextBlock => (Some("block"), "inline*"),
         NodeKind::CodeBlock => (Some("block"), "text*"),
-        NodeKind::Divider | NodeKind::Image | NodeKind::File | NodeKind::PageBlock => {
-            (Some("block"), "")
-        }
+        NodeKind::Divider
+        | NodeKind::Image
+        | NodeKind::File
+        | NodeKind::PageBlock
+        | NodeKind::Contents => (Some("block"), ""),
         NodeKind::Table => (Some("block"), "tableRow*"),
         NodeKind::TableRow => (None, "(tableCell | tableHeader)*"),
         NodeKind::TableCell | NodeKind::TableHeader => (None, "inline*"),
@@ -137,9 +139,11 @@ fn own_attributes(kind: NodeKind) -> Attributes {
             null(attribute::COLUMN_WIDTHS),
         ],
         NodeKind::Mention => vec![null(attribute::ID), null(attribute::USER_ID)],
-        NodeKind::Divider | NodeKind::Table | NodeKind::TableRow | NodeKind::HardBreak => {
-            Vec::new()
-        }
+        NodeKind::Divider
+        | NodeKind::Table
+        | NodeKind::TableRow
+        | NodeKind::HardBreak
+        | NodeKind::Contents => Vec::new(),
     }
 }
 

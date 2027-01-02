@@ -206,6 +206,7 @@ impl<'a> Known<'a> {
             },
             B::Html { height, text } => P::Html { height, text },
             B::Divider => P::Divider,
+            B::Contents => P::Contents,
             B::Image {
                 file_id,
                 alt,

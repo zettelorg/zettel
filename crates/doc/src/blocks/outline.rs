@@ -68,6 +68,7 @@ fn canonical_content(content: &BlockContent) -> BlockContent {
         | BlockContent::Quote { .. }
         | BlockContent::Callout { .. }
         | BlockContent::Divider
+        | BlockContent::Contents
         | BlockContent::PageLink { .. }
         | BlockContent::LinkPreview { .. }
         | BlockContent::Embed { .. }

@@ -197,6 +197,9 @@ pub enum BlockContent {
         text: String,
     },
     Divider,
+    /// The headings of the page, each as a link to it. They are not stored: whoever shows the block lists those that
+    /// there are. In Markdown it is `[TOC]` on a line of its own.
+    Contents,
     Image {
         /// `null` while the picture is uploaded, or when it is lost.
         file_id: Option<FileId>,
@@ -502,6 +505,7 @@ impl BlockContent {
             Self::Code { .. }
             | Self::Html { .. }
             | Self::Divider
+            | Self::Contents
             | Self::Image { .. }
             | Self::File { .. }
             | Self::PageLink { .. }

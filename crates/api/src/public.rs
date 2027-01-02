@@ -297,6 +297,8 @@ pub enum PublicContent {
         text: String,
     },
     Divider,
+    /// The headings of this page, as links to them: whoever shows the page lists them.
+    Contents,
     Image {
         /// One of `files`. `null` when there is no picture to show.
         file_id: Option<FileId>,

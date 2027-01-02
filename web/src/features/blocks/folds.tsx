@@ -13,7 +13,7 @@ function endBelow(blocks: readonly ReadBlock[], at: number, to: number): number 
 }
 
 /** Which toggles the reader has folded, by their places in the text. Kept nowhere. */
-export function useFolds() {
+export function useFolds(blocks: readonly ReadBlock[]) {
   const [closed, setClosed] = useState<ReadonlySet<number>>(new Set());
   /** Folds the toggle at `at`, or unfolds it. */
   const turn = (at: number) =>
@@ -22,7 +22,12 @@ export function useFolds() {
       if (!now.delete(at)) now.add(at);
       return now;
     });
-  return { closed, turn };
+  /** Unfolds whatever hides the block at `at`. */
+  const show = (at: number) =>
+    setClosed(
+      (was) => new Set([...was].filter((one) => at <= one || at >= endBelow(blocks, one, blocks.length))),
+    );
+  return { closed, turn, show };
 }
 
 export interface FoldedProps {

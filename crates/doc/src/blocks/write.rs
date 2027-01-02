@@ -216,6 +216,7 @@ pub(super) fn node_name(content: &BlockContent) -> &str {
         | BlockContent::Callout { .. } => NodeKind::TextBlock,
         BlockContent::Code { .. } | BlockContent::Html { .. } => NodeKind::CodeBlock,
         BlockContent::Divider => NodeKind::Divider,
+        BlockContent::Contents => NodeKind::Contents,
         BlockContent::Image { .. } => NodeKind::Image,
         BlockContent::File { .. } => NodeKind::File,
         BlockContent::PageLink { .. } => NodeKind::PageBlock,
@@ -315,6 +316,7 @@ pub(super) fn own_attributes(content: &BlockContent) -> Attributes {
         | BlockContent::LinkPreview { .. }
         | BlockContent::Embed { .. }
         | BlockContent::Divider
+        | BlockContent::Contents
         | BlockContent::Table { .. }
         | BlockContent::Unsupported { .. } => attributes,
     };
@@ -343,6 +345,7 @@ pub(super) fn body(content: &BlockContent, threads: &Threads<'_>) -> Result<Vec<
         | BlockContent::Embed { .. }
         | BlockContent::Callout { .. }
         | BlockContent::Divider
+        | BlockContent::Contents
         | BlockContent::Image { .. }
         | BlockContent::File { .. }
         | BlockContent::PageLink { .. } => Ok(Vec::new()),
