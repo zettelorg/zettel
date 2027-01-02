@@ -124,6 +124,12 @@ fn a_formula_can_be_code_between_two_signs() {
         is("a $`` `x` ``$ b", "paragraph: a [`x`|math] b");
         is("a $x`y$ b", "paragraph: a [x`y|math] b");
         is("a $`z$ b", "paragraph: a [`z|math] b");
+        // As one they would be another formula, or none that can be drawn.
+        is("$\\alpha$$x$y", "paragraph: [\\alpha|math] [x|math]y");
+        is(
+            "$a$**$b$** $c$",
+            "paragraph: [a|math][ |bold][b|bold,math] [c|math]",
+        );
         is(
             "[$`x`$](https://a.org)",
             "paragraph: [x|math,https://a.org]",

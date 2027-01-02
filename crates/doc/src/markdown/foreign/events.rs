@@ -43,6 +43,8 @@ pub(super) struct Reader<'a, 's, I: Iterator<Item = (Event<'a>, At)>> {
     after_picture: bool,
     /// What the next words are a note to.
     footnote: Option<String>,
+    /// Right after a formula in a line.
+    after_formula: bool,
 }
 
 impl<'a, I: Iterator<Item = (Event<'a>, At)>> Iterator for Reader<'a, '_, I> {
@@ -51,7 +53,7 @@ impl<'a, I: Iterator<Item = (Event<'a>, At)>> Iterator for Reader<'a, '_, I> {
     fn next(&mut self) -> Option<Step<'a>> {
         loop {
             if let Some(step) = self.ready.pop_front() {
-                return Some(step);
+                return Some(self.apart(step));
             }
             let (event, at) = self.events.next()?;
             self.read(event, at);
@@ -86,7 +88,31 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
             in_title: false,
             after_picture: false,
             footnote: None,
+            after_formula: false,
         }
+    }
+
+    /// The next step, or a space before it: two formulas directly beside each other would be one here, and that one is broken, as
+    /// `\alpha` and `x` are no `\alphax`.
+    fn apart(&mut self, step: Step<'a>) -> Step<'a> {
+        let is_between = match &step {
+            Step::Piece(
+                Piece::Begin(_) | Piece::End(_) | Piece::OpenLink(_) | Piece::CloseLink,
+            ) => true,
+            Step::Event(Event::Start(tag), _) => is_inline(&tag.to_end()),
+            Step::Event(Event::End(tag), _) => is_inline(tag),
+            Step::Event(..) | Step::Piece(_) | Step::Host(_) => false,
+        };
+        if is_between {
+            return step;
+        }
+        let is_formula = matches!(step, Step::Piece(Piece::Formula(_)));
+        if is_formula && std::mem::take(&mut self.after_formula) {
+            self.ready.push_front(step);
+            return text(" ");
+        }
+        self.after_formula = is_formula;
+        step
     }
 
     fn count(&mut self, what: Changed) {
