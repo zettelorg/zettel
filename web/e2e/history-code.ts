@@ -26,21 +26,28 @@ const OLDER = [
   ...Array.from({ length: BLOCKS }, (_, at) => `\`\`\`json\n${line(at)}\n\`\`\``),
 ].join("\n\n");
 
-/** Whether every block of code in the dialog has its colours. */
-const COLOURED = `
-  [...document.querySelectorAll("[role=dialog] .rb pre")]
-    .filter((code) => code.querySelector("[class^=tok-]") !== null).length === ${String(BLOCKS)}
-`;
-
 /** Of every block of code in the dialog: how wide it is, and how wide what is in it. */
 const WIDTHS = `
   [...document.querySelectorAll("[role=dialog] .rb pre")]
     .map((code) => [code.clientWidth, code.scrollWidth])
 `;
 
-/** Waits until every block has its colours, and says how long the page was held at most until then. */
-async function heldUntilColoured(page: Page): Promise<number> {
-  await expect.poll(() => page.evaluate(COLOURED), { timeout: 120_000 }).toBe(true);
+/**
+ * Reads the version from its top to its end, and says how long the page was held at most until then. Code gets its
+ * colours near the screen: the first block has them at once, the last one only when the reader comes by, and each keeps
+ * them.
+ */
+async function heldWhileRead(page: Page, shown: Locator): Promise<number> {
+  const block = (at: number): Locator => shown.locator("pre").nth(at);
+  const pieces = (at: number): Locator => block(at).locator("[class^=tok-]");
+  await expect(pieces(0).first()).toBeVisible({ timeout: 60_000 });
+  await expect(pieces(BLOCKS - 1)).toHaveCount(0);
+  for (let at = 0; at < BLOCKS; at += 1) {
+    await block(at).scrollIntoViewIfNeeded();
+    await expect(pieces(at).first()).toBeVisible({ timeout: 60_000 });
+  }
+  const coloured = shown.locator("pre").filter({ has: page.locator("[class^=tok-]") });
+  await expect(coloured).toHaveCount(BLOCKS);
   return longestHold(page);
 }
 
@@ -83,12 +90,12 @@ export function compares(): void {
         .click();
       await expect(shown.locator("pre").first()).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 60_000 });
-    const alone = await heldUntilColoured(page);
+    const alone = await heldWhileRead(page, shown);
     await expectScrolls(page, shown);
 
     await versions.getByRole("switch", { name: "Compare with the page now" }).click();
     await expect(shown.locator("[data-change]")).toHaveCount(BLOCKS);
-    const compared = await heldUntilColoured(page);
+    const compared = await heldWhileRead(page, shown);
     await expectScrolls(page, shown);
 
     console.log(
