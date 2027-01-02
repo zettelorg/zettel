@@ -18,43 +18,79 @@ use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
 
-/// Whose it is: that of an account at a browser, or that of one token of theirs, which learns of nothing that others
-/// do.
-type Whose = (UserId, Option<ApiTokenId>);
+/// So many ends are kept. One goes only after that many newer ones, long after whoever watches has heard of it.
+const MOST: usize = 1_000;
 
-fn whose(scope: &Scope) -> Whose {
-    (scope.user_id(), scope.token())
+/// Whose it is, and of which workspace: that of an account at a browser, or that of one token of theirs, which learns of
+/// nothing that others do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Whose {
+    user: UserId,
+    token: Option<ApiTokenId>,
+    workspace: WorkspaceId,
 }
 
-/// One for each that has begun an export. Clones share them.
+impl Whose {
+    fn of(scope: &Scope) -> Self {
+        Self {
+            user: scope.user_id(),
+            token: scope.token(),
+            workspace: scope.workspace_id(),
+        }
+    }
+}
+
+/// One for each that has begun an export, in each workspace. Clones share them.
 #[derive(Debug, Clone, Default)]
-pub(super) struct LastExports(Arc<Mutex<HashMap<Whose, (WorkspaceId, LastExport)>>>);
+pub(super) struct LastExports(Arc<Mutex<HashMap<Whose, LastExport>>>);
 
 impl LastExports {
-    fn all(&self) -> MutexGuard<'_, HashMap<Whose, (WorkspaceId, LastExport)>> {
+    fn all(&self) -> MutexGuard<'_, HashMap<Whose, LastExport>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Whoever began an export in another workspace is not told of it here.
+    /// `Never` after `Running` says that the server was started anew, and nothing else: neither an export in another
+    /// workspace nor many others take away one that is running.
     pub(super) fn of(&self, scope: &Scope) -> LastExport {
-        match self.all().get(&whose(scope)) {
-            Some((workspace, last)) if *workspace == scope.workspace_id() => last.clone(),
-            Some(_) | None => LastExport::Never,
-        }
+        self.by(&Whose::of(scope))
+    }
+
+    fn by(&self, whose: &Whose) -> LastExport {
+        self.all().get(whose).cloned().unwrap_or(LastExport::Never)
     }
 
     /// An export of `scope` begins. It is the only one of its account.
     pub(super) fn begin(&self, scope: &Scope) -> Record {
-        let (whose, workspace) = (whose(scope), scope.workspace_id());
+        self.begin_for(Whose::of(scope))
+    }
+
+    fn begin_for(&self, whose: Whose) -> Record {
         let began_at = now();
-        let running = LastExport::Running { began_at };
-        self.all().insert(whose, (workspace, running));
+        self.keep(whose, LastExport::Running { began_at });
         Record {
             all: self.clone(),
             whose,
-            workspace,
             began_at,
             is_over: false,
+        }
+    }
+
+    fn keep(&self, whose: Whose, last: LastExport) {
+        let mut all = self.all();
+        all.insert(whose, last);
+        if all.len() <= MOST {
+            return;
+        }
+        // Those that run are as few as there are turns.
+        let over = all.iter().filter_map(|(whose, last)| match last {
+            LastExport::Whole { ended_at, .. } | LastExport::BrokeOff { ended_at, .. } => {
+                Some((*ended_at, *whose))
+            }
+            LastExport::Never | LastExport::Running { .. } => None,
+        });
+        let oldest = over.min_by_key(|(ended_at, _)| *ended_at);
+        if let Some((_, whose)) = oldest {
+            all.remove(&whose);
         }
     }
 }
@@ -68,7 +104,6 @@ fn now() -> Timestamp {
 pub(super) struct Record {
     all: LastExports,
     whose: Whose,
-    workspace: WorkspaceId,
     began_at: Timestamp,
     is_over: bool,
 }
@@ -91,7 +126,7 @@ impl Record {
 
     fn is(&mut self, last: LastExport) {
         self.is_over = true;
-        self.all.all().insert(self.whose, (self.workspace, last));
+        self.all.keep(self.whose, last);
     }
 }
 
@@ -129,4 +164,48 @@ pub(crate) async fn get_export_state(
     PageScoped(scope, _): PageScoped<AnyMember>,
 ) -> Result<Json<LastExport>, AppError> {
     Ok(Json(state.exports().last().of(&scope)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn somebody() -> Whose {
+        Whose {
+            user: UserId::generate(),
+            token: None,
+            workspace: WorkspaceId::generate(),
+        }
+    }
+
+    #[test]
+    fn an_export_in_another_workspace_takes_nothing_from_the_one_before() {
+        let all = LastExports::default();
+        let here = somebody();
+        let there = Whose {
+            workspace: WorkspaceId::generate(),
+            ..here
+        };
+        let mut first = all.begin_for(here);
+        first.whole();
+        drop(first);
+        let _second = all.begin_for(there);
+        assert!(matches!(all.by(&here), LastExport::Whole { .. }));
+        assert!(matches!(all.by(&there), LastExport::Running { .. }));
+    }
+
+    #[test]
+    fn only_so_many_ends_are_kept_and_whatever_runs() {
+        let all = LastExports::default();
+        let running = somebody();
+        let _runs = all.begin_for(running);
+        for _ in 0..MOST + 10 {
+            drop(all.begin_for(somebody()));
+        }
+        assert_eq!(all.all().len(), MOST);
+        assert!(matches!(all.by(&running), LastExport::Running { .. }));
+        let newest = somebody();
+        drop(all.begin_for(newest));
+        assert!(matches!(all.by(&newest), LastExport::BrokeOff { .. }));
+    }
 }
