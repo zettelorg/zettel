@@ -27,6 +27,8 @@ function inWords(error: unknown): string {
 export const treeOf = ({ source, isDisplay }: Wanted): unknown =>
   temml.__renderToMathMLTree(source, {
     displayMode: isDisplay,
+    // In a line it goes on in the next one behind a sign such as + or =, where there is no room for all of it.
+    wrap: isDisplay ? "none" : "tex",
     throwOnError: true,
     // No links, no pictures, and no names of its own.
     trust: false,

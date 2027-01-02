@@ -61,7 +61,7 @@ test("a sound that was uploaded plays in the page, for who writes it and for a v
   const player = page.getByLabel("memo.wav", { exact: true });
   await expect(player).toBeVisible();
   expect(await play(page, "memo.wav")).toBeCloseTo(2, 1);
-  await expect(page.getByText("This browser cannot play this file")).toHaveCount(1);
+  await expect(page.getByText("This file could not be played here")).toHaveCount(1);
   await expect(page.getByRole("link", { name: "Download broken.mp3" })).toBeVisible();
   await expectAccessible(page);
 

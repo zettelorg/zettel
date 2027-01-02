@@ -510,6 +510,45 @@ fn a_formula_is_one_where_a_part_of_it_has_a_mark() {
 }
 
 #[test]
+fn a_formula_of_several_lines_is_one_wherever_a_block_can_be() {
+    let block = code(Some("math"), "a\n> b\n\\{c\\}");
+    let block_without_a_sign = code(Some("math"), "a\n\\{c\\}");
+    let has = |markdown: &str, block: &BlockContent| {
+        let blocks = read(markdown);
+        assert!(
+            blocks.iter().any(|one| one.content == *block),
+            "{markdown:?}: {blocks:?}"
+        );
+    };
+    for (before, each) in [
+        ("<details><summary>t</summary>\n\n", ""),
+        ("- x\n\n", "  "),
+        ("1. x\n   - y\n\n", "     "),
+        ("> x\n>\n", "> "),
+        ("> [!NOTE]\n> x\n>\n", "> "),
+        ("> - x\n>\n", ">   "),
+        ("- > x\n  >\n", "  > "),
+    ] {
+        let lines = ["$$", "a", "\\{c\\}", "$$"].map(|line| format!("{each}{line}\n"));
+        let end = if before.starts_with('<') {
+            "\n</details>\n"
+        } else {
+            ""
+        };
+        has(
+            &format!("{before}{}{end}", lines.concat()),
+            &block_without_a_sign,
+        );
+    }
+    // What stands for a quote ends the paragraph, so no formula has it.
+    assert!(
+        read("$$\na\n> b\n$$\n")
+            .iter()
+            .all(|one| one.content != block)
+    );
+}
+
+#[test]
 fn a_formula_as_a_block_is_code_in_a_language() {
     let block = code(Some("math"), "a\nb");
     assert_both_ways(&one(block.clone()), "```math\na\nb\n```\n");
