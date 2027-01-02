@@ -35,6 +35,29 @@ pub(crate) enum Leaving {
     Deleted,
 }
 
+/// Whether the account of the member `u` was deleted after the workspace `w` was marked: it has 30 days of its own, and the
+/// mark is not its one yet.
+macro_rules! left_later {
+    () => {
+        "(u.deleted_at > w.goes_at - interval '30 days') IS TRUE"
+    };
+}
+
+/// Whether the workspace, which is locked, is due, and nobody has left it since it was marked. Its date may have been moved
+/// since somebody looked, and whoever has just left may still be without one.
+async fn is_due(conn: &mut PgConnection, workspace: WorkspaceId) -> Result<bool, DbError> {
+    Ok(sqlx::query_scalar(concat!(
+        "SELECT (w.goes_at <= now()) IS TRUE AND NOT EXISTS (
+           SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
+            WHERE m.workspace_id = w.id AND ",
+        left_later!(),
+        ") FROM workspaces w WHERE w.id = $1"
+    ))
+    .bind(workspace.0)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// Whether everybody in the workspace has deleted their account. `None` if nobody is in it.
 async fn is_left(conn: &mut PgConnection, workspace: WorkspaceId) -> Result<Option<bool>, DbError> {
     Ok(sqlx::query_scalar(
@@ -122,14 +145,13 @@ impl Db {
     /// Lets every deleted account leave the workspaces that it is still in. Run it again and again, as
     /// [`Db::empty_given_up`].
     pub(crate) async fn leave_with_deleted_accounts(&self) -> Result<(), DbError> {
-        let places = sqlx::query_as(
+        let places = sqlx::query_as(concat!(
             "SELECT m.workspace_id, m.user_id FROM users u JOIN memberships m ON m.user_id = u.id
                JOIN workspaces w ON w.id = m.workspace_id
-              WHERE u.deleted_at IS NOT NULL AND w.deleted_at IS NULL
-                -- Whoever has come in since and is gone as well has 30 days of their own.
-                AND (w.goes_at IS NULL OR u.deleted_at > w.goes_at - interval '30 days')
-              ORDER BY m.user_id, m.workspace_id",
-        );
+              WHERE u.deleted_at IS NOT NULL AND w.deleted_at IS NULL AND (w.goes_at IS NULL OR ",
+            left_later!(),
+            ") ORDER BY m.user_id, m.workspace_id"
+        ));
         let places: Vec<(Uuid, Uuid)> = statement(places.fetch_all(&self.pool)).await?;
         let mut done = Ok(());
         for (workspace, user) in places {
@@ -166,6 +188,10 @@ impl Db {
             tx => tx?,
         };
         if is_left(tx.conn(), workspace).await? == Some(true) {
+            if !is_due(tx.conn(), workspace).await? {
+                // `leave_with_deleted_accounts` gives it another date, or has done so.
+                return Ok(0);
+            }
             let last = "SELECT user_id FROM memberships WHERE workspace_id = $1 ORDER BY role <> 'owner', user_id LIMIT 1";
             let last: Uuid = sqlx::query_scalar(last)
                 .bind(workspace.0)

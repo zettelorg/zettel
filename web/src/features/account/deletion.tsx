@@ -54,21 +54,31 @@ function failure(error: unknown, lost: string | undefined): string | null {
   return messageAt(problemIn(error, { inputs: {}, unknown: lost }, deletionRefusals), "form");
 }
 
+const notChecked =
+  "Your account was not deleted: it is not known whether all your changes are saved. Check your connection and try again. If that does not help, load the page again.";
+
 function DeleteDialog({ onClose }: { onClose: () => void }) {
   const deletion = useOwnDeletion();
   const remove = useDeleteMe();
   const workspaces = deletion.data?.workspaces;
   const asked = useRef(false);
   const [stayed, setStayed] = useState(0);
+  const [unchecked, setUnchecked] = useState(false);
   // First of all: once the account is gone nothing that is unsaved in any tab can be saved.
   const submit = async () => {
     if (asked.current) return;
     asked.current = true;
-    const goesOn = await mayDeleteAccount().finally(() => {
+    setUnchecked(false);
+    try {
+      if (await mayDeleteAccount()) remove.mutate(undefined);
+      else setStayed((times) => times + 1);
+    } catch {
+      // The code that asks could not be fetched. Nothing was sent, and the next press tries again.
+      setUnchecked(true);
+      setStayed((times) => times + 1);
+    } finally {
       asked.current = false;
-    });
-    if (goesOn) remove.mutate(undefined);
-    else setStayed((times) => times + 1);
+    }
   };
   return (
     <FormDialog
@@ -78,7 +88,7 @@ function DeleteDialog({ onClose }: { onClose: () => void }) {
       submitLabel="Delete my account"
       pending={remove.isPending}
       ready={workspaces?.every(({ after }) => after !== "needs_owner") ?? false}
-      error={failure(remove.error, remove.lost)}
+      error={unchecked ? notChecked : failure(remove.error, remove.lost)}
       onSubmit={() => void submit()}
       onClose={onClose}
       dropped={stayed}

@@ -154,14 +154,15 @@ pub struct SessionInfo {
 }
 
 /// What becomes of a workspace when somebody in it deletes their account.
+///
+/// - `stays`: it goes on without them. Their private pages there go to the trash, and are gone for good after 30 days.
+/// - `goes`: nobody else is in it. Nobody can open it any more, and it is gone for good after 30 days.
+/// - `needs_owner`: others are in it, and nobody else owns it. The account cannot be deleted before somebody does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceAfter {
-    /// It goes on without them. Their private pages there go to the trash, and are gone for good after 30 days.
     Stays,
-    /// Nobody else is in it: nobody can open it any more, and it is gone for good after 30 days.
     Goes,
-    /// Others are in it, and nobody else owns it. The account cannot be deleted before somebody does.
     NeedsOwner,
 }
 

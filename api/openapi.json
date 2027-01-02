@@ -20042,7 +20042,7 @@
         "type": "string"
       },
       "WorkspaceAfter": {
-        "description": "What becomes of a workspace when somebody in it deletes their account.",
+        "description": "What becomes of a workspace when somebody in it deletes their account.\n\n- `stays`: it goes on without them. Their private pages there go to the trash, and are gone for good after 30 days.\n- `goes`: nobody else is in it. Nobody can open it any more, and it is gone for good after 30 days.\n- `needs_owner`: others are in it, and nobody else owns it. The account cannot be deleted before somebody does.",
         "enum": [
           "stays",
           "goes",
