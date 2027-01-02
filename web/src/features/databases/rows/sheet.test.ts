@@ -9,12 +9,22 @@ const numbers = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, n) => from + n);
 const ids = (...all: number[]) => all.map((n) => aRow(n).id);
 
+const noWrites = {
+  view: () => ({ pending: new Map(), unsaved: [] }),
+  subscribe: () => () => undefined,
+};
+
+it("says that a row is not read when the view is left before it comes", async () => {
+  const sheet = new Sheet({}, () => new Promise(() => undefined), noWrites);
+  const close = sheet.open();
+  const reading = sheet.read(ALL, 4);
+  close();
+  expect(await reading).toBe(false);
+  expect(await sheet.read(ALL, 4)).toBe(false);
+});
+
 it("gets longer while a row is dragged far down, and nothing in it moves before the row is let go", async () => {
   const server = new DatabaseServer(numbers(1, 6).map((n) => aRow(n)));
-  const noWrites = {
-    view: () => ({ pending: new Map(), unsaved: [] }),
-    subscribe: () => () => undefined,
-  };
   const sheet = new Sheet(
     {},
     (asked) => Promise.resolve(server.search({ ...asked, limit: 3 })),

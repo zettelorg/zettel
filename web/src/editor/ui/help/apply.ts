@@ -84,14 +84,17 @@ function textAttrs(old: Node, now: Node): Record<string, unknown> {
 }
 
 /** What a suggestion says of a block without a line: which file, which name. What it leaves out stays. */
-const SAID = ["fileId", "pageId", "alt", "name", "language", "view", "height"];
+const SAID = ["fileId", "pageId", "viewId", "alt", "name", "language", "view", "height"];
 
-const leafAttrs = (old: Node, now: Node): Record<string, unknown> =>
-  Object.fromEntries(
+const leafAttrs = (old: Node, now: Node): Record<string, unknown> => ({
+  // A view is one of its database.
+  ...("viewId" in now.attrs && now.attrs["pageId"] !== old.attrs["pageId"] && { viewId: null }),
+  ...Object.fromEntries(
     SAID.filter(
       (name) => (now.attrs[name] ?? "") !== "" && now.attrs[name] !== old.attrs[name],
     ).map((name) => [name, now.attrs[name]]),
-  );
+  ),
+});
 
 const changedAttrs = (old: Node, now: Node): Record<string, unknown> =>
   isTextBlock(old) ? textAttrs(old, now) : leafAttrs(old, now);

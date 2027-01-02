@@ -143,12 +143,15 @@ describe("two people moving one block, of whom one", () => {
     expect(merged(...change)).toBe(expected);
   });
 
-  it("describes the image and the other does too: both stay", () => {
+  it.each([
+    ["describes the image", "image", "alt"],
+    ["chooses another view of a database", "databaseBlock", "viewId"],
+  ])("%s and the other does too: both stay", (_what, block, attribute) => {
     const [ana, bob] = [new Person(10), new Person(20)];
     const copies = [ana, bob].map((person, index) => {
-      person.add("x", "", "image");
-      const image = bodyOf(person.doc).get(0);
-      if (image instanceof Y.XmlElement) image.setAttribute("alt", `Text ${index}`);
+      person.add("x", "", block);
+      const element = bodyOf(person.doc).get(0);
+      if (element instanceof Y.XmlElement) element.setAttribute(attribute, `Text ${index}`);
       return person.sent.splice(0);
     });
     ana.guard.applyBatch(copies[1] ?? [], "remote");

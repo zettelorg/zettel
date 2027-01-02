@@ -89,10 +89,14 @@ export class Sheet {
     return this.#fixed.find((one) => one.page === page)?.id ?? page;
   }
 
-  /** Reads a list as far as this place. Resolves with whether the rows are there, with all that others have told of since. */
+  /**
+   * Reads a list as far as this place. Resolves with whether the rows are there, with all that others have told of since:
+   * not if the view is left meanwhile.
+   */
   async read(set: GroupKey, index: number): Promise<boolean> {
     this.rows.want(set, index);
     const isRead = () => {
+      if (this.rows.isClosed()) return false;
       const state = this.rows.view();
       if (state.status === "loading") return null;
       if (state.status === "failed" || state.behind) return false;

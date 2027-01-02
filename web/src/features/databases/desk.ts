@@ -59,7 +59,10 @@ export class Desk {
   /** The pages of the rows that were made here, by what the rows were called before there was one. */
   readonly #pages = new Map<PageId, PageId>();
   readonly #moves: RowMoves;
-  /** What is on its way beside the values, or has a step for the undo still to come. */
+  /**
+   * What is on its way beside the values, or has a step for the undo still to come. An undo waits for it, so it is what the
+   * person has done and nothing else: rows that are read anew can take for ever.
+   */
   readonly #doing = new Set<Promise<unknown>>();
   /** What the columns were called that somebody has seen here, also those that are gone. */
   readonly #columns = new Map<ColumnId, string>();
@@ -85,6 +88,7 @@ export class Desk {
       pageOf: (id) => this.pageOf(id),
       begins: () => this.history.now(),
       did: (step, at) => this.history.add(step, at),
+      does: (doing) => this.#do(doing),
     });
     this.writes = new ValueWrites<Group>(`rows.${database.id}`, database.id, {
       send: (changes, group) => this.#send(changes, group),
@@ -212,12 +216,12 @@ export class Desk {
 
   /** Takes a row into another group, or to another place, or both, as one change. */
   move(sheet: Sheet, id: PageId, to: MoveTo): Promise<void> {
-    return this.#do(this.#moves.one(sheet, id, to));
+    return this.#moves.one(sheet, id, to);
   }
 
   /** Puts rows that stand together somewhere else in their list, one behind the other, as one change. */
   moveMany(sheet: Sheet, ids: readonly PageId[], set: GroupKey, spot: Spot): Promise<void> {
-    return this.#do(this.#moves.several(sheet, ids, { set, spot }));
+    return this.#moves.several(sheet, ids, { set, spot });
   }
 
   /**

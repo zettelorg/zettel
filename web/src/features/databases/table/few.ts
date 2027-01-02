@@ -20,5 +20,9 @@ export function few(
   const last = lines.at(-1);
   const ends = last?.is === "new" && last.set === lines[0]?.set ? last : null;
   const rest = lines.slice(first.length);
-  return [...first, ...rest.filter((line) => line === ends || kept.has(line.key))];
+  // Each row stands below the name of its group, or it would look like one of the group above.
+  const named = new Set(rest.filter(({ key }) => kept.has(key)).map(({ set }) => set));
+  const stays = (line: Line) =>
+    line === ends || kept.has(line.key) || (line.is === "group" && named.has(line.set));
+  return [...first, ...rest.filter(stays)];
 }

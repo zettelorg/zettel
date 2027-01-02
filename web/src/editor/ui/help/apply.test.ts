@@ -2,7 +2,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 
 import { parseText } from "@/api/boundary";
-import type { Block, Inline, UserId } from "@/api/types";
+import type { Block, Inline, PageId, UserId, ViewId } from "@/api/types";
 import { testId } from "@/test/ids";
 
 import { idAt, runAsStep } from "../steps";
@@ -164,6 +164,35 @@ describe("a suggestion in the place of marked text", () => {
     expect(ape?.textContent).toBe("Ape");
     expect(zebra?.attrs["icon"]).toBe("🦓");
     expect(wordsWith(page, "comment")).toBe("Zebra");
+  });
+
+  it("shows another view of a database, or another database, where the block stays", () => {
+    const [tasks, trips] = [testId("PageId", 1), testId("PageId", 2)];
+    const [board, table] = [testId("ViewId", 1), testId("ViewId", 2)];
+    const after = (page_id: PageId, view_id: ViewId | null) => {
+      const page = openPage(["One", "databaseBlock:", "Two"]);
+      page.editor.commands.command(({ tr }) => {
+        const at = tr.doc.child(0).nodeSize;
+        tr.setNodeAttribute(at, "pageId", tasks).setNodeAttribute(at, "viewId", board);
+        return true;
+      });
+      markWords(page, "One", "Two");
+      replace(page, (blocks) =>
+        blocks.map((block) =>
+          block.content.type === "database"
+            ? { ...block, content: { type: "database", page_id, view_id } }
+            : block,
+        ),
+      );
+      const block = page.editor.state.doc.child(1);
+      return ["id", "pageId", "viewId"].map((name): unknown => block.attrs[name]);
+    };
+    expect(after(tasks, table)).toEqual(["b1", tasks, table]);
+    expect(after(trips, table)).toEqual(["b1", trips, table]);
+    // The view of the one before is none of this one.
+    expect(after(trips, null)).toEqual(["b1", trips, null]);
+    // What a suggestion does not say stays.
+    expect(after(tasks, null)).toEqual(["b1", tasks, board]);
   });
 
   it("puts a block in no other depth because one before it was not sent", () => {

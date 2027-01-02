@@ -210,6 +210,37 @@ describe("a store of rows", () => {
     close();
   });
 
+  it("keeps nobody waiting once it is closed, whether they came before or after that", async () => {
+    // No answer ever comes.
+    const store = new RowsStore(() => new Promise(() => undefined));
+    const close = store.open();
+    const before = store.settled();
+    close();
+    store.reload();
+    await Promise.all([before, store.settled()]);
+    expect(store.view().status).toBe("loading");
+  });
+
+  it("asks again when it is opened once more after a question that failed while it was closed", async () => {
+    const asked: ((isGiven: boolean) => void)[] = [];
+    const store = new RowsStore(
+      () =>
+        new Promise((resolve, reject) =>
+          asked.push((isGiven) => {
+            if (isGiven) resolve(anAnswer());
+            else reject(new TypeError("fetch failed"));
+          }),
+        ),
+    );
+    store.open()();
+    asked[0]?.(false);
+    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+    const close = store.open();
+    asked[1]?.(true);
+    await vi.waitFor(() => expect(store.view().status).toBe("ready"));
+    close();
+  });
+
   it("asks anew after a refusal if that was wanted meanwhile, and not otherwise", async () => {
     const body = { code: "bad_request", message: "no such group", field: "group", made: null };
     const refused = new ApiError(400, "no such group", { ...body, code: "bad_request" });

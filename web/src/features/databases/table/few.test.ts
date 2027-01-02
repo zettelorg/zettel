@@ -89,3 +89,31 @@ it.each(Array.from({ length: 500 }, (_, seed) => seed))(
     }
   },
 );
+
+/** The name of the group above each row that is drawn, where it is not its own. */
+const strangers = (shown: readonly Line[]) =>
+  shown.filter((line, at) => {
+    const above = shown.slice(0, at).findLast(({ is }) => is === "group");
+    return line.is !== "group" && above?.set !== line.set;
+  });
+
+it("has the name of its group above a row that is kept behind the others", () => {
+  const lines = [head("a"), row(1, "a"), head("b"), row(2, "b"), head("c"), row(3, "c")];
+  const shown = few(lines, new Set(["b/2", "c/3"]), 2);
+  expect(keys(shown)).toEqual(["a/group", "a/1", "b/group", "b/2", "c/group", "c/3"]);
+  expect(keys(few(lines, new Set(["c/3"]), 2))).toEqual(["a/group", "a/1", "c/group", "c/3"]);
+});
+
+it.each(Array.from({ length: 500 }, (_, seed) => seed))(
+  "draws every row below the name of its own group, also those that are kept (%i)",
+  (seed) => {
+    const next = random(seed + 1000);
+    const all = anyGroups(seed);
+    const kept = new Set(all.filter(() => next() < 0.15).map(({ key }) => key));
+    const shown = few(all, kept);
+    expect(strangers(shown)).toEqual([]);
+    // In their order, each once, and with everything that is kept.
+    expect(shown).toEqual(all.filter((line) => shown.includes(line)));
+    expect([...kept].filter((key) => !keys(shown).includes(key))).toEqual([]);
+  },
+);
