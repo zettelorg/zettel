@@ -59,6 +59,28 @@ test("the headings are listed, lead to their places, and fold what is below them
   await expectAccessible(page);
 });
 
+test("a toggle that somebody has folded is folded when they come back", async ({ page }) => {
+  await signIn(page, ana);
+  const space = { in: "space", space_id: await teamSpace(page, "General") } as const;
+  const id = await makePage(page, "Packing", space);
+  await write(
+    page,
+    id,
+    "<details>\n<summary>Papers</summary>\n\nPassport\n\n</details>\n\nThen go.",
+  );
+  await page.goto(pageAddress(id));
+  const inside = text(page).getByText("Passport", { exact: true });
+  const fold = text(page).getByRole("button", { name: "Show what is below" });
+  await fold.click();
+  await expect(inside).toBeHidden();
+  await page.reload();
+  await expect(text(page).getByText("Then go.")).toBeVisible();
+  await expect(inside).toBeHidden();
+  await fold.click();
+  await page.reload();
+  await expect(inside).toBeVisible();
+});
+
 test("a formula is drawn, opens for who writes it, and is read by a visitor", async ({
   page,
   browser,
