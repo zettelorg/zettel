@@ -227,7 +227,10 @@ row says that its address cannot be copied, and a test of its own gives it a new
 also an address that was kept, an inbox, a conversation with the assistant, a rule that an admin made in the browser, and
 somebody who came by the list of the provider (`upgrade/since_0_3.rs`). From 0.3.1 on there are
 also comments on words, of which some are not on the page any more, a page that came with an own export, and an address of a
-public link that is stored as it is, because the server had no key then (`upgrade/since_0_3_1.rs`). Then they go on: an import that
+public link that is stored as it is, because the server had no key then (`upgrade/since_0_3_1.rs`). From 0.3.2 on
+there are also a database with what was taken out of it, an answer of the assistant, somebody who was told of a mention in a page, a note
+from a folder, what the model behind search by meaning made of each page, and a second secret key
+(`upgrade/since_0_3_2.rs`). Then they go on: an import that
 waited is made, and whoever is mentioned from now on is told, but nobody of what was there before (`upgrade/going_on.rs`).
 
 **What a release owes this test.** Once a release is out, and before the next migration is merged:
@@ -236,7 +239,7 @@ waited is made, and whoever is mentioned from now on is told, but nobody of what
 bash scripts/dev/ship-migrations.sh release
 ```
 
-It needs Docker and takes a few minutes. It writes the checksums of all migrations to `migrations.sha384`, and a data
+It needs Docker, gets [the model](#the-model-behind-search-by-meaning) if it is not there, and takes a few minutes. It writes the checksums of all migrations to `migrations.sha384`, and a data
 file with the name of the last migration. Give that file a variant of `Shipped` in `upgrade.rs`, the last of them,
 run the tests of upgrades (`mise run test:rust:e2e`), and commit the list, the file and the variant together. From then
 on those migrations cannot change, and that file is never made again or edited: it is what a server of that release

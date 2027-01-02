@@ -98,7 +98,7 @@ impl<'a> There<'a> {
     /// Every check with what it is about and the first data file that has it: an older file is not asked, since
     /// it never gets those rows. All the others run, so that one run says everything that is gone.
     pub(super) async fn missing(&self, small: Shipped) -> Vec<String> {
-        let checks: [(Shipped, &str, Check<'_>); 25] = [
+        let checks: [(Shipped, &str, Check<'_>); 32] = [
             (Shipped::V0_1, "the text of the plan", Box::pin(self.text())),
             (Shipped::V0_1, "its history", Box::pin(self.history())),
             (Shipped::V0_1, "its file", Box::pin(self.file())),
@@ -114,7 +114,7 @@ impl<'a> There<'a> {
             (
                 Shipped::V0_1,
                 "the old mentions",
-                Box::pin(self.old_mentions()),
+                Box::pin(self.old_mentions(small)),
             ),
             (Shipped::V0_1, "search", Box::pin(self.search())),
             (Shipped::V0_1, "the import", Box::pin(self.import(small))),
@@ -172,6 +172,29 @@ impl<'a> There<'a> {
                 Box::pin(self.moved()),
             ),
             (Shipped::V0_3_1, "every address", Box::pin(self.addresses())),
+            (Shipped::V0_3_2, "a database", Box::pin(self.garden())),
+            (
+                Shipped::V0_3_2,
+                "what was taken out of it",
+                Box::pin(self.taken_out()),
+            ),
+            (Shipped::V0_3_2, "an answer", Box::pin(self.answer())),
+            (
+                Shipped::V0_3_2,
+                "a mention in a page",
+                Box::pin(self.mentioned()),
+            ),
+            (Shipped::V0_3_2, "a note of a folder", Box::pin(self.note())),
+            (
+                Shipped::V0_3_2,
+                "what the model made",
+                Box::pin(self.meanings()),
+            ),
+            (
+                Shipped::V0_3_2,
+                "the secret keys",
+                Box::pin(self.secret_keys()),
+            ),
         ];
         let mut missing = Vec::new();
         for (since, what, check) in checks {
@@ -273,7 +296,7 @@ impl<'a> There<'a> {
     async fn inbox_of(&self, small: Shipped) -> Result<()> {
         match small {
             Shipped::Tree | Shipped::V0_1 => self.inbox().await,
-            Shipped::V0_3 | Shipped::V0_3_1 => self.told().await,
+            Shipped::V0_3 | Shipped::V0_3_1 | Shipped::V0_3_2 => self.told().await,
         }
     }
 
@@ -435,10 +458,11 @@ impl<'a> There<'a> {
             Some(outcome.imported)
         };
         let ended: Vec<u32> = imports.iter().filter_map(imported).collect();
-        // The newest first: the export of Zettel that the owner brought later has one page.
+        // The newest first: the export of Zettel that the owner brought later has one page, and so has the folder after it.
         let expected: &[u32] = match small {
             Shipped::Tree | Shipped::V0_1 | Shipped::V0_3 => &[2],
             Shipped::V0_3_1 => &[1, 2],
+            Shipped::V0_3_2 => &[1, 1, 2],
         };
         ensure!(ended == expected, "{imports:?}");
         let (title, text) = shipped::NOTE;

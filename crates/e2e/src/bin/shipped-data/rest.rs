@@ -17,6 +17,25 @@ const LASTING_TOKENS: &str = "UPDATE api_tokens SET expires_at = '2100-01-01'";
 /// A server deletes a notification after 180 days, and the test looks for these for longer.
 const LASTING_NOTIFICATIONS: &str = "UPDATE notifications SET created_at = '2100-01-01'";
 
+/// An option that was deleted, and what somebody took out of a value, can be put back for 30 days, and what programs did is
+/// listed for 90. The test looks for these for longer.
+const LASTING_OPTIONS: &str = "UPDATE deleted_options SET deleted_at = '2100-01-01'";
+const LASTING_TAKEN: &str = "UPDATE taken_values SET taken_at = '2100-01-01'";
+const LASTING_ACTIVITY: &str = "UPDATE token_activity SET at = '2100-01-01'";
+
+/// The guest is mentioned in the plan, which is closed to them. For a week the server waits for somebody to let them in, and
+/// here it waits for longer.
+const LASTING_MENTIONS: &str =
+    "UPDATE page_mentions SET due_at = '2100-01-01', waits_until = '2100-01-01'
+      WHERE state = 'waiting' AND stands";
+
+/// A tag was given another name, and search is to read its pages again: the server does that a moment later, and was killed
+/// between the two. No running one can be caught with it.
+const SEARCHED_AGAIN: &str = "INSERT INTO search_again (workspace_id, pages)
+       SELECT v.workspace_id, array_agg(v.page_id) FROM property_values v
+         JOIN property_options o ON o.workspace_id = v.workspace_id AND o.id = v.option_id AND o.name = $1
+        GROUP BY v.workspace_id";
+
 /// A server makes the secret of a public link itself. The link without a name that the owner made gets the hash of
 /// a secret that the test knows, and is the same link otherwise. What the server sealed is the address that it made,
 /// which opens nothing any more: it goes, and the link is one whose address nobody kept, as every link was once.
@@ -52,10 +71,15 @@ pub(crate) async fn write(stage: &Stage) -> Result<()> {
     let link = shipped::link();
     let plan = stage.pages.root.0.to_string();
     let (owner, member) = (stage.world.a.owner.id.0.to_string(), &stage.world.a.member);
-    let changes: [(&'static str, &[&str]); 8] = [
+    let changes: [(&'static str, &[&str]); 13] = [
         (LASTING_SESSIONS, &[]),
         (LASTING_TOKENS, &[]),
         (LASTING_NOTIFICATIONS, &[]),
+        (LASTING_OPTIONS, &[]),
+        (LASTING_TAKEN, &[]),
+        (LASTING_ACTIVITY, &[]),
+        (LASTING_MENTIONS, &[]),
+        (SEARCHED_AGAIN, &[shipped::TAG]),
         (KNOWN_LINK, &[link.expose()]),
         (DROPPED_FILE_ROW, &[DROPPED_FILE]),
         (DROPPED_BLOB, &[]),

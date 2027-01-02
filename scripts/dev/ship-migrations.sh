@@ -54,7 +54,9 @@ export "${url?}"
 # The programs that fill it: the server as it is now, a sign-in provider, and the one that has people use them.
 cargo build --quiet --locked -p zettel-server -p zettel-e2e --bins
 programs=$(realpath "${CARGO_TARGET_DIR:-target}")/debug
-rows=$(ZETTEL_E2E_PROGRAMS="$programs" "${programs}/shipped-data")
+# What the model makes of a page is stored, so it is the real one: 230 MB, if it is not there yet.
+bash scripts/meaning/fetch-model.sh >&2
+rows=$(ZETTEL_E2E_PROGRAMS="$programs" "${programs}/shipped-data" "$(realpath models/bekko-embedding-v1-a25m)")
 {
   # Some migrations put a row in a table, which is in the dump as well.
   tables=$(sed -n 's/^ALTER TABLE \(.*\) DISABLE TRIGGER ALL;$/\1/p' <<<"$rows" | paste -sd ,)
