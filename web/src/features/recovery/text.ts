@@ -63,16 +63,21 @@ function lineOf(content: LineContent, number: number, names: Names): string {
   }
 }
 
+/** What stands for the block that lists the headings, where they are not drawn. */
+export const CONTENTS = "The headings of the page";
+
 /** A block as text. What is no text is named. */
 function contentText(content: BlockContent, number: number, names: Names): string {
   if (content.type === "code" || content.type === "html" || content.type === "unsupported") {
     return content.text;
   }
   if (content.type === "divider") return "---";
+  if (content.type === "contents") return `[${CONTENTS}]`;
   if (content.type === "image")
     return content.alt === "" ? "[Picture]" : `[Picture: ${content.alt}]`;
   if (content.type === "file") return `[File: ${content.name}]`;
-  if (content.type === "page_link") return pageName(content.page_id, names);
+  if (content.type === "page_link" || content.type === "database")
+    return pageName(content.page_id, names);
   if (content.type === "table") return tableText(content.rows, names);
   return lineOf(content, number, names);
 }

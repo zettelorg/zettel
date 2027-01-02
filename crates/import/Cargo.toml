@@ -15,6 +15,7 @@ crc32fast = { workspace = true }
 flate2 = { workspace = true }
 granit-parser = { workspace = true }
 html5ever = { workspace = true }
+miniz_oxide = { workspace = true }
 percent-encoding = { workspace = true }
 serde = { workspace = true }
 sha2 = { workspace = true }

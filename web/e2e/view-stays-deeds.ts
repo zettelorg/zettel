@@ -33,6 +33,10 @@ export interface Deed {
 const words = (page: Page) => text(page).getByText(COMMENTED, { exact: true });
 const image = (page: Page) => block(page, "image").locator("img");
 const code = (page: Page) => block(page, "codeBlock").first();
+const toFold = (page: Page) =>
+  text(page)
+    .locator('> [data-kind="heading"]')
+    .filter({ hasText: /^To fold/ });
 const menu = (page: Page) => page.getByRole("menu");
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
@@ -230,6 +234,19 @@ export const DEEDS: Deed[] = [
       await width.press("ArrowLeft");
       await width.press("Escape");
       await expect(text(page)).toBeFocused();
+    },
+  },
+  {
+    what: "what is below a heading is folded and unfolded",
+    at: toFold,
+    act: async (page) => {
+      const heading = toFold(page);
+      const hidden = text(page).getByText("Line c1 of many");
+      await heading.hover();
+      await press(heading.getByRole("button", { name: "Show what is below" }));
+      await expect(hidden).toBeHidden();
+      await press(heading.getByRole("button", { name: "Show what is below" }));
+      await expect(hidden).toBeVisible();
     },
   },
   {

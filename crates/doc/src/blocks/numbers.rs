@@ -66,9 +66,11 @@ impl ListNumbers {
             | BlockContent::Code { .. }
             | BlockContent::Html { .. }
             | BlockContent::Divider
+            | BlockContent::Contents
             | BlockContent::Image { .. }
             | BlockContent::File { .. }
             | BlockContent::PageLink { .. }
+            | BlockContent::Database { .. }
             | BlockContent::Table { .. }
             | BlockContent::Unsupported { .. } => None,
         };

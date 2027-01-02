@@ -7,7 +7,7 @@ use zettel_import::Color;
 const LEAST_CHROMA: u8 = 30;
 
 /// `None` for black and white, which is how text looks that has no colour.
-pub(super) fn nearest(color: Color) -> Option<BlockColor> {
+pub(in crate::imports) fn nearest(color: Color) -> Option<BlockColor> {
     let parts = [color.red, color.green, color.blue];
     let most = parts.into_iter().max().unwrap_or_default();
     let least = parts.into_iter().min().unwrap_or_default();

@@ -91,10 +91,12 @@ export function measureOf({ doc }: EditorState): Measure {
 
 const isEmpty = (doc: Node): boolean => doc.childCount === 1 && doc.firstChild?.childCount === 0;
 
-/** A comment has neither a colour nor a comment on it, whoever wrote it and with what. */
+const FOREIGN: readonly string[] = ["color", "comment", "math"];
+
+/** A comment has neither a colour, nor a comment on it, nor a formula, whoever wrote it and with what. */
 function withoutForeign(piece: Inline): Inline {
   if (piece.type !== "text") return piece;
-  const marks = piece.marks.filter(({ type }) => type !== "color" && type !== "comment");
+  const marks = piece.marks.filter(({ type }) => !FOREIGN.includes(type));
   return { ...piece, marks };
 }
 

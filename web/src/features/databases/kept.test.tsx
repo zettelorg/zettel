@@ -19,7 +19,7 @@ import {
   points,
   status,
   todo,
-} from "./testing/things";
+} from "@/test/databases/things";
 
 const W = "/api/workspaces/{workspace_id}";
 const VALUES = `PATCH ${W}/pages/{page_id}/properties` as const;

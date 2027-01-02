@@ -4691,6 +4691,21 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
                     "type": "object"
                   },
                   {
+                    "description": "The text is a formula in the notation of LaTeX, and is shown as what it says. In Markdown it stands between\n`` $` `` and `` `$ ``. Text with this has no `code`.",
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "math"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  {
                     "properties": {
                       "href": {
                         "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
@@ -5093,6 +5108,21 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
                 "type": "object"
               },
               {
+                "description": "The headings of the page, each as a link to it. They are not stored: whoever shows the block lists those that\nthere are. In Markdown it is `[TOC]` on a line of its own.",
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "contents"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
                 "properties": {
                   "align": {
                     "description": "Left out, it is where the text begins.",
@@ -5167,6 +5197,31 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
                     "enum": [
                       "page_link"
                     ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "page_id",
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The rows of a database, shown in the page as its own page shows them: as a table, a board or a calendar. The\nblock holds nothing of them. Each reader gets what they can open, and somebody who cannot open the database\nis told that there is something, and not what.",
+                "properties": {
+                  "page_id": {
+                    "description": "The page of the database.",
+                    "type": "string"
+                  },
+                  "type": {
+                    "enum": [
+                      "database"
+                    ],
+                    "type": "string"
+                  },
+                  "view_id": {
+                    "description": "One of its views. `null`, or a view that is gone, is the first one.",
+                    "format": "id",
                     "type": "string"
                   }
                 },

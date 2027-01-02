@@ -1,6 +1,7 @@
 //! From Markdown to blocks.
 
 mod aside;
+mod sign;
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -300,7 +301,13 @@ impl<'a> Builder<'a> {
 
     fn end(&mut self, tag: TagEnd, source: Range<usize>) -> Result<(), ParseError> {
         match tag {
-            TagEnd::Paragraph | TagEnd::Heading(_) => self.end_line()?,
+            TagEnd::Paragraph | TagEnd::Heading(_) => match self.sign(tag, &source) {
+                Some(content) => {
+                    self.line = None;
+                    self.add(content)?;
+                }
+                None => self.end_line()?,
+            },
             TagEnd::TableCell => {
                 self.end_line()?;
                 self.cell_end = source.end;
@@ -587,5 +594,6 @@ fn block_of(alone: Alone) -> BlockContent {
         },
         Alone::File { file_id, name } => BlockContent::File { file_id, name },
         Alone::PageLink(page_id) => BlockContent::PageLink { page_id },
+        Alone::Database { page_id, view_id } => BlockContent::Database { page_id, view_id },
     }
 }

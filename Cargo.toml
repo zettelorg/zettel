@@ -281,6 +281,7 @@ ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 # with `zip::unstable::read::ZipIterable`, which may change in any release: it is the only way to
 # count the entries before memory is spent on each of them, and to see duplicate names.
 zip = { version = "=9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+miniz_oxide = { version = "0.9.1", default-features = false }
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 html5ever = "0.40.1"
 percent-encoding = "2.3.2"

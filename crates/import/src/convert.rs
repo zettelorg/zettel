@@ -79,12 +79,12 @@ pub(crate) fn convert<R: Read + Seek>(
         false => Body::default(),
     };
     let has_text = !body.text.trim().is_empty();
-    let has_entry = |path: &EntryPath| is_there(archive, path);
+    let size_of = |path: &EntryPath| size_there(archive, path);
     let is_imported = |note: NoteIndex| context.plan.is_imported(note);
     let links = Links::new(
         context.tree,
         note,
-        &has_entry,
+        &size_of,
         &is_imported,
         context.elsewhere,
     );
@@ -179,6 +179,11 @@ fn typed<R>(note: &Note, archive: &Archive<R>) -> Option<Block> {
             mime: note.mime.to_string(),
         }))
     })
+}
+
+/// How large a file is that can be read.
+pub(crate) fn size_there<R>(archive: &Archive<R>, path: &EntryPath) -> Option<u64> {
+    archive.size_of(path).filter(|_| is_there(archive, path))
 }
 
 fn is_there<R>(archive: &Archive<R>, path: &EntryPath) -> bool {

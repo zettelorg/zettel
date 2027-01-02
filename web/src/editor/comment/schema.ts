@@ -19,10 +19,10 @@ const Line = Node.create({
 
 const Text = Node.create({ name: "text", group: "inline" });
 
-/** What the server takes no comment with: a colour, and a comment on a comment. */
-const NOT_IN_A_COMMENT: ReadonlySet<string> = new Set(["color", "comment"]);
+/** What the server takes no comment with: a colour, a formula, and a comment on a comment. */
+const NOT_IN_A_COMMENT: ReadonlySet<string> = new Set(["color", "comment", "math"]);
 
-/** Everything a comment can hold: the pieces and the marks of a line of a page, but those two. */
+/** Everything a comment can hold: the pieces and the marks of a line of a page, but those. */
 export const commentSchema: AnyExtension[] = [
   Comment,
   Line,

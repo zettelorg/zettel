@@ -2,8 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use zettel_api::{ImportSkip, ItemOrdinal, SkipCount, TypeCount};
+use sha2::{Digest as _, Sha256};
+use uuid::Uuid;
+use zettel_api::{ImportSkip, ItemOrdinal, PropertyId, SkipCount, TypeCount};
 use zettel_db::imports::{NewItem, NewItemState};
+use zettel_import::IgnoredReason;
 
 use super::tally::{Tally, count};
 
@@ -43,6 +46,30 @@ pub(super) fn item(
         warnings: tally.counts(),
         raw: None,
     }
+}
+
+/// Why a file stays out that the archive has.
+pub(super) fn skip_file(reason: IgnoredReason) -> ImportSkip {
+    match reason {
+        IgnoredReason::Symlink | IgnoredReason::SpecialFile => ImportSkip::NoFile,
+        IgnoredReason::NameNotUtf8 | IgnoredReason::UnsafeName => ImportSkip::UnsafeName,
+        IgnoredReason::TooLarge { .. } => ImportSkip::TooLarge,
+        IgnoredReason::ExpansionTooHigh => ImportSkip::UnpacksTooFar,
+    }
+}
+
+/// A name for a property in an export that nothing else has: the same whenever the same thing is asked for.
+pub(super) fn property_id(ours: Uuid, theirs: &[u8]) -> PropertyId {
+    let digest = Sha256::new()
+        .chain_update(ours)
+        .chain_update(theirs)
+        .finalize();
+    let mut bytes = [0; 16];
+    bytes
+        .iter_mut()
+        .zip(digest)
+        .for_each(|(to, from)| *to = from);
+    PropertyId(uuid::Builder::from_custom_bytes(bytes).into_uuid())
 }
 
 /// Counts the notes of each type.

@@ -10,6 +10,8 @@ use time::{Date, Month, Time};
 use zip::CompressionMethod;
 use zip::read::ZipFileEntry;
 
+use super::part::Lies;
+
 /// What stands in front of the content: a signature, 22 bytes that the directory says as well, and the lengths of a
 /// name and of further fields, which follow.
 const HEADER_BYTES: usize = 30;
@@ -24,6 +26,8 @@ pub(super) struct Entry {
     checksum: u32,
     packing: Packing,
     modified: Option<i64>,
+    /// Which part of the archive it is in: see [`super::part`].
+    part: u16,
 }
 
 /// How the content is packed.
@@ -35,9 +39,10 @@ pub(super) enum Packing {
     Unknown,
 }
 
-impl From<&ZipFileEntry<'_>> for Entry {
-    fn from(entry: &ZipFileEntry<'_>) -> Self {
+impl Entry {
+    pub(super) fn new(entry: &ZipFileEntry<'_>, part: u16) -> Self {
         Self {
+            part,
             header_at: entry.header_start(),
             packed_bytes: entry.compressed_size(),
             size: entry.size(),
@@ -81,9 +86,31 @@ impl Entry {
         (self.size, self.checksum) == (other.size, other.checksum)
     }
 
-    /// Where it is in the archive.
-    pub(super) fn header_at(&self) -> u64 {
-        self.header_at
+    /// Where it is in the archive: the part, and the place in that.
+    pub(super) fn place(&self) -> (u16, u64) {
+        (self.part, self.header_at)
+    }
+
+    pub(super) fn is_stored(&self) -> bool {
+        self.packing == Packing::Stored
+    }
+
+    /// Where its bytes are, as they are packed. Leaves the reader at their beginning.
+    pub(super) fn lies<R: Read + Seek>(&self, reader: &mut R) -> io::Result<Lies> {
+        reader.seek(SeekFrom::Start(self.header_at))?;
+        let mut header = [0; HEADER_BYTES];
+        reader.read_exact(&mut header)?;
+        let [s0, s1, s2, s3, .., n0, n1, f0, f1] = header;
+        if [s0, s1, s2, s3] != SIGNATURE {
+            return Err(damaged("there is no file where the directory says"));
+        }
+        let further = u16::from_le_bytes([n0, n1]).into();
+        let further = i64::saturating_add(further, u16::from_le_bytes([f0, f1]).into());
+        Ok(Lies {
+            at: reader.seek(SeekFrom::Current(further))?,
+            packed: self.packed_bytes,
+            size: self.size,
+        })
     }
 
     pub(super) fn is_readable(&self) -> bool {
@@ -95,16 +122,7 @@ impl Entry {
         &self,
         reader: &'a mut R,
     ) -> io::Result<EntryReader<'a, R>> {
-        reader.seek(SeekFrom::Start(self.header_at))?;
-        let mut header = [0; HEADER_BYTES];
-        reader.read_exact(&mut header)?;
-        let [s0, s1, s2, s3, .., n0, n1, f0, f1] = header;
-        if [s0, s1, s2, s3] != SIGNATURE {
-            return Err(damaged("there is no file where the directory says"));
-        }
-        let further = u16::from_le_bytes([n0, n1]).into();
-        let further = i64::saturating_add(further, u16::from_le_bytes([f0, f1]).into());
-        reader.seek(SeekFrom::Current(further))?;
+        self.lies(reader)?;
         let packed = reader.take(self.packed_bytes);
         Ok(EntryReader {
             content: match self.packing {

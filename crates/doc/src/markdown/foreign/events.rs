@@ -11,6 +11,7 @@ use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, CowStr, Event, Tag, TagEnd};
 use zettel_api::BlockContent;
 
 use self::links::{Shown, named};
+use super::super::formula::MATH;
 use super::super::inline::Piece;
 use super::super::parse::Step;
 use super::super::toggle;
@@ -119,11 +120,8 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
             Event::End(tag) => self.end(tag, at),
             Event::Text(words) if self.is_code => self.push(Step::Event(Event::Text(words), at)),
             Event::Text(words) => self.text(words, at_item),
-            Event::InlineMath(formula) => {
-                self.count(Changed::FormulaAsText);
-                self.push(Step::Piece(Piece::Code(format!("${formula}$").into())));
-            }
-            Event::DisplayMath(formula) => self.formula(&formula),
+            Event::InlineMath(formula) => self.push(Step::Piece(Piece::Formula(formula))),
+            Event::DisplayMath(formula) => self.formula(formula),
             Event::InlineHtml(html) => self.inline_html(html),
             Event::FootnoteReference(name) => self.push(text(format!("[^{name}]"))),
             Event::SoftBreak | Event::HardBreak => self.line_ends(event),
@@ -262,7 +260,7 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
         let state = letters.next()?;
         let rest = letters.as_str().strip_prefix(']')?;
         let is_state = match self.dialect {
-            Dialect::Markdown => "-/~>".contains(state),
+            Dialect::Markdown | Dialect::Notion => "-/~>".contains(state),
             Dialect::Obsidian => state != ']',
         };
         (is_state && (rest.is_empty() || rest.starts_with(' '))).then(|| rest.trim_start())
@@ -279,22 +277,22 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
             return;
         }
         let event = match (self.dialect, event) {
-            (Dialect::Obsidian, Event::SoftBreak) => Event::HardBreak,
-            (Dialect::Markdown | Dialect::Obsidian, event) => event,
+            (Dialect::Obsidian | Dialect::Notion, Event::SoftBreak) => Event::HardBreak,
+            (Dialect::Markdown | Dialect::Obsidian | Dialect::Notion, event) => event,
         };
         self.line_end = Some(Step::Event(event, NOWHERE));
     }
 
-    fn formula(&mut self, formula: &str) {
-        self.count(Changed::FormulaAsText);
+    /// A formula between `$$` is a block, but where there can be none.
+    fn formula(&mut self, formula: CowStr<'a>) {
         if self.fixed + self.styles > 0 {
-            self.push(Step::Piece(Piece::Code(format!("$${formula}$$").into())));
+            self.push(Step::Piece(Piece::Formula(formula)));
             return;
         }
         let source = format!("{}\n", formula.trim_matches('\n'));
         self.event(Event::End(TagEnd::Paragraph));
         self.event(Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(
-            "latex".into(),
+            MATH.into(),
         ))));
         self.event(Event::Text(source.into()));
         self.event(Event::End(TagEnd::CodeBlock));

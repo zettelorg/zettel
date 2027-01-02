@@ -19,6 +19,8 @@ export interface Made {
   thread: string;
   /** A database with a table, a board and a calendar, which the guest can read. */
   database: string;
+  /** A page with that database in its text. */
+  withRows: string;
   /** The screen of a tag that is on `page`. */
   tag: string;
 }

@@ -1,0 +1,77 @@
+What the report says:
+2 database
+1 folder
+3 page
+5 row
+1 link_unresolved
+10 property_kind_guessed
+
+# "Imported from Notion" the root made
+    # "The garden: what we grow" a0000000000000000000000000000001 imported
+      paragraph {"text":[{"marks":[],"text":"A first line","type":"text"},{"type":"line_break"},{"marks":[],"text":"and a second one. ","type":"text"},{"marks":[{"type":"bold"}],"text":"Bold","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"italic"}],"text":"slanted","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"strike"}],"text":"gone","type":"text"},{"marks":[],"text":" and ","type":"text"},{"marks":[{"type":"code"}],"text":"code","type":"text"},{"marks":[],"text":". ","type":"text"},{"marks":[{"type":"math"}],"text":"a^2","type":"text"},{"marks":[],"text":" is a formula.","type":"text"}]}
+      page_link {"page_id":"<a0000000000000000000000000000002>"}
+      page_link {"page_id":"<a0000000000000000000000000000003>"}
+      paragraph {"text":[{"marks":[],"text":"See ","type":"text"},{"marks":[{"href":"zettel:page/<a0000000000000000000000000000002>","type":"link"}],"text":"the tools","type":"text"},{"marks":[],"text":", nothing (Gone%20a000000000000000000000000000000f.md) and ","type":"text"},{"marks":[{"href":"https://example.org/a","type":"link"}],"text":"the web","type":"text"},{"marks":[],"text":".","type":"text"}]}
+      callout {"color":"blue","icon":"🌱","text":[{"marks":[],"text":"Water it ","type":"text"},{"marks":[{"type":"bold"}],"text":"early","type":"text"}]}
+        bulleted {"text":[{"marks":[],"text":"in summer","type":"text"}]}
+      callout {"color":"blue","icon":"ℹ️","text":[{"marks":[],"text":"Not at noon.","type":"text"}]}
+      todo {"state":"done","text":[{"marks":[],"text":"Dig","type":"text"}]}
+      todo {"state":"open","text":[{"marks":[],"text":"Sow","type":"text"}]}
+        paragraph {"text":[{"marks":[],"text":"in rows","type":"text"}]}
+      bulleted {"text":[{"marks":[],"text":"Folded once","type":"text"}]}
+        paragraph {"text":[{"marks":[],"text":"Hidden below.","type":"text"}]}
+      code {"language":"math","long_lines":"scroll","text":"x = 1"}
+      code {"language":"python","long_lines":"scroll","text":"<aside>\nprint(\"# no heading\")"}
+      image {"align":"start","alt":"A map","file_id":"<map.png>"}
+      file {"file_id":"<plan.pdf>","name":"plan.pdf"}
+      file {"file_id":"<birds.mp3>","name":"birds.mp3"}
+      divider {}
+      quote {"text":[{"marks":[],"text":"Said by nobody","type":"text"}]}
+      file {"file_id":"<seeds.csv>","name":"seeds.csv"}
+      - file "birds.mp3" audio/mpeg 10 39410d7c8cf9dab636981c5c70580829
+      - file "map.png" image/png 33 7b19cb59d01885dc74f780d3be2d2918
+      - file "plan.pdf" application/pdf 17 bc46105e27b085349c27f7952ada0512
+      - file "seeds.csv" application/octet-stream 8 e5ebd4c02cefbe7955977c67ada242b7
+      - names <a0000000000000000000000000000002>
+      - names <a0000000000000000000000000000003>
+      - warned [{"count": 1, "warning": "link_unresolved"}]
+        # "Tools" a0000000000000000000000000000002 imported
+          paragraph {"text":[{"marks":[],"text":"A spade, and back to ","type":"text"},{"marks":[{"href":"zettel:page/<a0000000000000000000000000000001>","type":"link"}],"text":"the garden","type":"text"},{"marks":[],"text":".","type":"text"}]}
+          paragraph {"text":[{"marks":[],"text":"Status: this is no property","type":"text"}]}
+          - names <a0000000000000000000000000000001>
+        # "Plants" a0000000000000000000000000000003 imported
+          - warned [{"count": 9, "warning": "property_kind_guessed"}]
+            # "Tomato: red" a0000000000000000000000000000004 imported
+              paragraph {"text":[{"marks":[],"text":"Ask: who waters it?","type":"text"}]}
+              - tag "Fruit"
+              - tag "tall"
+              - tag "warm"
+            # "Basil" a0000000000000000000000000000005 imported
+              - tag "Herb"
+              - tag "warm"
+            # "Pumpkin" 9bb3004b220c97673213c718a56714f9 imported
+              - tag "Fruit"
+              - tag "warm"
+              - tag "wide"
+            # "Thyme" 30b9f9978508b3237a0222f3f1cab56b imported
+              - tag "Herb"
+              - tag "warm"
+    # "Beds" a0000000000000000000000000000006 imported
+      - warned [{"count": 1, "warning": "property_kind_guessed"}]
+        # "North" a0000000000000000000000000000007 imported
+          paragraph {"text":[{"marks":[],"text":"In the shade.","type":"text"}]}
+    # "Private & Shared" 8e365f6b8270128cda1d0ae54edccda9 imported
+        # "Diary" a0000000000000000000000000000008 imported
+          paragraph {"text":[{"marks":[],"text":"Nothing happened.","type":"text"}]}
+
+What they have beside that:
+
+What is in the databases:
+Beds has Size text
+Plants has Amount number; Ready checkbox; Kind select [Fruit amber, Herb blue]; Tags multi_select [warm violet, tall violet, wide blue]; Sown date; Bed relation; Shop url; Notes text; Seen text
+Basil: Amount = 3.5; Bed = -> North; Kind = Herb; Shop = https://example.org/basil; Sown = 2026-04-09 to 2026-05-01; Tags = warm
+North: Size = 2 x 4
+Pumpkin: Amount = 1; Kind = Fruit; Notes = A plain one; Tags = warm; Tags = wide
+Thyme: Amount = 2; Kind = Herb; Ready = ticked; Tags = warm
+Tomato: red: Amount = 12; Bed = -> North; Kind = Fruit; Notes = Two
+lines; Ready = ticked; Seen = April 2, 2026 9:30 AM; Shop = https://example.org/tomato; Sown = 2026-04-02; Tags = warm; Tags = tall

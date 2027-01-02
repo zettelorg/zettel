@@ -2,7 +2,7 @@
 
 /// The text of a file in any encoding that notes have, and whether some of it could not be read. Nearly all are UTF-8.
 /// Editors on Windows have written UTF-16, with a mark at its beginning, and the letters of Western Europe in one byte each.
-pub(super) fn decoded(bytes: Vec<u8>) -> (String, bool) {
+pub(crate) fn decoded(bytes: Vec<u8>) -> (String, bool) {
     if let Some(rest) = bytes.strip_prefix(b"\xef\xbb\xbf") {
         return utf8_or_western(rest.to_vec());
     }

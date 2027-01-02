@@ -35,7 +35,8 @@ fn heads() -> Vec<(&'static str, MediaType, Vec<u8>)> {
         ),
         ("mp4", MediaType::Mp4, b"\0\0\0\x20ftypisom\0\0\x02\0isomiso2avc1mp41\0\0\0\x08free".to_vec()),
         ("mp4, other brand first", MediaType::Mp4, b"\0\0\0\x18ftypXAVC\0\0\0\0mp42iso2".to_vec()),
-        ("m4a", MediaType::Mp4, b"\0\0\0\x1cftypM4A \0\0\x02\0M4A isomiso2".to_vec()),
+        ("mov", MediaType::QuickTime, b"\0\0\0\x14ftypqt  \0\0\x02\0qt  ".to_vec()),
+        ("m4a", MediaType::M4a, b"\0\0\0\x1cftypM4A \0\0\x02\0M4A isomiso2".to_vec()),
         (
             "webm",
             MediaType::WebM,
@@ -107,12 +108,11 @@ fn truncated_files_are_never_something_else() {
 
 #[test]
 fn look_alikes_are_unknown() {
-    let cases: [(&str, &[u8]); 12] = [
+    let cases: [(&str, &[u8]); 11] = [
         (
             "a photo of a phone",
             b"\0\0\0\x24ftypheic\0\0\0\0mif1heicisomMiHEMiPr\0\0\0\0",
         ),
-        ("quicktime", b"\0\0\0\x14ftypqt  \0\0\x02\0qt  "),
         (
             "matroska",
             b"\x1a\x45\xdf\xa3\xa3\x42\x82\x88matroska\x42\x87\x81\x04",

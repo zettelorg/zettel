@@ -226,6 +226,9 @@ importers:
       react-dom:
         specifier: 19.3.0
         version: 19.3.0(react@19.3.0)
+      temml:
+        specifier: 0.14.1
+        version: 0.14.1
       y-protocols:
         specifier: 1.0.7
         version: 1.0.7(yjs@13.6.33)
@@ -245,6 +248,9 @@ importers:
       '@fontsource-variable/jetbrains-mono':
         specifier: 5.3.1
         version: 5.3.1
+      '@fontsource/stix-two-math':
+        specifier: 6.0.0
+        version: 6.0.0
       '@playwright/test':
         specifier: 1.66.1
         version: 1.66.1
@@ -551,6 +557,9 @@ packages:
 
   '@fontsource-variable/jetbrains-mono@5.3.1':
     resolution: {integrity: sha512-vMT6GZLekHGSS+WxmiIcIiA7rStudDPKVMNezDVonS/8cVB12vyF0bhGAHWWBJuTq4c8VYf36/N+eMLhlPsQBg==}
+
+  '@fontsource/stix-two-math@6.0.0':
+    resolution: {integrity: sha512-5wBk3CEJVXBlnl5dOGXzpYh/XKbn3Xf07rr7neLoWhGLYMOJzKj5oXjoc4x0PGaEkYTWh0T8NRH3yAtAcxIGKw==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2235,6 +2244,10 @@ packages:
     resolution: {integrity: sha512-PLvwBVHOkT+I3o03s88ZTNf9xid1+7kS5qGKxIXUsC8iEfpmvRYCzptLiajDcpbS8tVmMUlAFQk9NdgF1UUQWA==}
     engines: {node: '>=6'}
 
+  temml@0.14.1:
+    resolution: {integrity: sha512-g4mi74qfAvLPLxI6QRnIIxOVhy3q7cZPMrXFWyh0JOVM47yYWpz5zd7n+Sk+aPDEue/t9rvSnxSW7KKvYPJHRg==}
+    engines: {node: '>=18.13.0'}
+
   tinybench@6.2.5:
     resolution: {integrity: sha512-b/8GRMdnY4cqkfCLyaFpTGIv1qwfi3oT0mWaepwT++6Z/ZrYehNfZZ2JDKVLKGhNoEkS3IIB1ELtCT0XS5DtOA==}
     engines: {node: '>=20.0.0'}
@@ -2735,6 +2748,8 @@ snapshots:
   '@fontsource-variable/figtree@5.3.1': {}
 
   '@fontsource-variable/jetbrains-mono@5.3.1': {}
+
+  '@fontsource/stix-two-math@6.0.0': {}
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -4202,6 +4217,8 @@ snapshots:
   tailwindcss@4.3.3: {}
 
   tapable@2.3.6: {}
+
+  temml@0.14.1: {}
 
   tinybench@6.2.5: {}
 

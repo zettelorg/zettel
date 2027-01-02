@@ -130,6 +130,11 @@
     flex-wrap: wrap;
   }
 
+  /* A film or a sound, with the row of its file below it. */
+  .blk-played {
+    min-inline-size: 0;
+  }
+
   .blk-file-empty:hover {
     background: var(--hover);
     color: var(--ink);

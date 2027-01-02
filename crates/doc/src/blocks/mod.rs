@@ -100,7 +100,7 @@ pub(crate) use sequence::{Pair, best_pairs, between, common_sequence};
 pub use bring_back::bring_back;
 pub use comment::{COMMENT_RANGE, comment_mark, thread_target};
 pub use compare::compare;
-pub use copy::{Copies, copy_of};
+pub use copy::{Copies, copy_of, view_in};
 pub use letters::count_letters;
 pub use line::canonical_line;
 pub use lines::lines_mut;

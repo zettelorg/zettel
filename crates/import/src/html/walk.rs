@@ -4,8 +4,10 @@ use super::Converter;
 use super::dom::{NodeData, NodeId};
 use super::kind::Kind;
 use super::line::{Flow, Style, contain, into_line, text_block};
-use crate::document::{Block, CalloutTone, HeadingLevel, TextKind};
+use super::notion;
+use crate::document::{Block, CalloutTone, Color, HeadingLevel, TextKind};
 use crate::text::shorten;
+use crate::tree::NoteId;
 use crate::warning::Warning;
 
 impl Converter<'_> {
@@ -169,6 +171,12 @@ impl Converter<'_> {
     }
 
     pub(super) fn group(&mut self, id: NodeId, style: &Style, flow: &mut Flow) {
+        if self.dom.has_class(id, notion::DATABASE)
+            && let Some(Ok(note)) = self.dom.attribute(id, "value").map(NoteId::parse)
+        {
+            let title = self.dom.excerpt(id, usize::MAX);
+            return flow.block(Block::Database { note, title });
+        }
         if self.dom.has_class(id, "page-break") {
             flow.block(Block::Divider);
         }
@@ -178,6 +186,10 @@ impl Converter<'_> {
             });
         }
         flow.end_line();
+        if self.dom.has_class(id, notion::BELOW) {
+            let below = self.blocks(id, style);
+            return flow.below(below);
+        }
         self.children(id, style, flow);
         flow.end_line();
     }
@@ -214,6 +226,15 @@ impl Converter<'_> {
     }
 
     fn aside(&mut self, id: NodeId, style: &Style, flow: &mut Flow) {
+        if self.dom.has_class(id, notion::CALLOUT) {
+            let icon = self.dom.attribute(id, notion::ICON).map(str::to_owned);
+            let color = self.dom.attribute(id, notion::COLOR);
+            let kind = TextKind::Notice {
+                icon,
+                color: color.and_then(Color::from_css),
+            };
+            return self.container(id, kind, style, flow);
+        }
         if !self.dom.has_class(id, "admonition") {
             self.unsupported(id);
             self.group(id, style, flow);

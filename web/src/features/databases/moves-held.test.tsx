@@ -6,8 +6,8 @@ import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 
 import { openTasks } from "./testing/open";
-import type { DatabaseServer } from "./testing/server";
-import { aRow, aView, done, due, inOption, status, todo } from "./testing/things";
+import type { DatabaseServer } from "@/test/databases/server";
+import { aRow, aView, done, due, inOption, status, todo } from "@/test/databases/things";
 
 const W = "/api/workspaces/{workspace_id}";
 const MOVE = `PATCH ${W}/databases/{page_id}/rows/{row_page_id}` as const;

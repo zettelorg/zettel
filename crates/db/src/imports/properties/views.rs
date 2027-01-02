@@ -384,20 +384,18 @@ pub(super) async fn make_views(
             let setup = writing.setup(view)?;
             told.tell(*note, ImportWarning::ViewPartsLeftOut, writing.lost);
             told.tell(*note, ImportWarning::OptionAdded, writing.added);
-            made.push((*page, view.name.as_str(), setup, position));
+            made.push((*page, (view.id, view.name.as_str()), setup, position));
         }
         if views.is_empty() {
-            made.extend(
-                sequence(1)?
-                    .into_iter()
-                    .map(|position| (*page, FIRST_VIEW, ViewSetup::default(), position)),
-            );
+            made.extend(sequence(1)?.into_iter().map(|position| {
+                let view = (ViewId::generate(), FIRST_VIEW);
+                (*page, view, ViewSetup::default(), position)
+            }));
         }
     }
     let added = options.store(tx.conn(), workspace).await?;
-    for (page, name, setup, position) in &made {
-        let (id, position) = (ViewId::generate(), position.as_str());
-        insert_view(tx, *page, (id, name), (setup, position)).await?;
+    for (page, view, setup, position) in &made {
+        insert_view(tx, *page, *view, (setup, position.as_str())).await?;
     }
     Ok(added)
 }

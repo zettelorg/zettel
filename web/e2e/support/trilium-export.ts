@@ -75,6 +75,24 @@ export function vault(...more: readonly (readonly [path: string, text: string])[
   ]);
 }
 
+/** What Notion gives: a ZIP in a ZIP, with a page, a database as a CSV, and one of its rows. */
+export function notion(): Buffer {
+  const id = (last: string) => `a000000000000000000000000000000${last}`;
+  const trip = `# Trip\n\n[Packing](Trip%20${id("1")}/Packing%20${id("2")}.csv)\n\n<aside>\n💡 Pack light\n\n</aside>\n`;
+  const inner = zip([
+    [`Export-1/Trip ${id("1")}.md`, Buffer.from(trip)],
+    [
+      `Export-1/Trip ${id("1")}/Packing ${id("2")}_all.csv`,
+      Buffer.from("Name,Packed,Amount\r\nBoots,Yes,2\r\nSocks,No,5\r\n"),
+    ],
+    [
+      `Export-1/Trip ${id("1")}/Packing ${id("2")}/Boots ${id("3")}.md`,
+      Buffer.from("# Boots\n\nPacked: Yes\nAmount: 2\n\nThe old ones.\n"),
+    ],
+  ]);
+  return zip([["Export-1-Part-1.zip", inner]]);
+}
+
 /** The page that Trilium's export wraps around the text of a note. */
 const page = (title: string, body: string) =>
   `<html><head><meta charset="utf-8"><title data-trilium-title>${title}</title></head>` +

@@ -8,7 +8,7 @@ import { testId } from "@/test/ids";
 import { random } from "@/test/random";
 
 import { openTasks } from "./testing/open";
-import { amount, aRow, due, notes, points, tasks, words } from "./testing/things";
+import { amount, aRow, due, notes, points, tasks, words } from "@/test/databases/things";
 
 const site: Property = {
   id: testId("PropertyId", 20),

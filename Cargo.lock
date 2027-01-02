@@ -6106,6 +6106,7 @@ dependencies = [
  "flate2",
  "granit-parser",
  "html5ever",
+ "miniz_oxide",
  "percent-encoding",
  "proptest",
  "serde",

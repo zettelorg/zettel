@@ -29,7 +29,9 @@ export function blockOf(line: string, index: number): JSONContent {
   const [, levels = "", name = "paragraph", text = ""] = /^(>*)(?:(\w+):)?(.*)$/s.exec(line) ?? [];
   const attrs = { id: `b${index}`, indent: levels.length };
   const content = text === "" ? [] : [{ type: "text", text }];
-  const isNode = ["codeBlock", "divider", "image", "file", "pageBlock"].includes(name);
+  const isNode = ["codeBlock", "divider", "image", "file", "pageBlock", "databaseBlock"].includes(
+    name,
+  );
   return isNode
     ? { type: name, attrs, ...(name === "codeBlock" && { content }) }
     : { type: "textBlock", attrs: { ...attrs, kind: name }, content };

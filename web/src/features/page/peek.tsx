@@ -19,6 +19,7 @@ import { focusShown } from "@/lib/focus";
 import { usePageDirectory } from "./directory";
 import { usePageLinks } from "./links";
 import { shownName } from "./names";
+import { TextDatabases } from "./text-databases";
 import { TitleField } from "./title-field";
 import { pageView } from "./view";
 
@@ -51,6 +52,10 @@ function Row({ node }: { node: PageNode }) {
           links={links}
           comments={null}
           help={help}
+          // There is no room for a row beside a row: each is opened whole.
+          databases={(places) => (
+            <TextDatabases places={places} page={node.id} editable={editable} beside={null} />
+          )}
           mention={null}
           maker={page === undefined ? null : by === me.user_id ? "me" : "another"}
         />

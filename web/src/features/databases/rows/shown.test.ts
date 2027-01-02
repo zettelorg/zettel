@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { testId } from "@/test/ids";
 
-import { aRow } from "../testing/things";
+import { aRow } from "@/test/databases/things";
 import { ALL, type Rows } from "./model";
 import { type Fixed, isLonger, placeAmong, shownSets, type ShownSet } from "./shown";
 

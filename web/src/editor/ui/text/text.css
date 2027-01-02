@@ -88,6 +88,28 @@
     box-shadow: 0 3px 0 var(--warn);
   }
 
+  /* A formula: its source while somebody is in it, and what it says in its place otherwise. A comment on its words
+     is seen on what stands there. */
+  .formula-source {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+  }
+
+  .formula-source.is-drawn {
+    display: none;
+  }
+
+  .ProseMirror .formula {
+    cursor: pointer;
+  }
+
+  .ProseMirror .formula:has(+ :is(.commented, .commented-now)),
+  .ProseMirror .formula:has(+ * :is(.commented, .commented-now)) {
+    border-radius: 2px;
+    background: var(--comment);
+    box-shadow: 0 1.5px 0 var(--warn);
+  }
+
   /* Where the system chooses the colours, a line under the words is all that is left of it. */
   @media (forced-colors: active) {
     .ProseMirror .commented,

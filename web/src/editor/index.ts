@@ -39,6 +39,7 @@ export type {
 } from "./ui/comments/talk";
 export type { HelpStanding, HelpText, Running, Suggestion, TextHelp, Wish } from "./ui/help/talk";
 export type { PageDirectory, PageEntry } from "./ui/pages/directory";
+export type { DatabasePlace, DatabasePlaces } from "./ui/rows/places";
 export type { PeopleDirectory, PersonEntry } from "./ui/people/directory";
 export type { Asked as AskedOfServer, Followed, LinkSource } from "./ui/shown/link/links";
 

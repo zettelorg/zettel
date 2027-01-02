@@ -14,6 +14,7 @@
 
 mod archive;
 mod html;
+mod html_contents;
 mod html_line;
 pub mod html_page;
 mod index;

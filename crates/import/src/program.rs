@@ -1,5 +1,5 @@
 //! Which program an archive comes from. The archive says it by itself: each program puts a file into its exports that no
-//! other does. One without any is a folder of notes, if it has a note. An export that somebody has unpacked and packed again
+//! other does, and Notion an id into the names of its files. One without any is a folder of notes, if it has a note. An export that somebody has unpacked and packed again
 //! with the folder around it is the same export: [`Archive::open`] reads it without that folder.
 
 use crate::archive::{Archive, EntryPath, META_FILE};
@@ -13,6 +13,8 @@ pub enum Program {
     Trilium,
     /// Zettel itself. Read with [`crate::ZettelExport`].
     Zettel,
+    /// Read with [`crate::NotionExport`].
+    Notion,
     /// None that has made an archive for others: a folder with notes in Markdown, which can be a vault of Obsidian. Read with
     /// [`crate::Vault`].
     Notes,
@@ -29,6 +31,8 @@ impl Program {
             Some(Self::Trilium)
         } else if has(ExportPath::MANIFEST) {
             Some(Self::Zettel)
+        } else if crate::notion::is_export(archive.paths().map(EntryPath::as_str)) {
+            Some(Self::Notion)
         } else if archive.paths().any(|path| is_note(path.as_str())) {
             Some(Self::Notes)
         } else {

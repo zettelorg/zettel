@@ -1,7 +1,7 @@
 //! What an import asks of a folder of Markdown, also one that is a vault of Obsidian: see
 //! [`Source`](super::source::Source).
 //!
-//! Where everything is says the [`Vault`], and what a text says [`read_foreign`]. Here the two come together: what a link leads
+//! Where everything is says the [`Vault`], and what a text says [`foreign`]. Here the two come together: what a link leads
 //! to gets the page or the file that it has in this workspace.
 
 mod around;
@@ -14,29 +14,24 @@ use std::io::{Read, Seek};
 use time::OffsetDateTime;
 use zettel_api::{
     Block, BlockContent, FileId, HeadingLevel, ImageAlign, ImportWarning, Inline, ItemOrdinal,
-    MarkdownLoss, TagName,
+    TagName,
 };
 use zettel_db::imports::{ImportedProperties, PageTimes, PastTime};
 use zettel_doc::blocks::held;
-use zettel_doc::markdown::{
-    Address, Changed, Changes, Dialect, Foreign, Leads, Losses, ParseError, Surroundings as _,
-    read_foreign, weigh_foreign,
-};
+use zettel_doc::markdown::{Address, Dialect, Leads, Surroundings as _};
 use zettel_doc::words::without_title;
 use zettel_import::{Card, EntryPath, Front, ImportError, Kind, Leaf, Vault, VaultFile, Written};
 
 use self::around::Around;
 pub(super) use self::listing::{count, items, leaf, report};
 use super::blocks::{Draft, Unfit, with_id};
+use super::foreign::{self, tell};
 use super::labels::Labelled;
 use super::parts::Extras;
 use super::session::index;
 use super::source::{Beside, Content};
 use super::tally::Tally;
 use super::whole::NoPages;
-
-/// The most blocks of one note, which can go on several pages.
-const MOST_BLOCKS: usize = 200_000;
 
 /// The tags of a note, which the person who imports it can choose from as from any other labels.
 pub(super) fn labelled(leaf: &Leaf) -> Labelled {
@@ -127,30 +122,12 @@ pub(super) fn content<R: Read + Seek>(
 }
 
 /// The blocks of a text.
-fn text<R>(
+fn blocks<R>(
     markdown: &str,
-    (around, room): (&mut Around<'_, R>, usize),
+    around: &mut Around<'_, R>,
+    room: usize,
 ) -> Result<Vec<Block>, NoPages> {
-    if weigh_foreign(markdown) > room {
-        return Err(NoPages::NoRoom);
-    }
-    let dialect = around.dialect();
-    let read = read_foreign(markdown, dialect, around, MOST_BLOCKS);
-    let read = read.map_err(|error| match error {
-        ParseError::TooManyBlocks { .. } | ParseError::TooLong { .. } => NoPages::Unfit,
-    })?;
-    let Foreign {
-        blocks,
-        lost,
-        changed,
-    } = read;
-    tell(&changed, &mut around.tally);
-    count_losses(&lost, &mut around.tally);
-    let blocks = blocks.into_iter().map(|block| Block {
-        id: with_id(BlockContent::Divider, 0).id,
-        ..block
-    });
-    Ok(blocks.collect())
+    foreign::blocks(markdown, around.dialect(), around, room)
 }
 
 fn note<R>(
@@ -161,7 +138,10 @@ fn note<R>(
 ) -> Result<Vec<Block>, NoPages> {
     let mut blocks: Vec<Block> = properties::shown(front, around).into_iter().collect();
     // A heading that says the title once more would be there twice.
-    blocks.extend(without_title(text(markdown, (around, room))?, &leaf.title));
+    blocks.extend(without_title(
+        self::blocks(markdown, around, room)?,
+        &leaf.title,
+    ));
     Ok(blocks)
 }
 
@@ -177,7 +157,7 @@ fn canvas<R>(
         match card {
             Card::Text(markdown) => {
                 left = left.saturating_sub(4 * markdown.len());
-                blocks.extend(text(&markdown, (around, left))?);
+                blocks.extend(self::blocks(&markdown, around, left)?);
             }
             Card::Group(name) => {
                 let text = line(&name, around);
@@ -210,18 +190,6 @@ fn canvas<R>(
         }
     }
     Ok(blocks)
-}
-
-/// What is different from what the text says, and what that is about.
-fn tell(changed: &Changes, tally: &mut Tally) {
-    for (what, times) in changed.counts() {
-        let told = changed.told().iter().filter(|told| told.what == what);
-        let about = told.fold(0, |about, told| {
-            tally.tell(changed_as(what), &told.text, told.times);
-            about + told.times
-        });
-        tally.add(changed_as(what), times.saturating_sub(about));
-    }
 }
 
 /// One line of text, whose links are links.
@@ -310,53 +278,12 @@ pub(super) fn without_content<R>(
     Ok((around.draft(blocks), extras(leaf)))
 }
 
-fn changed_as(what: Changed) -> ImportWarning {
-    match what {
-        Changed::Anchor => ImportWarning::AnchorLost,
-        Changed::AddressAsText => ImportWarning::AddressAsText,
-        Changed::EmbedAsLink => ImportWarning::IncludedNoteAsLink,
-        Changed::RemotePictureAsLink => ImportWarning::RemoteImageAsLink,
-        Changed::PictureAsLink => ImportWarning::PictureAsLink,
-        Changed::PictureMoved => ImportWarning::PictureMoved,
-        Changed::CommentRemoved => ImportWarning::CommentRemoved,
-        Changed::PictureVersion => ImportWarning::PictureVersionLeftOut,
-        Changed::CommentUnclear => ImportWarning::CommentUnclear,
-        Changed::TaskState => ImportWarning::CustomTaskState,
-        Changed::UnknownCallout => ImportWarning::UnknownCallout,
-        Changed::FoldedCallout => ImportWarning::CalloutAsToggle,
-        Changed::FootnoteAsText => ImportWarning::FootnoteAsText,
-        Changed::FormulaAsText => ImportWarning::FormulaAsText,
-        Changed::HtmlAsText => ImportWarning::HtmlAsText,
-    }
-}
-
-fn count_losses(lost: &Losses, tally: &mut Tally) {
-    for loss in lost {
-        tally.once(match loss {
-            MarkdownLoss::HeadingLevel => ImportWarning::HeadingLevelLost,
-            MarkdownLoss::TableAlignment | MarkdownLoss::TableLayout => ImportWarning::LayoutLost,
-            MarkdownLoss::Nesting => ImportWarning::NestingFlattened,
-            MarkdownLoss::Address | MarkdownLoss::LinkDefinition => ImportWarning::LinkRemoved,
-            MarkdownLoss::Image => ImportWarning::PictureAsLink,
-            MarkdownLoss::Color
-            | MarkdownLoss::Comment
-            | MarkdownLoss::ImageWidth
-            | MarkdownLoss::ImageAlign
-            | MarkdownLoss::HtmlHeight
-            | MarkdownLoss::LongLines
-            | MarkdownLoss::ListNumber
-            | MarkdownLoss::UnknownBlock
-            | MarkdownLoss::LinkTitle
-            | MarkdownLoss::CodeInfo => ImportWarning::FormattingLost,
-        });
-    }
-}
-
 /// Which program a folder is of, in the words of the API.
 fn source_of(dialect: Dialect) -> zettel_api::ImportSource {
     match dialect {
         Dialect::Markdown => zettel_api::ImportSource::Markdown,
         Dialect::Obsidian => zettel_api::ImportSource::Obsidian,
+        Dialect::Notion => zettel_api::ImportSource::Notion,
     }
 }
 

@@ -1,6 +1,10 @@
 /* Blocks that show what their code makes, in the design "Still": the box of a code block, with a
    ground of its own for the picture. */
 @layer components {
+  .blk-formula {
+    padding: 0 0.875rem 0.75rem;
+  }
+
   .blk-diagram-mistake {
     color: var(--danger);
     overflow-wrap: anywhere;

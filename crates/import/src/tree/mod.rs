@@ -7,6 +7,7 @@ mod draft;
 mod id;
 mod index;
 mod json;
+mod made;
 mod note_type;
 mod raw;
 mod relations;
@@ -24,6 +25,7 @@ use crate::warning::{ContentLoss, NoteWarning};
 
 pub use id::{AttachmentId, InvalidId, NoteId};
 pub(crate) use index::{AttachmentIndex, NoteIndex};
+pub(crate) use made::{MadeNote, PER_FILE, PER_NOTE};
 pub use note_type::NoteType;
 pub(crate) use relations::{Relations, short_name};
 pub(crate) use stream::Broken;

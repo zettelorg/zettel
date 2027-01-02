@@ -17,7 +17,7 @@ import { displayKind, displayLevel } from "../../schema/kinds";
 /** A label that the server takes as one. Any other is left on the block. */
 const LANGUAGE = /^[A-Za-z0-9+#.-]{1,40}$/u;
 
-const SIMPLE = ["bold", "italic", "underline", "strike", "code"] as const;
+const SIMPLE = ["bold", "italic", "underline", "strike", "code", "math"] as const;
 
 /** In the order in which the server has them. */
 function marksOf(marks: readonly Mark[]): WireMark[] {
@@ -116,6 +116,8 @@ function contentOf(node: Node): BlockContent | null {
           };
     case "divider":
       return { type: "divider" };
+    case "contents":
+      return { type: "contents" };
     case "image":
       return {
         type: "image",
@@ -133,6 +135,11 @@ function contentOf(node: Node): BlockContent | null {
     case "pageBlock": {
       const page_id = parseId("PageId", textOf(attrs["pageId"]));
       return page_id === null ? null : { type: "page_link", page_id };
+    }
+    case "databaseBlock": {
+      const page_id = parseId("PageId", textOf(attrs["pageId"]));
+      const view_id = parseId("ViewId", textOf(attrs["viewId"]));
+      return page_id === null ? null : { type: "database", page_id, view_id };
     }
     case "table":
       return {

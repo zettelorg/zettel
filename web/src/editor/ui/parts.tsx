@@ -1,5 +1,6 @@
 import { type AnyExtension, type Editor, Extension } from "@tiptap/core";
 
+import type { KeptFolds } from "../flat/outlinePlugin";
 import { BlockSteps } from "./blocks/blockSteps";
 import { CaretBlockMark } from "./blocks/caretBlock";
 import { Frames } from "./blocks/frames";
@@ -11,12 +12,14 @@ import type { TextComments } from "./comments/talk";
 import { codeBlockView } from "./code/CodeBlockView";
 import { codeHighlight } from "./code/highlight";
 import { CodeKeys } from "./code/keys";
+import { contentsView } from "./contents/Contents";
 import type { FilesContext } from "./files/context";
 import { FileBlocks } from "./files/fileBlocks";
 import { lazyFiles, type LoadFiles, sharedFiles } from "./files/lazy";
 import { pickFiles } from "./files/place";
 import type { FileStore } from "./files/store";
 import { type LazyFormat, lazyFormat, type LoadFormat, sharedFormat } from "./format/lazy";
+import { formulas } from "./formula/later";
 import { createFormatState, Formatting } from "./format/range";
 import { Bar, Links } from "./format/shown";
 import { createHandleState } from "./handle/held";
@@ -35,7 +38,9 @@ import { PlaceStays, ViewStays } from "./viewStays";
 import type { PageDirectory } from "./pages/directory";
 import { PasteCleaning } from "./paste/paste";
 import { pageBlockView, PageLinks } from "./pages/pageViews";
-import { addSubpage, askForPage, pageSources } from "./pages/source";
+import { addSubpage, askForPage, chosenDatabase, pageSources } from "./pages/source";
+import type { DatabasePlaces } from "./rows/places";
+import { RowsKeys, rowsView } from "./rows/rowsView";
 import { BlockSelecting } from "./select/selecting";
 import { MarkdownShortcuts } from "./shortcuts";
 import { type LoadShown, sharedShown } from "./shown/lazy";
@@ -82,8 +87,12 @@ export interface BlockUiOptions {
    * link, whatever its kind says.
    */
   links?: LinkShows | null;
+  /** Where the headings that this person has folded are kept. Without it, every one begins open. */
+  folds?: KeptFolds | null;
   /** The comments on the page. Without them no words stand out and none can be commented on. */
   comments?: TextComments | null;
+  /** Where the rows of databases are shown in the text. Without it, such a block is a link. */
+  databases?: DatabasePlaces | null;
   /** Whoever helps with the text. Without them nothing of it is offered. */
   help?: TextHelp | null;
   /** Fetches what draws that help, a file of its own that is asked for with the first help. */
@@ -110,14 +119,18 @@ const commented = (comments: TextComments | null, lazy: LazyFormat): AnyExtensio
       ];
 
 /** What makes a page from the text, or a link to one, where the pages are known. */
-function pageMakers(pages: PageDirectory | null): BlockMakers {
+function pageMakers(pages: PageDirectory | null, places: DatabasePlaces | null): BlockMakers {
   if (pages === null) return {};
-  const { createSubpage, createDatabase, open } = pages;
+  const { createSubpage, createDatabase } = pages;
   return {
     pageLink: askForPage,
     subpage: (editor) => void addSubpage(editor, createSubpage),
-    // The rows of a database are written on its own page, so it is opened there.
-    ...(createDatabase && { database: (editor) => void addSubpage(editor, createDatabase, open) }),
+    ...(createDatabase &&
+      places && {
+        database: (editor) => void addSubpage(editor, createDatabase, "databaseBlock"),
+        databaseView: (editor) =>
+          void addSubpage(editor, () => chosenDatabase(editor, places), "databaseBlock"),
+      }),
   };
 }
 
@@ -178,7 +191,8 @@ const helped = (desk: HelpDesk | null, lazy: LazyHelp): AnyExtension[] =>
 
 /** Every extension of this folder, and what each of them draws over the page. */
 export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
-  const { pages = null, files = null, links = null, comments = null, help = null } = options;
+  const { pages = null, files = null, links = null, comments = null } = options;
+  const { help = null, databases = null } = options;
   const { loadFiles, loadFormat, loadHandle, loadShown, loadHelp } = options;
   const uploads: FilesContext = { files };
   const lazy = loadFiles ? lazyFiles(loadFiles) : sharedFiles;
@@ -187,7 +201,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
       image: (editor: Editor) => pickFiles(editor, uploads, "image", lazy),
       file: (editor: Editor) => pickFiles(editor, uploads, "file", lazy),
     }),
-    ...pageMakers(pages),
+    ...pageMakers(pages, databases),
   };
   // The menu of blocks begins to fetch what its entries for pictures and files open.
   const { desk, helpLazy, drawnHelp } = helpWith(help, loadHelp, pages);
@@ -214,6 +228,8 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
   const showing = links && linkShowing(portals, shown, links);
   const views: Record<string, MakeBlockView> = {
     pageBlock: pageBlockView(pages),
+    databaseBlock: rowsView(databases, pages),
+    contents: contentsView(portals, pages),
     codeBlock: codeBlockView(portals, { format: formatLazy, shown }),
     ...(showing && { textBlock: (props) => new TextBlockView(props, showing) }),
   };
@@ -222,6 +238,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     PlaceStays,
     BlockViews.configure({ more: views }),
     PageLinks.configure({ pages }),
+    RowsKeys,
     ...commented(comments, formatLazy),
     ...helped(desk, helpLazy),
     CaretBlockMark,
@@ -229,6 +246,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     BlockSteps,
     Frames,
     TableLook,
+    formulas(),
     codeHighlight(),
     CodeKeys,
     MarkdownShortcuts,

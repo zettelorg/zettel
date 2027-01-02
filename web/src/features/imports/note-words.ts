@@ -6,6 +6,7 @@ import type { ImportSkip } from "@/api/types";
 const types: Partial<Record<string, string>> = {
   page: "Pages",
   database: "Databases",
+  row: "Rows of databases",
   space: "Spaces",
   note: "Notes",
   folder: "Folders",

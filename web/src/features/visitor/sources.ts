@@ -28,6 +28,7 @@ export function sourcesOf(
 ): BlockSources {
   const linked = new Map(shown.linked.map((page) => [page.page_id, page]));
   const files = new Set([...shown.files.map(({ id }) => id), ...linkPictures(shown)]);
+  const kinds = new Map(shown.files.map(({ id, kind }) => [id, kind]));
   const { page_id } = shown.page;
   return {
     page: (id) => {
@@ -51,6 +52,7 @@ export function sourcesOf(
             query: { disposition },
           }).url
         : null,
+    kind: (id) => kinds.get(id) ?? null,
     leaving: (href) => leavingOf(href, window.location.origin),
     playing,
   };

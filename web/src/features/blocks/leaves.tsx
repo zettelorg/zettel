@@ -1,11 +1,10 @@
-import { File as FileIcon, ImageOff } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import type { FileId } from "@/api/types";
-import { Icon } from "@/ui";
 
 import { InlineText, PageName } from "./inline";
 import { ScrollStop } from "./scroll-stop";
+import { fetchedLater } from "./later";
 import type { BlockSources, ReadCell, ReadContent } from "./sources";
 
 export type Of<Type extends ReadContent["type"]> = Extract<ReadContent, { type: Type }>;
@@ -40,10 +39,22 @@ export function CodeLeaf({ content, code = content.text }: CodeLeafProps) {
 const NO_PICTURE = "This picture is not here";
 const NO_FILE = "This file is not here";
 
-function Missing({ icon, words }: { icon: typeof FileIcon; words: string }) {
+const useFiles = fetchedLater(() => import("./files"));
+
+/** The sign of a file, in its room from the start. */
+function Sign({ of }: { of: "file" | "picture" }) {
+  const files = useFiles(true);
+  return (
+    <span className="size-4 shrink-0 text-ink-muted">
+      {typeof files === "string" ? null : <files.Sign of={of} />}
+    </span>
+  );
+}
+
+function Missing({ of, words }: { of: "file" | "picture"; words: string }) {
   return (
     <div className="rb-file" data-missing="">
-      <Icon icon={icon} />
+      <Sign of={of} />
       {words}
     </div>
   );
@@ -64,7 +75,7 @@ function addressOfFile(
 export function ImageLeaf({ content, sources }: LeafProps<"image">) {
   const [failed, setFailed] = useState(false);
   const address = addressOfFile(content.file_id, sources, "inline");
-  if (address === null || failed) return <Missing icon={ImageOff} words={NO_PICTURE} />;
+  if (address === null || failed) return <Missing of="picture" words={NO_PICTURE} />;
   const { width } = content;
   return (
     <figure
@@ -85,19 +96,23 @@ export function ImageLeaf({ content, sources }: LeafProps<"image">) {
   );
 }
 
-/** A file, as a link that saves it. */
+/** A file, as a link that saves it, and above it what plays it if it is a film or a sound. */
 export function FileLeaf({ content, sources }: LeafProps<"file">) {
+  const files = useFiles(true);
   const address = addressOfFile(content.file_id, sources, "attachment");
-  if (address === null) return <Missing icon={FileIcon} words={NO_FILE} />;
+  if (address === null) return <Missing of="file" words={NO_FILE} />;
   return (
-    <a href={address} download={content.name} className="rb-file">
-      <Icon icon={FileIcon} className="text-ink-muted" />
-      <bdi className="min-w-0 truncate font-medium">{content.name}</bdi>
-    </a>
+    <div className="min-w-0 flex-1">
+      {typeof files !== "string" && <files.Played content={content} sources={sources} />}
+      <a href={address} download={content.name} className="rb-file">
+        <Sign of="file" />
+        <bdi className="min-w-0 truncate font-medium">{content.name}</bdi>
+      </a>
+    </div>
   );
 }
 
-export function PageLeaf({ content, sources }: LeafProps<"page_link">) {
+export function PageLeaf({ content, sources }: LeafProps<"page_link" | "database">) {
   return <PageName page={content.page_id} sources={sources} className="rb-page" />;
 }
 

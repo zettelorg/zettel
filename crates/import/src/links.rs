@@ -14,8 +14,8 @@ use crate::tree::{AttachmentId, Note, NoteId, NoteIndex, NoteTree, PathTarget};
 /// Everything needed to resolve the addresses in one note.
 pub(crate) struct Links<'a> {
     tree: &'a NoteTree,
-    /// Whether the archive has an entry.
-    has_entry: &'a dyn Fn(&EntryPath) -> bool,
+    /// How large an entry of the archive is, if that has it.
+    size_of: &'a dyn Fn(&EntryPath) -> Option<u64>,
     /// Whether the note at an index of the tree is imported.
     is_imported: &'a dyn Fn(NoteIndex) -> bool,
     /// Notes that another export has.
@@ -63,14 +63,14 @@ impl<'a> Links<'a> {
     pub(crate) fn new(
         tree: &'a NoteTree,
         note: &Note,
-        has_entry: &'a dyn Fn(&EntryPath) -> bool,
+        size_of: &'a dyn Fn(&EntryPath) -> Option<u64>,
         is_imported: &'a dyn Fn(NoteIndex) -> bool,
         elsewhere: &'a HashSet<NoteId>,
     ) -> Self {
         let directory = note.data_file.as_ref().map(EntryPath::directory);
         Self {
             tree,
-            has_entry,
+            size_of,
             is_imported,
             elsewhere,
             directory: directory.unwrap_or_default(),
@@ -105,6 +105,11 @@ impl<'a> Links<'a> {
         self.in_archive(&path, anchor(query, fragment))
             .or_else(|| self.server_path(&path))
             .unwrap_or(Address::Unknown)
+    }
+
+    /// How large a file of the archive is.
+    pub(crate) fn size_of(&self, entry: &EntryPath) -> Option<u64> {
+        (self.size_of)(entry)
     }
 
     /// A note by its id alone.
@@ -224,7 +229,7 @@ impl<'a> Links<'a> {
         if let Some(file) = self.files.borrow().get(&target) {
             return Some(Arc::clone(file));
         }
-        let file = Arc::new(make().filter(|file| (self.has_entry)(&file.entry))?);
+        let file = Arc::new(make().filter(|file| self.size_of(&file.entry).is_some())?);
         self.files.borrow_mut().insert(target, Arc::clone(&file));
         Some(file)
     }
