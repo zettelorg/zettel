@@ -507,12 +507,15 @@ fn a_block_that_can_only_be_read_is_on_the_page_once() {
     // A page that has it twice may keep both.
     let twice = [canvas.clone(), canvas.clone()];
     assert_eq!(check_new(&twice, &twice), Ok(()));
-    // Which of two that read the same is the new one, the two can say differently: both refuse.
+    // Of two that read the same the second one is new, wherever the page has the one that it has.
     let wanted = [unnamed.clone(), line.clone(), unnamed];
-    let is_refused = |answer: Result<(), WriteError>| matches!(answer, Err(WriteError::Unsupported { name, .. }) if name == "canvas");
     let tree = ends_with_it.tree().unwrap();
-    assert!(is_refused(replace(&tree, &wanted).map(drop)));
-    assert!(is_refused(check_new(&read(&tree), &wanted)));
+    let error = WriteError::Unsupported {
+        block: 2,
+        name: "canvas".to_owned(),
+    };
+    assert_eq!(check_new(&read(&tree), &wanted), Err(error.clone()));
+    assert_eq!(replace(&tree, &wanted), Err(error));
 }
 
 /// The engine makes no change next to such content but to replace everything.

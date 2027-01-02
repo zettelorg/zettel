@@ -86,6 +86,7 @@ change_view                      Write    change   listed             run_tool  
 delete_view                      Full     destroy  listed             run_tool       run_tool       -
 watch_events                     Read     read     no: Socket         -              -              -
 download_workspace_export        Read     read     no: Bytes          -              -              -
+get_export_state                 Read     read     listed             run_read_tool  run_read_tool  in a space
 list_favorites                   Read     read     listed             run_read_tool  listed         in a space
 list_groups                      Read     read     listed             run_read_tool  listed         -
 create_group                     Admin    add      listed             run_tool       listed         -

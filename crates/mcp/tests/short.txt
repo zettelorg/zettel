@@ -1061,6 +1061,15 @@ Reads the columns and the views of a database. `find_tools` with this name has t
   "type": "object"
 }
 
+=== get_export_state
+Says what became of the last export that the caller began in this workspace, and why it broke off if it did. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "properties": {},
+  "type": "object"
+}
+
 === get_notification_count
 Gets how many notifications the caller has not read in the workspace. `find_tools` with this name has the rest.
 

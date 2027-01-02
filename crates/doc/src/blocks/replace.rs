@@ -13,7 +13,7 @@ use super::outline::canonical;
 use super::read::{placed, stored_indent, stored_kind};
 use super::sequence::Pair;
 use super::write::{
-    KnownThreads, ReadOnly, Threads, WriteError, node, node_name, own_attributes, threads,
+    KnownThreads, ReadOnly, Threads, WriteError, node, node_name, own_attributes, threads_to_write,
 };
 use crate::engine::{AttrValue, Attributes, Edit, Element, Node, NodePath, Tree};
 use crate::schema::{NodeKind, attribute, own_attribute_names};
@@ -43,7 +43,7 @@ use crate::schema::{NodeKind, attribute, own_attribute_names};
 ///
 /// # Errors
 ///
-/// When a block that is new or has changed has content that can only be read, or two blocks that cannot be copied are wanted
+/// As [`check_new`](super::check_new()) for content that can only be read and is not on the page, and when two blocks that cannot be copied are wanted
 /// in another order. Also when there are so many of these that no way around them is short enough.
 pub fn replace(current: &Tree, wanted: &[Block]) -> Result<Vec<Edit>, WriteError> {
     replace_among(current, wanted, &KnownThreads::default())
@@ -94,10 +94,11 @@ fn changes_to(
     known: &KnownThreads,
     (unmovable, most): (Unmovable, usize),
 ) -> Result<Vec<Edit>, WriteError> {
-    let (places, have): (Vec<usize>, Vec<Block>) = placed(current).into_iter().unzip();
-    // A merge can leave an id in a page twice. The second block with it counts as having none.
-    let have = canonical(&have);
+    let (places, there): (Vec<usize>, Vec<Block>) = placed(current).into_iter().unzip();
     let mut want = canonical(wanted);
+    let threads = threads_to_write(&there, &want, known)?;
+    // A merge can leave an id in a page twice. The second block with it counts as having none.
+    let have = canonical(&there);
     let elements: Vec<Option<&Element>> = places
         .iter()
         .map(|place| element(&current.children[*place]))
@@ -124,9 +125,6 @@ fn changes_to(
     }
     adopt_moved_mentions(&mut want, &have);
 
-    // What the page has stays, whatever it names. A thread that is stored can be named anew.
-    let mut threads = threads(&have);
-    threads.extend(known.set());
     let page = Page {
         nodes: &current.children,
         places,

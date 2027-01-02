@@ -122,6 +122,7 @@ export type { DatabaseOrNone } from "../generated/DatabaseOrNone";
 export type { DeletedProperty } from "../generated/DeletedProperty";
 export type { EditedThrough } from "../generated/EditedThrough";
 export type { Editor } from "../generated/Editor";
+export type { ExportEnd } from "../generated/ExportEnd";
 export type { ExportFormat } from "../generated/ExportFormat";
 export type { CellKind } from "../generated/CellKind";
 export type { CellSpan } from "../generated/CellSpan";

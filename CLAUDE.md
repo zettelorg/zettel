@@ -146,7 +146,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   have sent its address to somebody else. `scim/` is where a program of the provider writes that list, with a secret that opens nothing else: its routes are in no document, so no tool and no
   command is made of them, and `crates/oidc-mock/src/scim.rs` sends what authentik does. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
   `zettel-export` writes, one page at a time and only what the caller can open, and has a share of the memory for what an export keeps
-  until its end (`exports/room.rs`). `imports/` also has the
+  until its end (`exports/room.rs`). An answer that breaks off cannot say why, so `exports/last.rs` keeps that in memory for whoever began it (`get_export_state`). `imports/` also has the
   worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
   (`imports/memory.rs`). `previews/` has a worker as well, for the previews of links. What a page may have in a frame is in
   `http/frames.rs`. What becomes of one note of each kind is in

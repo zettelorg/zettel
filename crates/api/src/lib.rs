@@ -193,7 +193,7 @@ pub use database::{
 pub use editor::{EditedThrough, Editor};
 pub use error::{ApiErrorBody, ApiErrorCode, WrongBody, WrongField};
 pub use event::WorkspaceEvent;
-pub use export::ExportFormat;
+pub use export::{ExportEnd, ExportFormat, LastExport};
 pub use files::{
     CopiedFile, CopiedFileList, CopyFiles, FetchFile, FileDisposition, FileKind, FileList,
     FileName, ShowFile, StoredFile, UploadedFile,
@@ -364,9 +364,9 @@ pub use value::{
     ValueEdit, ValuesWere,
 };
 pub use version::{
-    BlockChange, CompareWith, KeptVersion, RenameVersion, RestoredVersion, VersionBody,
-    VersionCause, VersionChange, VersionChanges, VersionList, VersionMarkdown, VersionName,
-    VersionNameInput,
+    BlockChange, CompareWith, KeptVersion, RenameVersion, RestoreLoss, RestoredVersion,
+    VersionBody, VersionCause, VersionChange, VersionChanges, VersionList, VersionMarkdown,
+    VersionName, VersionNameInput,
 };
 pub use view::{
     ChangeView, ChangedView, MissingInView, NewView, View, ViewLayout, ViewName, ViewSeen,

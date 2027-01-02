@@ -101,6 +101,7 @@ import type { InvitePreview } from "./InvitePreview";
 import type { InviteTokenInput } from "./InviteTokenInput";
 import type { ItemOrdinal } from "./ItemOrdinal";
 import type { KeptVersion } from "./KeptVersion";
+import type { LastExport } from "./LastExport";
 import type { LastGoodBody } from "./LastGoodBody";
 import type { LevelSet } from "./LevelSet";
 import type { LinkPreview } from "./LinkPreview";
@@ -332,6 +333,7 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/databases/{page_id}": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: Database };
   "GET /api/workspaces/{workspace_id}/databases/{page_id}/csv": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { view_id: ViewId | null; today: Day | null }; body: null; response: Blob };
   "GET /api/workspaces/{workspace_id}/export": { path: { workspace_id: WorkspaceId }; query: { format: ExportFormat | null }; body: null; response: Blob };
+  "GET /api/workspaces/{workspace_id}/export/state": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: LastExport };
   "GET /api/workspaces/{workspace_id}/favorites": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: FavoriteList };
   "GET /api/workspaces/{workspace_id}/groups": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: GroupList };
   "GET /api/workspaces/{workspace_id}/imports": { path: { workspace_id: WorkspaceId }; query: { after: ImportId | null; limit?: ListLimit | null }; body: null; response: ImportList };
