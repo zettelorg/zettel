@@ -1,6 +1,7 @@
 import { expect, type FrameLocator, type Page } from "@playwright/test";
 
-import { openPage, paste } from "./blocks-page.ts";
+import { paste } from "./blocks-clipboard.ts";
+import { openPage } from "./blocks-page.ts";
 import { call, workspaceId } from "./support/app.ts";
 import { pageIdOf } from "./support/pages.ts";
 import type { Sink } from "./support/sink.ts";

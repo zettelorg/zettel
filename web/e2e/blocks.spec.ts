@@ -1,15 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-import {
-  addPicture,
-  blocks,
-  dragHasBegun,
-  lines,
-  menu,
-  openPage,
-  paste,
-  shown,
-} from "./blocks-page.ts";
+import { paste } from "./blocks-clipboard.ts";
+import { addPicture, blocks, dragHasBegun, lines, menu, openPage, shown } from "./blocks-page.ts";
 import { expectFits } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 

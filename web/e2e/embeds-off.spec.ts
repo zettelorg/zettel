@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 import { openWith } from "./blocks-html-page.ts";
-import { blocks, menu, paste } from "./blocks-page.ts";
+import { paste } from "./blocks-clipboard.ts";
+import { blocks, menu } from "./blocks-page.ts";
 import { Others, shows, VIDEO } from "./embeds-page.ts";
 import { fetchAs } from "./support/app.ts";
 import { expectAccessibleAtEverySize } from "./support/axe.ts";

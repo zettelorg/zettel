@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { blocks, lines, openPage, openSame, paste, shown } from "./blocks-page.ts";
+import { paste } from "./blocks-clipboard.ts";
+import { blocks, lines, openPage, openSame, shown } from "./blocks-page.ts";
 
 /** Where a letter lands that is typed at once after a key or a click that moves the caret. */
 
