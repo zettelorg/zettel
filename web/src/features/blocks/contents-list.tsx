@@ -3,7 +3,7 @@ import "./contents.css";
 import { useMemo } from "react";
 
 import type { Contents } from "./contents";
-import { UNREADABLE, UNTITLED } from "./inline";
+import { mentioned, pageName } from "./inline";
 import { LEVELS } from "./looks";
 import type { BlockSources, ReadBlock, ReadInline } from "./sources";
 
@@ -14,11 +14,18 @@ interface Heading {
   text: string;
 }
 
+/** What a piece says where it stands (`inline.tsx`), without its marks. */
 function words(piece: ReadInline, sources: BlockSources): string {
-  if (piece.type === "text") return piece.text;
-  if (piece.type !== "page_link") return " ";
-  const page = piece.page_id === null ? null : sources.page(piece.page_id);
-  return page === null ? UNREADABLE : page.title || UNTITLED;
+  switch (piece.type) {
+    case "text":
+      return piece.text;
+    case "line_break":
+      return " ";
+    case "mention":
+      return `@${mentioned(piece, sources)}`;
+    case "page_link":
+      return pageName(piece.page_id, sources);
+  }
 }
 
 function headingsOf(blocks: readonly ReadBlock[], sources: BlockSources): Heading[] {

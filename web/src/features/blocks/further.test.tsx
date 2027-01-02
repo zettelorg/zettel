@@ -2,10 +2,11 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type { BlockContent, Inline, Mark } from "@/api/types";
+import type { BlockContent, Inline, Mark, PageId, UserId } from "@/api/types";
+import { testId } from "@/test/ids";
 
 import { Blocks } from "./blocks";
-import { noSources, type ReadBlock } from "./sources";
+import { type BlockSources, noSources, type ReadBlock } from "./sources";
 
 const of = (content: BlockContent): ReadBlock => ({ indent: 0, content });
 const marked = (text: string, ...marks: Mark[]): Inline => ({ type: "text", text, marks });
@@ -39,6 +40,42 @@ describe("the blocks with more in them, to read", () => {
     await userEvent.click(within(list).getByRole("button", { name: "Costs" }));
     expect(screen.getByRole("heading", { name: "Costs" })).toBeVisible();
     expect(led.mock.contexts.at(-1)).toBe(container.querySelectorAll(".rb-blk")[3]);
+  });
+
+  it("lists a heading with the names that stand in it, of people and of pages", async () => {
+    const [ana, trip] = [testId("UserId", 1), testId("PageId", 1)];
+    const mention = (user_id: UserId): Inline => ({ type: "mention", id: null, user_id });
+    const linkTo = (page_id: PageId): Inline => ({ type: "page_link", page_id });
+    const sources: BlockSources = {
+      ...noSources,
+      person: (id) => (id === ana ? "Ana" : null),
+      page: (id) => (id === trip ? { title: "Trip", icon: null, href: "/trip" } : null),
+    };
+    const forMember = [
+      [marked("1:1 with "), mention(ana)],
+      [mention(testId("UserId", 2))],
+      [marked("On "), linkTo(trip)],
+      [linkTo(testId("PageId", 2))],
+    ].map((text) => of({ type: "heading", level: "one", text }));
+    const forVisitor = [
+      [{ type: "mention" as const, person: 0 }],
+      [{ type: "page_link" as const, page_id: null }],
+    ].map((text): ReadBlock => ({ indent: 0, content: { type: "heading", level: "one", text } }));
+    const headings = [...forMember, ...forVisitor];
+    render(<Blocks blocks={[of({ type: "contents" }), ...headings]} sources={sources} />);
+    const list = await screen.findByRole("navigation", { name: "Headings of this page" });
+    const listed = within(list)
+      .getAllByRole("button")
+      .map(({ textContent }) => textContent);
+    expect(listed).toEqual([
+      "1:1 with @Ana",
+      "@somebody",
+      "On Trip",
+      "Page",
+      "@somebody",
+      "a page that is not shared here",
+    ]);
+    expect(screen.getAllByRole("heading").map(({ textContent }) => textContent)).toEqual(listed);
   });
 
   it("folds nothing in a text that has changed meanwhile: what stands there now was folded by nobody", async () => {

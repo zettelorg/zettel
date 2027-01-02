@@ -16,7 +16,7 @@ use zettel_doc::engine::{Attributes, Element, MarkName, Node, TextRun, Tree};
 use crate::support::{block_id, commented, file_id, page_id, text_block, user_id, view_id};
 
 /// Letters, white space of all sorts, and everything that means something in Markdown.
-const CHARS: [&str; 52] = [
+const CHARS: [&str; 55] = [
     "a",
     "b",
     "x",
@@ -69,6 +69,9 @@ const CHARS: [&str; 52] = [
     "<u>",
     "<!-- -->",
     "<br>",
+    "[toc]",
+    "[[_TOC_]]",
+    "$$",
 ];
 
 pub(crate) fn words() -> impl Strategy<Value = String> {
@@ -454,11 +457,14 @@ fn numbered(blocks: Vec<(u8, BlockContent)>) -> Vec<Block> {
 
 /// Markdown and pieces of it in any order, with words that no other place has: `w0w`, `w1w` and so on.
 pub(crate) fn any_markdown() -> impl Strategy<Value = (String, usize)> {
-    const PIECES: [&str; 91] = [
+    const PIECES: [&str; 94] = [
         "$",
         "$$",
         "$`x^2`$",
         "[TOC]",
+        "[toc]: https://example.org\n\n",
+        "\n\n$$\n",
+        "\n      > ",
         "\n\n[TOC]\n\n",
         "(zettel:page/0190b2f0-7c3a-7e4b-9a51-0242ac120001)",
         "(zettel:user/0190b2f0-7c3a-7e4b-9a51-0242ac120003)",

@@ -17,6 +17,13 @@ export const NOT_SHARED = "a page that is not shared here";
 /** What stands for a person whose name this reader may not know. */
 const SOMEBODY = "somebody";
 
+/** What a page is called for this reader. `null` is one of which a visitor is told nothing. */
+export function pageName(page: PageId | null, sources: BlockSources): string {
+  if (page === null) return NOT_SHARED;
+  const found = sources.page(page);
+  return found === null ? UNREADABLE : found.title || UNTITLED;
+}
+
 interface PageNameProps {
   /** `null` for a page of which a visitor is told nothing. */
   page: PageId | null;
@@ -36,14 +43,14 @@ export function PageName({ page, sources, className }: PageNameProps) {
     return (
       <span data-unreadable="" className={className}>
         {icon}
-        {page === null ? NOT_SHARED : UNREADABLE}
+        {pageName(page, sources)}
       </span>
     );
   }
   return (
     <a href={found.href} className={className}>
       {icon}
-      <bdi>{found.title || UNTITLED}</bdi>
+      <bdi>{pageName(page, sources)}</bdi>
     </a>
   );
 }
@@ -115,9 +122,12 @@ function marked(mark: ReadMark, inner: ReactNode, sources: BlockSources): ReactN
 }
 
 /** Whom a mention names: by account for a member, by the place of the name for a visitor. */
-function mentioned(piece: Extract<ReadInline, { type: "mention" }>, sources: BlockSources) {
-  if ("user_id" in piece) return sources.person(piece.user_id);
-  return piece.person === null ? null : sources.mentioned(piece.person);
+export function mentioned(
+  piece: Extract<ReadInline, { type: "mention" }>,
+  sources: BlockSources,
+): string {
+  if ("user_id" in piece) return sources.person(piece.user_id) ?? SOMEBODY;
+  return (piece.person === null ? null : sources.mentioned(piece.person)) ?? SOMEBODY;
 }
 
 const marksOf = (piece: ReadInline): readonly ReadMark[] =>
@@ -160,7 +170,7 @@ function Piece({ piece, sources }: { piece: ReadInline; sources: BlockSources })
     case "mention":
       return (
         <span className="rb-mention">
-          @<bdi>{mentioned(piece, sources) ?? SOMEBODY}</bdi>
+          @<bdi>{mentioned(piece, sources)}</bdi>
         </span>
       );
     case "page_link":

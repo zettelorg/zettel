@@ -14,6 +14,7 @@ import { idOf, readBlocks } from "../../flat/model";
 import { closedToggles, flipToggle } from "../../flat/outlinePlugin";
 import { isTouch } from "../floating";
 import { type PageDirectory, shownTitle } from "../pages/directory";
+import { nameOf } from "../people/directory";
 import { canEdit } from "../steps";
 import { useEditorValue } from "../useEditorValue";
 import { HeadingList } from "./HeadingList";
@@ -40,9 +41,9 @@ function leadTo(editor: Editor, { index }: Heading): void {
 const wordsIn =
   (pages: PageDirectory | null): LeafWords =>
   ({ type, attrs }) => {
-    const id: unknown = attrs["pageId"];
-    if (type.name !== "pageLink" || typeof id !== "string") return " ";
-    const page = parseId("PageId", id);
+    if (type.name === "mention") return `@${nameOf(attrs["userId"], pages?.people)}`;
+    if (type.name !== "pageLink") return " ";
+    const page = parseId("PageId", String(attrs["pageId"]));
     return shownTitle(page === null ? null : (pages?.find(page) ?? null));
   };
 
@@ -54,8 +55,12 @@ interface ContentsProps {
 /** The list of the headings, which follows them while somebody writes. */
 export function Contents({ editor, pages }: ContentsProps) {
   const [read, setRead] = useState(() => headingReader(wordsIn(pages)));
-  // A page that is linked in a heading can get another title, and the text stays what it was.
-  useEffect(() => pages?.subscribe(() => setRead(() => headingReader(wordsIn(pages)))), [pages]);
+  // A page that is linked in a heading can get another title, and a person another name, and the text stays what it was.
+  useEffect(() => {
+    const again = () => setRead(() => headingReader(wordsIn(pages)));
+    const stops = [pages?.subscribe(again), pages?.people?.subscribe(again)];
+    return () => stops.forEach((stop) => stop?.());
+  }, [pages]);
   const headings = useEditorValue(editor, read);
   return <HeadingList headings={headings} onLead={(heading) => leadTo(editor, heading)} />;
 }

@@ -219,6 +219,8 @@ function keepFolds({ state }: EditorView, { change }: KeptFolds) {
   return {
     update: ({ state: { doc }, state: now }: EditorView, before: EditorState) => {
       if (closedToggles(now) === closedToggles(before)) return;
+      // What came here closed, after the page was opened, is known from then on.
+      kept = new Set([...kept, ...among(closedToggles(before), before.doc)]);
       const closed = among(closedToggles(now), doc);
       const isNew = (id: string) => !kept.has(id);
       change(

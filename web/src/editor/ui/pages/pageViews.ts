@@ -9,16 +9,10 @@ import type { PageId } from "@/api/types";
 import { glyph } from "../blocks/glyphs";
 import { BlockView, type BlockViewProps } from "../blocks/view";
 import type { MakeBlockView } from "../blocks/views";
-import { type Names, SOMEBODY } from "../people/directory";
+import { nameOf, type Names } from "../people/directory";
 import { type PageDirectory, shownTitle } from "./directory";
 
-/** The id that a node keeps under `name`, if it is one. */
-function idIn<Brand extends "PageId" | "UserId">(brand: Brand, name: string, { attrs }: Node) {
-  const id: unknown = attrs[name];
-  return typeof id === "string" ? parseId(brand, id) : null;
-}
-
-const pageOf = (node: Node): PageId | null => idIn("PageId", "pageId", node);
+const pageOf = (node: Node): PageId | null => parseId("PageId", String(node.attrs["pageId"]));
 
 /**
  * A click goes to the page, if this person can read it. With Ctrl, Cmd or Shift the browser opens
@@ -131,9 +125,8 @@ function mentionView(node: Node, names: Names | undefined): NodeView {
   dom.className = "mention";
   const name = document.createElement("bdi");
   dom.append("@", name);
-  const user = idIn("UserId", "userId", node);
   const draw = () => {
-    name.textContent = (user && names?.find(user)) ?? SOMEBODY;
+    name.textContent = nameOf(node.attrs["userId"], names);
   };
   draw();
   const stop = names?.subscribe(draw);

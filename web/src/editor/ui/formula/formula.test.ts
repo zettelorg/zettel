@@ -1,12 +1,14 @@
 import { act, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
+import { storedPage } from "../../fuzz/seed";
 import {
   caretAt,
   closePagesAfterEach,
   type OpenPage,
   openPage,
   openPair,
+  openStored,
   press,
   typeText,
 } from "../testing";
@@ -21,6 +23,16 @@ const sources = ({ editor }: OpenPage) =>
   [...editor.view.dom.querySelectorAll(".formula-source:not(.is-drawn)")].map(
     ({ textContent }) => textContent,
   );
+
+/** A page that begins with a formula. */
+const FIRST = storedPage([
+  {
+    type: "textBlock",
+    attrs: { id: "f" },
+    content: [{ type: "text", text: "x^2", marks: [{ type: "math" }] }],
+  },
+  { type: "textBlock", attrs: { id: "n" }, content: [{ type: "text", text: "next" }] },
+]);
 
 /** A page on which somebody has typed a formula and words behind it. */
 async function withFormula(): Promise<OpenPage> {
@@ -76,6 +88,31 @@ it("is drawn by the change of the text itself, and by no second one after it", a
   page.editor.on("transaction", changes);
   typeText(page, "!");
   expect(changes).toHaveBeenCalledTimes(1);
+});
+
+it("is drawn at the start of a page until somebody is in the text", async () => {
+  const page = openStored(FIRST);
+  await waitFor(() => expect(drawn(page)).toEqual(["x2"]));
+  // Where the selection of a page is that nobody has been on.
+  caretAt(page, [0, 0], [0, 0], { focus: false });
+  expect(sources(page)).toEqual([]);
+  // As the key Tab does it: the focus, and the caret where it was.
+  act(() => void page.editor.view.dom.dispatchEvent(new FocusEvent("focus")));
+  await waitFor(() => expect(sources(page)).toEqual(["x^2"]));
+  caretAt(page, [1, 0]);
+  expect(sources(page)).toEqual([]);
+});
+
+it("is not opened on the way by a press that puts the caret elsewhere", async () => {
+  const page = openStored(FIRST);
+  await waitFor(() => expect(drawn(page)).toEqual(["x2"]));
+  const seen: string[][] = [];
+  page.editor.on("transaction", () => void seen.push(sources(page)));
+  act(() => void page.editor.view.dom.dispatchEvent(new FocusEvent("focus")));
+  caretAt(page, [1, 0]);
+  await new Promise(requestAnimationFrame);
+  expect(seen.flat()).toEqual([]);
+  expect(seen.length).toBeGreaterThan(0);
 });
 
 it("never opens for somebody who may only read", async () => {

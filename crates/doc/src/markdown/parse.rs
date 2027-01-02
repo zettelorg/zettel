@@ -1,18 +1,18 @@
 //! From Markdown to blocks.
 
 mod aside;
+mod content;
 mod sign;
 
 use std::collections::HashSet;
 use std::ops::Range;
 
 use pulldown_cmark::{
-    Alignment, BlockQuoteKind, CodeBlockKind, Event, HeadingLevel as Level, Options, Parser, Tag,
-    TagEnd,
+    Alignment, CodeBlockKind, Event, HeadingLevel as Level, Options, Parser, Tag, TagEnd,
 };
 use zettel_api::{
-    Block, BlockColor, BlockContent, CellKind, CellSpan, HeadingLevel, ImageAlign, Indent, Inline,
-    MarkdownLoss, TableCell, TableRow, TodoState, WIRE_LIMITS,
+    Block, BlockContent, CellKind, CellSpan, HeadingLevel, Indent, Inline, MarkdownLoss, TableCell,
+    TableRow, TodoState, WIRE_LIMITS,
 };
 
 use super::fence::Fence;
@@ -20,6 +20,9 @@ use super::icon::take_icon;
 use super::inline::{Alone, Piece, ReadLine, State, read_line};
 use super::{Losses, Names, OtherWords, Reading, parse_as, shown};
 use crate::blocks::{ListNumbers, clean, lines_mut};
+
+use content::{block_of, quote};
+use sign::Heard;
 
 /// The most blocks in one text, which are all that a page may have. Table cells count too.
 pub(super) const MAX_BLOCKS: usize = WIRE_LIMITS.page_blocks;
@@ -136,6 +139,7 @@ pub(super) struct Builder<'a> {
     state: State<'a>,
     /// The names of addresses that no link has used yet.
     definitions: HashSet<String>,
+    paragraph: Heard,
     numbers: ListNumbers,
     containers: Vec<Container>,
     /// How many of them are hosts.
@@ -162,6 +166,7 @@ impl<'a> Builder<'a> {
             has_ids: true,
             max_blocks,
             definitions,
+            paragraph: Heard::default(),
             blocks: Vec::new(),
             cells: 0,
             state,
@@ -207,11 +212,7 @@ impl<'a> Builder<'a> {
     }
 
     fn event(&mut self, event: Event<'a>, source: Range<usize>) -> Result<(), ParseError> {
-        if let Event::Start(Tag::Link { id, .. } | Tag::Image { id, .. }) = &event
-            && !id.is_empty()
-        {
-            self.definitions.remove(&id.to_lowercase());
-        }
+        self.paragraph.hear(&event, &source, &mut self.definitions);
         match Piece::of(event) {
             Ok(piece) => self.piece(piece),
             Err(Event::Start(tag)) => return self.start(tag),
@@ -563,37 +564,5 @@ impl<'a> Builder<'a> {
             CodeBlockKind::Indented => "",
         };
         Fence::read(info, &mut self.state.lost)
-    }
-}
-
-fn quote(kind: Option<BlockQuoteKind>) -> BlockContent {
-    let text = Vec::new();
-    let color = match kind {
-        None => return BlockContent::Quote { text },
-        Some(BlockQuoteKind::Note) => BlockColor::Blue,
-        Some(BlockQuoteKind::Tip) => BlockColor::Green,
-        Some(BlockQuoteKind::Important) => BlockColor::Violet,
-        Some(BlockQuoteKind::Warning) => BlockColor::Amber,
-        Some(BlockQuoteKind::Caution) => BlockColor::Rose,
-    };
-    let icon = None;
-    BlockContent::Callout { icon, color, text }
-}
-
-fn block_of(alone: Alone) -> BlockContent {
-    match alone {
-        Alone::Image {
-            file_id,
-            alt,
-            width,
-        } => BlockContent::Image {
-            file_id,
-            alt,
-            width,
-            align: ImageAlign::default(),
-        },
-        Alone::File { file_id, name } => BlockContent::File { file_id, name },
-        Alone::PageLink(page_id) => BlockContent::PageLink { page_id },
-        Alone::Database { page_id, view_id } => BlockContent::Database { page_id, view_id },
     }
 }
