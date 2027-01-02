@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.4](https://github.com/zettelorg/zettel/compare/0.3.3...0.3.4) (2027-01-02)
+
+
+### Features
+
+* a database in the text of a page, media, formulas and folding, and importing from Notion ([#111](https://github.com/zettelorg/zettel/issues/111)) ([5a402c6](https://github.com/zettelorg/zettel/commit/5a402c67228637c00abea547bda4fac97621e19f))
+* rows are dragged, public links show values, and an account can be deleted ([#110](https://github.com/zettelorg/zettel/issues/110)) ([277473b](https://github.com/zettelorg/zettel/commit/277473b6b943d65c0374b18b8be1c2c9f82c153f))
+
 ## [0.3.3](https://github.com/zettelorg/zettel/compare/0.3.2...0.3.3) (2027-01-02)
 
 
