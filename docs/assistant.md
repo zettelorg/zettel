@@ -183,7 +183,10 @@ again. The log of the workspace has a line for each of these, and for a move to 
 - When a server admin checks a connection: made-up text, and nothing of your notes.
 - The name `zettel`. Nothing about the machine that the server runs on, and nobody's name or email address.
 
-Nothing else is ever sent: no page is read in the background, and opening the panel or the card, or marking a text, asks nobody.
+For the assistant nothing else is ever sent: no page is read in the background, and opening the panel or the card, or marking a text, asks nobody.
+
+A server admin can use a connection for something else: to have [a model of their own read all pages for search](configuration.md#a-model-of-your-own). Then the text of every page in an open space goes there in the background, and whatever anybody searches for, whether
+they have agreed to the assistant or not. A closed space stays out of that as well. **Settings**, then **General**, says whether it is so, and where the text goes.
 
 **What pages say to the model.** Somebody could write a page that tells the model what to do. It can do nothing but read what you can read, and its answer is shown
 as text: a link or a picture that it writes is there as characters, and your browser loads nothing from it. What is listed as a source was read by the server, whatever

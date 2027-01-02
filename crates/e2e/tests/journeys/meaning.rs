@@ -17,7 +17,7 @@ const READ: &str = "SELECT count(*)::text FROM page_meaning m JOIN pages p ON p.
 /// Which transaction has stored each: another one means that it was stored again.
 const STORED: &str = "SELECT page_id || ' ' || xmin FROM page_meaning ORDER BY page_id";
 
-fn with_model(settings: Settings, model: &Path) -> Settings {
+pub(super) fn with_model(settings: Settings, model: &Path) -> Settings {
     settings
         .set("ZETTEL_MEANING", "on")
         .set("ZETTEL_MEANING_MODEL", model)
@@ -25,7 +25,7 @@ fn with_model(settings: Settings, model: &Path) -> Settings {
         .set("ZETTEL_AI", "off")
 }
 
-fn model() -> Result<TempDir> {
+pub(super) fn model() -> Result<TempDir> {
     let folder = TempDir::new()?;
     std::fs::write(folder.path().join("mock-model"), "")?;
     Ok(folder)
@@ -50,7 +50,7 @@ async fn stored(db: &TestDb) -> Result<Vec<String>> {
 }
 
 /// Behind the back of a server, so that the next one has to find them.
-async fn add_pages(stage: &Stage, round: u32, count: u32) -> Result<()> {
+pub(super) async fn add_pages(stage: &Stage, round: u32, count: u32) -> Result<()> {
     let list = stage.pages.team.list.0.to_string();
     let many = "INSERT INTO pages (workspace_id, id, space_id, position, access_list_id, title)
                 SELECT l.workspace_id, uuidv7(), l.space_id,

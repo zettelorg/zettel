@@ -29,9 +29,20 @@ Unless [`ZETTEL_MEANING`](configuration.md#zettel_meaning) is `off`, and where t
 - A page is read when nobody has changed it for a minute, or every ten minutes while somebody writes without a pause. Only the pieces that changed are computed.
 - The first reading takes about half an hour for 10,000 pages of three pieces each, on one core. The last edited pages come first, and people can work meanwhile. On a machine with fewer
   than four cores it takes twice as long, because the server rests in between.
-- One search compares as many pages as there is memory for, the last edited first: about 16,000 such pages on a server with 1 GiB, and 65,000 with 4 GiB
+- One search compares as many pages as there is memory for, the last edited first: about 15,000 such pages on a server with 1 GiB, and 65,000 with 4 GiB
   ([`ZETTEL_MEMORY`](configuration.md#zettel_memory)). If somebody can read more than that, their older pages are found by their words alone, and the answer of the search says so.
 - It takes about 16 MB in the database for 10,000 such pages, and about 13 MB more in each backup.
+
+With [a model of your own](configuration.md#a-model-of-your-own) it depends on how many numbers that gives for a piece. The small one gives 384. These are estimates for pages of three pieces:
+
+| Numbers | For example                                | In the database, for 10,000 pages | Pages that one search compares, with 1 GiB |
+| ------- | ------------------------------------------ | --------------------------------- | ------------------------------------------ |
+| 768     | embeddinggemma, nomic-embed-text           | 31 MB                             | 18,000                                     |
+| 1,024   | bge-m3, mxbai-embed-large, qwen3-embedding | 41 MB                             | 14,000                                     |
+| 2,560   | qwen3-embedding:4b                         | 103 MB                            | 6,000                                      |
+
+While one model is exchanged for another, the database has the numbers of both. A model can give 32 to 4,096 numbers. On four cores without a graphics card, Ollama has read between 5 and 22 pieces in a second, so 10,000 pages
+take it between half an hour and two hours. The page where you choose it says how long it takes on yours.
 
 ## Workspaces
 

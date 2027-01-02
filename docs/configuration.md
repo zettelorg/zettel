@@ -1111,7 +1111,8 @@ ERROR zettel_server::search::shared: the search indexes live in memory, and are 
 Search finds the words that somebody types. With this it can also know pages that say the same in other words: "calling in sick" and a page about sick leave. A small model on the server
 reads every page in the background, and what it makes of them is stored in the database.
 
-**Nothing leaves the server.** This is no provider of language models, and [`ZETTEL_AI`](#zettel_ai) says nothing about it: it can be on where that is `off`.
+**Nothing leaves the server**, unless a server admin has chosen [a model of their own](#a-model-of-your-own). The small model is no provider of language models, and
+[`ZETTEL_AI`](#zettel_ai) says nothing about it: it can be on where that is `off`. Everybody can read which of the two it is, and where the text goes, under **Settings**, then **General**.
 
 What it finds is beside what the words find, and never among it: the pages that have the words are the same as without it, in the same order. The quick switcher lists up to five such pages under "Similar pages",
 below everything else, once somebody has stopped typing for a moment. The answer of a search has them in `similar`, for programs, for AI clients and for the assistant. Only pages that the person can open are compared, and visitors with a public link find words alone.
@@ -1126,9 +1127,9 @@ background, and says so in its log. Outside of the image there is no model unles
 Whether the model reads the pages.
 
 - **Default:** `on` where there is a model and enough memory. Where not, search finds words only. If you write `on` yourself, the log says that as an error
-- **Values:** `on` or `off`, or `true` or `false`. With `off` nothing is read, and what the model has made of pages before is kept.
+- **Values:** `on` or `off`, or `true` or `false`. With `off` nothing is read, by no model, and what one has made of pages before is kept.
 - **Example:** `ZETTEL_MEANING=off`
-- **Depends on:** [`ZETTEL_MEANING_MODEL`](#zettel_meaning_model), and [`ZETTEL_MEMORY`](#zettel_memory) of 640 MiB at least
+- **Depends on:** [`ZETTEL_MEANING_MODEL`](#zettel_meaning_model), and [`ZETTEL_MEMORY`](#zettel_memory) of 640 MiB at least. [A model of your own](#a-model-of-your-own) needs neither
 
 ```console
 ZETTEL_MEANING=never
@@ -1139,7 +1140,7 @@ If the model cannot be used, the server starts all the same, and search finds wo
 you have set nothing. For example:
 
 ```text
-ERROR zettel_server::meaning::room: ZETTEL_MEANING is on, and this server has too little memory for it: it has 256 MiB, and 640 MiB are needed. Search finds words only
+ERROR zettel_server::meaning::room: ZETTEL_MEANING is on, and this server has too little memory for it: it has 256 MiB, and 640 MiB are needed. Search finds words only, unless an admin of the server has chosen another model
 ```
 
 It takes 144 MiB for the model, and one part in 32 of `ZETTEL_MEMORY` for what it knows of pages, 16 MiB at least. That is set aside at the start, and the pages that people have open do without
@@ -1161,6 +1162,36 @@ model.
 ZETTEL_MEANING_MODEL=model
 Error: ZETTEL_MEANING_MODEL="model" must begin with a slash
 ```
+
+### A model of your own
+
+A server admin can have another model read the pages: one with [Ollama](https://ollama.com) or the like on a machine of your own, or one of a provider. A larger one finds more, and on a machine
+with a graphics card it is quicker than the small one here. It is set up on a page and not by a variable.
+
+1. Get a model for embeddings. Those write nothing: they turn a text into numbers. With Ollama: `ollama pull embeddinggemma`.
+2. Open **Server admin**, then **Assistant**, and add a connection of the kind that speaks like OpenAI, with the address of that program: `http://192.168.1.20:11434/v1`. No workspace has to use it for the assistant.
+   [Which addresses are possible](assistant.md#connect-a-provider) is the same as for that.
+3. Open **Server admin**, then **Search by meaning**. Enter the name of the model, and press _Try it_. It gets made-up pages and questions, and nothing of yours.
+4. Read what came of it: for how many questions it found the right page, for how many it showed one that has nothing to do with them, whether it knows other languages than English, and how long it takes to read the pages of this server.
+5. Press _Use this model…_. You are asked once more, with the address in the question.
+
+**From then on the text of every page goes to that address**, in every workspace, and so does whatever anybody searches for. Nobody else is asked: whoever runs the server decides it alone, for a machine at home as for a provider.
+What is never sent: the pages of spaces that are [closed to the assistant](assistant.md#switch-it-on-in-a-workspace), which are all private spaces that their owner has not opened. In those search finds words only, and the list of spaces says so.
+What people say about a page goes along with it, and no name of anybody that is not in the text.
+
+**While it reads all pages for the first time** the model before it goes on answering, workspace by workspace, until the new one has read all of one. That one knows the pages as they were when you chose the other, and search says that it is not ready yet.
+You can go back to the small one at any time. Then nothing goes to the address from that moment on, what was sent stays there, and the small one reads all pages anew. The same happens by itself if you delete the connection or give it another address.
+
+**If it does not answer**, search finds words as ever. What has changed meanwhile waits and is read when it is back, and the page of the admins says why, and when it was asked last. A program such as Ollama takes a model out of memory after some minutes:
+when somebody opens the search, the server has it loaded again, so that it is there by the time that they have typed.
+
+**Another model behind the same name** makes other numbers, and comparing those with what is stored would find nonsense. The server notices it, stops and says so. Get the old one back, or try the new one: then all pages are read by that.
+
+Some models want words in front of every text, such as `search_query: `, and find nonsense without them. The server knows them for the usual ones: nomic-embed-text, embeddinggemma, qwen3-embedding, mxbai-embed-large, bge-m3, other models of BGE, E5 and Arctic Embed.
+For any other it tries without and tells you. What its maker says can be entered under _More_, and so can a smaller count of numbers, for the few models that can be asked for it.
+
+It needs no memory for a model, so that a server with 128 MiB can have it. The small model is not loaded while another one reads, and the pages that people have open get its memory back. One part in 16 of `ZETTEL_MEMORY` is for what it knows of pages, 16 MiB at least.
+[limits.md](limits.md#search-by-meaning) says how many pages that is, and how much room they need in the database. With [`ZETTEL_AI=off`](#zettel_ai) no page goes to another model, whatever was chosen: the small one reads them.
 
 ## Logs, and whether it is well
 
