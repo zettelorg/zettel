@@ -15,7 +15,7 @@ use crate::links::{Address, Links};
 use crate::report::{UnresolvedLink, UnresolvedReason};
 use crate::special::{block, line, original};
 use crate::text::{cut, shorten};
-use crate::tree::{Note, NoteId, NoteIndex, NoteTree, Relations};
+use crate::tree::{Note, NoteId, NoteIndex, NoteTree, Relations, short_name};
 use crate::warning::{Counted, CountedWarning, Warning};
 
 /// How long a map is that is looked at. Each note takes some 50 bytes in it, so that is one of five thousand.
@@ -32,6 +32,46 @@ const MOST_SOURCE: usize = 45_000;
 
 /// How much of a title is in a box.
 const MOST_LABEL: usize = 80;
+
+/// Trilium makes these itself of what stands in a note, and draws them only on a map that names them.
+const MADE_BY_ITSELF: [&str; 4] = [
+    "imageLink",
+    "includeNoteLink",
+    "internalLink",
+    "relationMapLink",
+];
+
+/// Which relations a map shows, by its labels.
+enum Shown<'n> {
+    Only(Vec<&'n str>),
+    AllBut(Vec<&'n str>),
+}
+
+impl<'n> Shown<'n> {
+    fn on(map: &'n Note) -> Self {
+        let names = |label: &'n Option<Box<str>>| {
+            let label = label.as_deref().filter(|names| !names.is_empty())?;
+            let names = label.split(',').map(|name| short_name(name.trim()));
+            Some(names.collect::<Vec<_>>())
+        };
+        let Some(labels) = map.oddities.as_deref() else {
+            return Self::AllBut(Vec::new());
+        };
+        match names(&labels.shown_relations) {
+            Some(only) => Self::Only(only),
+            None => Self::AllBut(names(&labels.hidden_relations).unwrap_or_default()),
+        }
+    }
+
+    fn has(&self, relation: &str) -> bool {
+        match self {
+            Self::Only(names) => names.contains(&relation),
+            Self::AllBut(names) => {
+                !names.contains(&relation) && !MADE_BY_ITSELF.contains(&relation)
+            }
+        }
+    }
+}
 
 /// The ids of the notes on a map, each once and in their order. `None` if it is no map.
 pub(crate) fn notes_on(content: &str) -> Option<Vec<String>> {
@@ -112,7 +152,7 @@ pub(crate) fn page(
         list.push(block(TextKind::Bulleted, line(title, link), Vec::new()));
     }
     let mut blocks = Vec::new();
-    if let Some(text) = diagram(&places, tree, relations) {
+    if let Some(text) = diagram(&places, tree, (relations, &Shown::on(note))) {
         let language = CodeLanguage::from_mime("mermaid");
         blocks.push(Block::Code(CodeBlock { language, text }));
     }
@@ -143,9 +183,13 @@ fn converted(blocks: Vec<Block>, warnings: Vec<CountedWarning>) -> ConvertedNote
     }
 }
 
-/// A flowchart with a box for each of these notes and an arrow for each relation between two of them. `None` if there are more
+/// A flowchart with a box for each of these notes and an arrow for each relation that the map shows between two of them. `None` if there are more
 /// than anybody could read, or nothing to draw.
-fn diagram(places: &[NoteIndex], tree: &NoteTree, relations: &Relations) -> Option<String> {
+fn diagram(
+    places: &[NoteIndex],
+    tree: &NoteTree,
+    (relations, shown): (&Relations, &Shown<'_>),
+) -> Option<String> {
     if places.is_empty() || places.len() > MOST_BOXES {
         return None;
     }
@@ -161,7 +205,8 @@ fn diagram(places: &[NoteIndex], tree: &NoteTree, relations: &Relations) -> Opti
     }
     let mut arrows = 0;
     for (place, number) in places.iter().zip(1..) {
-        for relation in relations.of(*place)? {
+        let drawn = relations.of(*place)?.iter();
+        for relation in drawn.filter(|it| shown.has(&it.name)) {
             if let Some(to) = boxes.get(&relation.to) {
                 let name = label(&relation.name);
                 writeln!(source, "  n{number} -->|\"{name}\"| n{to}").ok()?;

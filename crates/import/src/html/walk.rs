@@ -121,7 +121,8 @@ impl Converter<'_> {
             let said = dom.attribute(id, name);
             said.is_some_and(|said| said.trim().eq_ignore_ascii_case(value))
         };
-        if is("aria-hidden", "true") || is("role", "presentation") {
+        // The two roles mean the same.
+        if is("aria-hidden", "true") || is("role", "presentation") || is("role", "none") {
             return !dom.subtree(id).any(|inner| dom.tag(inner) == "image");
         }
         let mut signs = 0;
