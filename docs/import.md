@@ -141,6 +141,7 @@ them, with its name, as the map of Trilium has them. The list has a link to the 
 ### Images
 
 An image without `src` is the largest one that its `srcset` offers, or the `<source>` beside it in a `<picture>`: from the export if it has that file.
+A page that loads its images late has something tiny in `src` and the address of the image somewhere else, such as in `data-src`: then that one is taken.
 A picture that is on the web becomes a link, because loading it would tell its server who reads the page.
 
 ### Importing the same export again

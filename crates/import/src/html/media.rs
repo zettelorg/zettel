@@ -14,6 +14,23 @@ use crate::text::shorten;
 use crate::tree::{Note, NoteType};
 use crate::warning::Warning;
 
+/// How long an address is that has a picture of nothing in it, or one that is a blur.
+const TINY_ADDRESS: usize = 2_048;
+
+/// How many bytes a file of the export has that is such a picture.
+const TINY_FILE: u64 = 200;
+
+/// What pages call them.
+const PLACEHOLDERS: [&str; 7] = [
+    "1x1",
+    "blank",
+    "lazy",
+    "pixel",
+    "placeholder",
+    "spacer",
+    "transparent",
+];
+
 impl<'a> Converter<'a> {
     /// Every kind of image, wherever it is.
     pub(super) fn image(&mut self, id: NodeId, style: &Style, flow: &mut Flow) {
@@ -58,31 +75,66 @@ impl<'a> Converter<'a> {
         !alt.trim().is_empty() || !self.image_address(id).trim().is_empty()
     }
 
-    /// Where the image is: the first of these places that says anything. Nothing that says so may be forgotten here, because an
-    /// image without an address is none, and goes without a word.
+    /// Where the image is: the first of these places that says anything, and is not only there until a script has loaded the
+    /// image. Nothing that says so may be forgotten here, because an image without an address is none, and goes without a word.
     fn image_address(&self, id: NodeId) -> &'a str {
+        let first = self.addresses(id).next();
+        let real = self.addresses(id).find(|it| !self.is_placeholder(it));
+        real.or(first).unwrap_or_default()
+    }
+
+    /// All addresses that an image has, the one that a browser takes first.
+    fn addresses(&self, id: NodeId) -> impl Iterator<Item = &'a str> {
         let dom = self.dom;
-        let said = |id, name| {
+        let said = move |id, name| {
             let address = dom.attribute(id, name)?;
             (!address.trim().is_empty()).then_some(address)
         };
-        let largest = |id, name| srcset::largest(said(id, name)?);
+        let largest = move |id, name| srcset::largest(said(id, name)?);
         // A web page that loads its images late has a script that takes the address from there.
-        let late = |id| said(id, "data-src").or_else(|| largest(id, "data-srcset"));
+        let late = move |id| [said(id, "data-src"), largest(id, "data-srcset")];
         let picture = dom.node(id).and_then(|node| node.parent);
         let picture = picture.filter(|parent| dom.tag(*parent) == "picture");
-        let sources = || {
+        let sources = move || {
             let beside = picture
                 .into_iter()
-                .flat_map(|picture| dom.children(picture));
-            beside.filter(|beside| dom.tag(*beside) == "source")
+                .flat_map(move |picture| dom.children(picture));
+            beside.filter(move |beside| dom.tag(*beside) == "source")
         };
-        said(id, "src")
-            .or_else(|| largest(id, "srcset"))
-            .or_else(|| sources().find_map(|source| largest(source, "srcset")))
-            .or_else(|| late(id))
-            .or_else(|| sources().find_map(|source| late(source).or_else(|| said(source, "src"))))
-            .unwrap_or_default()
+        let own = [said(id, "src"), largest(id, "srcset")].into_iter();
+        let beside = sources().map(move |source| largest(source, "srcset"));
+        let late_beside =
+            sources().flat_map(move |source| late(source).into_iter().chain([said(source, "src")]));
+        let all = own.chain(beside).chain(late(id)).chain(late_beside);
+        all.flatten()
+    }
+
+    /// Whether an address is that of a picture which only keeps the place of another one: it is tiny, or it is called so, or it is
+    /// written into the page in a way that none can be read from.
+    fn is_placeholder(&self, address: &str) -> bool {
+        if is_data(address) {
+            return address.len() <= TINY_ADDRESS || EmbeddedImage::parse(address).is_err();
+        }
+        let path = address.split(['?', '#']).next().unwrap_or(address);
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+        if PLACEHOLDERS
+            .iter()
+            .any(|known| stem.eq_ignore_ascii_case(known))
+        {
+            return true;
+        }
+        match self.links.resolve(address) {
+            Address::File(file) => self.links.size_of(&file.entry) <= Some(TINY_FILE),
+            Address::Note { .. }
+            | Address::SkippedNote(_)
+            | Address::Elsewhere { .. }
+            | Address::External(_)
+            | Address::SamePage(_)
+            | Address::MissingAttachment
+            | Address::Unknown
+            | Address::Unsafe => false,
+        }
     }
 
     /// Its sources are other files of the image in it, so they are no loss. Without an image a browser shows nothing.

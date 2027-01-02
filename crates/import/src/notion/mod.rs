@@ -22,8 +22,8 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
-use crate::archive::{Archive, ArchiveError, EntryPath, EntryState, IgnoredEntry};
-use crate::convert::ConvertedNote;
+use crate::archive::{Archive, ArchiveError, EntryPath, IgnoredEntry};
+use crate::convert::{ConvertedNote, size_there};
 use crate::document::FileRef;
 use crate::error::ImportError;
 use crate::html;
@@ -175,17 +175,12 @@ impl<R> NotionExport<R> {
     }
 
     fn with_links<T>(&self, note: &Note, take: impl FnOnce(&Links<'_>) -> T) -> T {
-        let has_entry = |path: &EntryPath| {
-            matches!(
-                self.archive.state(path, u64::MAX),
-                EntryState::Present { .. }
-            )
-        };
+        let size_of = |path: &EntryPath| size_there(&self.archive, path);
         let elsewhere = HashSet::new();
         take(&Links::new(
             &self.tree,
             note,
-            &has_entry,
+            &size_of,
             &|_| true,
             &elsewhere,
         ))
