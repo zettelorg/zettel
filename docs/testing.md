@@ -266,7 +266,7 @@ bash scripts/dev/ship-migrations.sh release
 ```
 
 It needs Docker, gets [the model](#the-model-behind-search-by-meaning) if it is not there, and takes a few minutes. It writes the checksums of all migrations to `migrations.sha384`, and a data
-file with the name of the last migration, which the program in the published image of the release has written. Give that file a variant of `Shipped` in `upgrade.rs`, the last of them,
+file with the name of the last migration, which the program in the published image of the release has written. Give that file a variant of `Shipped` in `upgrade/small.rs`, the last of them,
 run the tests of upgrades (`mise run test:rust:e2e`), and commit the list, the file and the variant together. From then
 on those migrations cannot change, and that file is never made again or edited: it is what a server of that release
 left. A release without a new migration needs no new file and no new variant: the script finds that the newest

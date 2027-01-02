@@ -56,7 +56,8 @@ cargo build --quiet --locked -p zettel-server -p zettel-e2e --bins
 programs=$(realpath "${CARGO_TARGET_DIR:-target}")/debug
 if [[ "$1" == release ]]; then
   # The server is the one that people have: that of the published image, and not one that was built here.
-  released=$(mktemp --directory)
+  released=${programs}/released
+  mkdir -p "$released"
   cp "${programs}/oidc-provider" "${programs}/shipped-data" "$released"
   image=$(docker create "ghcr.io/zettelorg/zettel:${version}")
   docker cp --quiet "${image}:/usr/local/bin/zettel" "${released}/zettel"
@@ -73,4 +74,4 @@ rows=$(ZETTEL_E2E_PROGRAMS="$programs" "${programs}/shipped-data" "$(realpath mo
   # psql's own commands, such as `\restrict`, are not SQL.
   grep -Ev '^(\\(un)?restrict |--|$)' <<<"$rows"
 } >"$data"
-echo "wrote ${data}: give it a variant of Shipped in crates/e2e/tests/journeys/upgrade.rs"
+echo "wrote ${data}: give it a variant of Shipped in crates/e2e/tests/journeys/upgrade/small.rs"
