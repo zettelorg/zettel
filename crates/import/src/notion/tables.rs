@@ -321,32 +321,61 @@ pub(super) fn matched(
     pages: &[(String, String)],
     agreeing: impl Fn(usize, usize) -> usize,
 ) -> Vec<Option<usize>> {
-    let mut by_title: HashMap<String, Vec<usize>> = HashMap::new();
-    for (at, (title, name)) in pages.iter().enumerate() {
-        by_title.entry(plain(title)).or_default().push(at);
-        // The name of a file can be all that there is, and it is cut.
-        if plain(name) != plain(title) {
-            by_title.entry(plain(name)).or_default().push(at);
+    let mut by_title = ByTitle::of(pages);
+    let found = rows.iter().enumerate();
+    let found = found.map(|(row, said)| by_title.take(&said.title, |page| agreeing(row, page)));
+    found.collect()
+}
+
+/// The pages that no row has yet, by their titles.
+#[derive(Default)]
+struct ByTitle {
+    /// The first one is at the end.
+    pages: HashMap<String, Vec<usize>>,
+    /// A page is there by its title and by the name of its file, and can be taken by one of them.
+    taken: HashSet<usize>,
+    /// How many were looked at. Very many rows can have one title, and as many pages.
+    looked_at: usize,
+}
+
+impl ByTitle {
+    fn of(pages: &[(String, String)]) -> Self {
+        let mut by_title = Self::default();
+        for (at, (title, name)) in pages.iter().enumerate().rev() {
+            let (title, name) = (plain(title), plain(name));
+            // The name of a file can be all that there is, and it is cut.
+            if name != title {
+                by_title.pages.entry(name).or_default().push(at);
+            }
+            by_title.pages.entry(title).or_default().push(at);
         }
+        by_title
     }
-    let mut taken = HashSet::new();
-    let found = rows.iter().enumerate().map(|(row, said)| {
-        let candidates = by_title.get(&plain(&said.title))?.iter().copied();
-        let free = candidates.filter(|page| !taken.contains(page));
-        // Of a thousand with the same title a few are looked at.
-        let free: Vec<usize> = free.take(MOST_COMPARED).collect();
+
+    /// Takes the page with this title that agrees most. Of a thousand a few are compared, and one that is gone is never seen again.
+    fn take(&mut self, title: &str, agrees: impl Fn(usize) -> usize) -> Option<usize> {
+        let same = self.pages.get_mut(&plain(title))?;
+        let mut free = Vec::new();
+        while free.len() < MOST_COMPARED
+            && let Some(page) = same.pop()
+        {
+            self.looked_at += 1;
+            if !self.taken.contains(&page) {
+                free.push(page);
+            }
+        }
         let best = match free.as_slice() {
             [only] => *only,
-            _ => free
+            several => several
                 .iter()
                 .copied()
                 .rev()
-                .max_by_key(|page| agreeing(row, *page))?,
+                .max_by_key(|page| agrees(*page))?,
         };
-        taken.insert(best);
+        same.extend(free.into_iter().rev().filter(|page| *page != best));
+        self.taken.insert(best);
         Some(best)
-    });
-    found.collect()
+    }
 }
 
 const MOST_COMPARED: usize = 50;
@@ -399,5 +428,25 @@ mod tests {
             usize::from(row + page == 1)
         });
         assert_eq!(found, [Some(1), Some(0), None, Some(2)]);
+    }
+
+    /// Counted, and not timed: each row looks at no more pages than it compares, and at each that is taken once.
+    #[test]
+    fn rows_with_one_title_do_not_look_at_all_pages_again() {
+        const MANY: usize = 5_000;
+        let pages: Vec<_> = (0..MANY)
+            .map(|at| (String::new(), format!("{at}")))
+            .collect();
+        let mut by_title = ByTitle::of(&pages);
+        for row in 0..3 * MANY {
+            // The first of those that are there, as all agree alike.
+            let expected = (row < MANY).then_some(row);
+            assert_eq!(by_title.take("", |_| 0), expected);
+        }
+        assert!(
+            by_title.looked_at <= (MOST_COMPARED + 1) * MANY,
+            "{}",
+            by_title.looked_at
+        );
     }
 }

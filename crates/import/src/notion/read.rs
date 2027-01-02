@@ -428,6 +428,40 @@ impl<R> Reading<R> {
         Some((AttachmentId::parse(&made_of(inner)).ok()?, entry))
     }
 
+    /// The id that a page says of itself, or that its file has, or one that is made of its name.
+    fn own_id(&self, place: usize) -> String {
+        let of_head = self.said.get(place).and_then(|said| said.head.id.clone());
+        let draft = self.plan.drafts.get(place);
+        let own = of_head.or_else(|| draft?.id.clone());
+        own.unwrap_or_else(|| made_of(draft.map_or("", |draft| &draft.stem)))
+    }
+
+    /// The way to a page in the export, which no other one has. A row without a file has that of its database, and an id that is made
+    /// of its title.
+    fn way(&self, place: usize) -> (&str, bool) {
+        let draft = self.plan.drafts.get(place);
+        match draft {
+            Some(draft) if !draft.stem.is_empty() => (&draft.stem, true),
+            _ => {
+                let above = draft.and_then(|draft| self.plan.drafts.get(draft.parent?));
+                (above.map_or("", |above| &above.stem), false)
+            }
+        }
+    }
+
+    /// The same page can be in an export twice, and one of them keeps the id: the one with the least way to it. Where the two
+    /// are in the archive says nothing, because in the next export that can be different, and its pages have to be found again.
+    fn keepers(&self) -> HashMap<String, usize> {
+        let mut keepers: HashMap<String, usize> = HashMap::new();
+        for place in 0..self.plan.drafts.len() {
+            let keeper = keepers.entry(self.own_id(place)).or_insert(place);
+            if self.way(place) < self.way(*keeper) {
+                *keeper = place;
+            }
+        }
+        keepers
+    }
+
     fn finish(
         mut self,
         tables: Vec<(usize, RawTable)>,
@@ -445,20 +479,17 @@ impl<R> Reading<R> {
             .enumerate()
             .map(|(at, (place, _))| (*place, at))
             .collect();
-        let (mut made, mut sheets, mut ids) = (Vec::new(), Vec::new(), HashSet::new());
+        let keepers = self.keepers();
+        let (mut made, mut sheets) = (Vec::new(), Vec::new());
         for (place, parent, is_too_deep) in order {
             let Some(draft) = self.plan.drafts.get(place) else {
                 continue;
             };
             let said = self.said.get(place);
-            let own = said
-                .and_then(|said| said.head.id.clone())
-                .or_else(|| draft.id.clone());
-            let own = own.unwrap_or_else(|| made_of(&draft.stem));
-            // The same page can be in an export twice.
-            let id = match ids.insert(own.clone()) {
+            let own = self.own_id(place);
+            let id = match keepers.get(&own) == Some(&place) {
                 true => own,
-                false => made_of(&format!("{own}\n{}\n{place}", draft.stem)),
+                false => made_of(&format!("{own}\n{}", self.way(place).0)),
             };
             let title = said.and_then(|said| said.title.clone());
             let title = title.filter(|title| !title.is_empty());

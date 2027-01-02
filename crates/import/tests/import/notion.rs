@@ -5,8 +5,8 @@ use std::io::{Cursor, Write as _};
 use anyhow::Result;
 use time::OffsetDateTime;
 use zettel_import::{
-    Archive, Asked, Block, CellValue, ColumnKind, ImportError, Limits, NotionExport, NotionKind,
-    NotionLead, NotionText, Program, Warning,
+    Archive, Asked, Block, CellValue, ColumnKind, ImportError, Inline, Limits, Mark, NotionExport,
+    NotionKind, NotionLead, NotionText, Program, Warning,
 };
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
@@ -249,11 +249,15 @@ fn hostile_tables_take_no_more_than_their_share() -> Result<()> {
         .collect();
     files.push((&name, "Name\n"));
     let zip = plain(&files)?;
-    let (opened, bytes) = most(|| open(zip, &limits));
+    let (opened, bytes) = most(|| open(zip.clone(), &limits));
     assert!(bytes < 96 << 20, "{bytes}");
-    if let Some(Ok(export)) = opened {
-        assert_eq!(export.tables()[0].left_out, 2_000);
-    }
+    assert!(
+        matches!(opened, Some(Err(ImportError::Meta(_)))),
+        "{opened:?}"
+    );
+    // With room for it there are as many columns as a table can have, and the other values are counted.
+    let export = open(zip, &Limits::default())?;
+    assert_eq!(export.tables()[0].left_out, 2_000);
     Ok(())
 }
 
@@ -334,5 +338,128 @@ fn a_database_stands_where_a_page_shows_it() -> Result<()> {
         .filter(|it| matches!(it.warning, Warning::LayoutLost { .. }))
         .collect();
     assert_eq!(told.len(), 1, "{:?}", page.warnings);
+    Ok(())
+}
+
+/// A page can be in an export twice. Which one is found again must not depend on where the two are in the archive, or on what else
+/// is there by then.
+#[test]
+fn the_ids_are_the_same_wherever_the_pages_are_in_the_archive() -> Result<()> {
+    let table = "Name\nRow\nRow\n";
+    let files = [
+        (format!("A {A}.md"), "one"),
+        (format!("Folder/A {A}.md"), "two"),
+        (format!("Folder/Other/A {A}.md"), "three"),
+        (format!("T {B}.csv"), table),
+        (format!("Folder/T {B}.csv"), table),
+        ("No id.md".to_owned(), "four"),
+    ];
+    let ids = |files: &[(String, &str)]| -> Result<Vec<(String, String)>> {
+        let files: Vec<(&str, &str)> = files.iter().map(|(path, text)| (&**path, *text)).collect();
+        let export = open(plain(&files)?, &Limits::default())?;
+        let notes = export.tree().notes().iter();
+        let mut ids: Vec<_> = notes
+            .map(|note| {
+                let file = note.data_file.as_ref().map(ToString::to_string);
+                (
+                    note.id.to_string(),
+                    file.unwrap_or_else(|| note.title.to_string()),
+                )
+            })
+            .collect();
+        ids.sort();
+        Ok(ids)
+    };
+    let first = ids(&files)?;
+    assert_eq!(first.len(), 12, "six files, two folders and four rows");
+    let mut later: Vec<_> = files.iter().cloned().rev().collect();
+    assert_eq!(ids(&later)?, first);
+    later.insert(0, (format!("New {C}.md"), "five"));
+    let found = ids(&later)?;
+    assert_eq!(found.len(), 13);
+    assert!(
+        first.iter().all(|id| found.contains(id)),
+        "{first:?} {found:?}"
+    );
+    Ok(())
+}
+
+/// A film that two pages show can be in two parts, and larger than a file may be. It stays out, and the pages are there.
+#[test]
+fn a_file_that_is_too_large_can_be_in_two_parts() -> Result<()> {
+    let limits = Limits {
+        max_entry_bytes: 1_000,
+        ..Limits::default()
+    };
+    let (film, other) = (vec![7; 2_000], vec![7; 3_000]);
+    let (one, two) = (format!("A {A}.md"), format!("B {B}.md"));
+    let of = |second: &[u8]| -> Result<Vec<u8>> {
+        let first = zip(
+            &[(&one, b"# A"), ("film.mp4", &film)],
+            CompressionMethod::Stored,
+        )?;
+        let second = zip(
+            &[(&two, b"# B"), ("film.mp4", second)],
+            CompressionMethod::Stored,
+        )?;
+        // The parts as somebody packs them who has got them one by one: in a folder.
+        let mut whole = ZipWriter::new(Cursor::new(Vec::new()));
+        whole.add_directory("parts/", SimpleFileOptions::default())?;
+        for (name, bytes) in [("parts/Part-1.zip", first), ("parts/Part-2.zip", second)] {
+            whole.start_file(name, SimpleFileOptions::default())?;
+            whole.write_all(&bytes)?;
+        }
+        Ok(whole.finish()?.into_inner())
+    };
+    let export = open(of(&film)?, &limits)?;
+    assert_eq!(titles(&export), ["A", "B"]);
+    assert_eq!(export.unusable().count(), 1);
+    // Two that are not the same are two, and then nobody knows which one is meant.
+    assert!(Archive::open(Cursor::new(of(&other)?), &limits).is_err());
+    Ok(())
+}
+
+#[test]
+fn every_item_of_a_list_keeps_its_color() -> Result<()> {
+    let item = |class: &str, number: usize, text: &str| {
+        format!(
+            "<ol type=\"1\" class=\"{class} numbered-list\" start=\"{number}\"><li>{text}</li></ol>"
+        )
+    };
+    let todo = "<ul class=\"block-color-red to-do-list\"><li><div class=\"checkbox checkbox-on\"></div> <span>four</span></li></ul>";
+    let body = [
+        item("block-color-red", 1, "one"),
+        item("", 2, "two"),
+        item("block-color-blue_background", 3, "three"),
+        todo.to_owned(),
+    ]
+    .concat();
+    let html = format!(
+        "<article id=\"{A}\"><header></header><div class=\"page-body\">{body}</div></article>"
+    );
+    let mut export = open(
+        plain(&[(&format!("A {A}.html"), &html)])?,
+        &Limits::default(),
+    )?;
+    let NotionText::Html(page) = export.text(0, 1 << 24)? else {
+        anyhow::bail!("it is HTML");
+    };
+    let colors = page.document.blocks.iter().map(|block| {
+        let Block::Text(text) = block else {
+            return None;
+        };
+        text.line.iter().find_map(|piece| match piece {
+            Inline::Text(run) => run.marks.iter().next(),
+            Inline::HardBreak => None,
+        })
+    });
+    let colors: Vec<_> = colors.collect();
+    assert_eq!(colors.len(), 4, "{:?}", page.document);
+    assert!(matches!(colors[0], Some(Mark::Color(_))), "{colors:?}");
+    assert!(colors[1].is_none(), "{colors:?}");
+    assert!(matches!(colors[2], Some(Mark::Background(_))), "{colors:?}");
+    assert!(matches!(colors[3], Some(Mark::Color(_))), "{colors:?}");
+    let done = format!("{:?}", page.document.blocks[3]);
+    assert!(done.contains("ToDo(Done)"), "{done}");
     Ok(())
 }

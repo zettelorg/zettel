@@ -20,7 +20,7 @@ use zettel_import::{Attachment, Document, NotionExport, NotionSheet, NotionText}
 
 use self::around::Around;
 pub(super) use self::listing::{count, items, note, report};
-use super::blocks::{Draft, Surroundings, Unfit, page, with_id};
+use super::blocks::{Draft, FileContent, Files, Surroundings, Unfit, page, with_id};
 use super::foreign;
 use super::parts::Extras;
 use super::session::index;
@@ -127,14 +127,42 @@ pub(super) fn content<R: Read + Seek>(
     let mut extras = extras(export.sheet(place));
     let (properties, rest) = properties::of(export, ordinal, beside, &mut tally);
     extras.properties = properties;
-    draft.blocks.splice(0..0, rest.into_iter().map(line));
-    draft.memory = held(&draft.blocks);
+    begin_with(&mut draft, rest, beside.max_file_bytes);
     Ok(Content {
         draft,
         extras,
         tally,
         is_lost,
     })
+}
+
+/// How much text of cells is at the top of a page, in bytes, and what a line break counts there: a page can have only so many. The
+/// page of a row has to fit whatever somebody has written into a cell, because nothing else is left to try then.
+const MOST_OF_CELLS: usize = 200_000;
+const LINE_BREAK: usize = 20;
+
+/// Puts what no cell can hold at the top of a page: as a paragraph, or as a file if it is more than somebody reads there.
+fn begin_with(draft: &mut Draft, rest: Vec<(String, String)>, most_bytes: u64) {
+    let (mut room, mut blocks) = (MOST_OF_CELLS, Vec::new());
+    for (name, text) in rest {
+        let weight = name.len() + text.len() + LINE_BREAK * text.matches('\n').count();
+        if let Some(left) = room.checked_sub(weight) {
+            room = left;
+            blocks.push(line((name, text)));
+            continue;
+        }
+        let mut files = Files::new(most_bytes);
+        let name = format!("{name}.txt");
+        let file_id = files.add(
+            FileContent::Embedded(text.into_bytes()),
+            &name,
+            &mut draft.tally,
+        );
+        draft.files.append(&mut files.wanted);
+        blocks.push(with_id(BlockContent::File { file_id, name }, 0));
+    }
+    draft.blocks.splice(0..0, blocks);
+    draft.memory = held(&draft.blocks);
 }
 
 /// What no cell can hold, as a paragraph that begins with the name of its column.
@@ -165,7 +193,7 @@ pub(super) fn without_content<R>(
     let mut extras = extras(export.sheet(index(ordinal)));
     let (properties, rest) = properties::of(export, ordinal, beside, &mut draft.tally);
     extras.properties = properties;
-    draft.blocks.splice(0..0, rest.into_iter().map(line));
+    begin_with(&mut draft, rest, beside.max_file_bytes);
     Ok((draft, extras))
 }
 

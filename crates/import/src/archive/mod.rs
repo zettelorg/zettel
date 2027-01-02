@@ -486,8 +486,12 @@ impl Directory {
         if entry.encrypted() {
             return Err(ArchiveError::Encrypted { path });
         }
-        if self.oversized.contains_key(&path) {
-            return Err(ArchiveError::DuplicateEntry { path });
+        if let Some(known) = self.oversized.get(&path) {
+            // Parts of one export can each have a file that two pages show.
+            return match self.part > 0 && *known == entry.size() {
+                true => Ok(()),
+                false => Err(ArchiveError::DuplicateEntry { path }),
+            };
         }
         match self.check_size(&name, entry) {
             Err(ArchiveError::ExpansionTooHigh { .. }) if self.is_folder_of_notes() => {

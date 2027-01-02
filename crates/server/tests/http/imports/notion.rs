@@ -126,11 +126,8 @@ async fn html_finds_what_markdown_has_made() -> Result<()> {
     let stage = Stage::new().await?;
     let (first, ..) = imported(&stage, export(&markdown(), 1, Packed::Stored)?).await?;
     let (report, existing, _) = imported(&stage, export(&html(), 1, Packed::Stored)?).await?;
-    // The folder is known by its name, and the rows that only Markdown has are in no file of the other.
-    assert!(
-        existing >= report.importable - 2,
-        "{existing} of {report:?}, and {first:?}"
-    );
+    // Also the folder, which is known by its name, and the row that has no file, by its database and its title.
+    assert_eq!(existing, report.importable, "{report:?}, and {first:?}");
     stage.end().await
 }
 
@@ -155,5 +152,23 @@ async fn an_id_in_the_file_is_nothing_here() -> Result<()> {
         .iter()
         .find(|it| it.warning == ImportWarning::AddressAsText);
     assert_eq!(told.map(|it| it.count), Some(1));
+    stage.end().await
+}
+
+/// Whatever somebody has written into a cell, the import comes to its end, and nothing of it is gone.
+#[tokio::test]
+async fn a_cell_that_fits_on_no_page_ends_nothing() -> Result<()> {
+    let stage = Stage::new().await?;
+    let cell = "line\n".repeat(60_000);
+    let table = format!("Name,Note\nLong,\"{cell}\"\nShort,x\nOpen,\"never closed\n{cell}");
+    let files = [(format!("T {}.csv", "b".repeat(32)), table.into_bytes())];
+    let (report, existing, _) = imported(&stage, export(&files, 1, Packed::Stored)?).await?;
+    assert_eq!((report.importable, existing), (4, 0));
+    let files = "SELECT p.title || ' ' || f.name || ' ' || b.size_bytes FROM files f JOIN pages p ON p.id = f.page_id
+                   JOIN blobs b ON b.id = f.blob_id ORDER BY p.title";
+    assert_eq!(
+        stage.texts(files).await?,
+        ["Long Note.txt 299999", "Open Note.txt 300012"]
+    );
     stage.end().await
 }

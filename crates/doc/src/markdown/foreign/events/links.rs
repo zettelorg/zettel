@@ -4,6 +4,7 @@ use pulldown_cmark::{CowStr, Event, LinkType, Tag, TagEnd};
 use zettel_api::{LinkHref, LinkTarget};
 
 use super::super::super::SEPARATOR;
+use super::super::super::formula::without_code;
 use super::super::super::inline::{OpenLink, Piece};
 use super::super::super::parse::Step;
 use super::super::glance::{has_scheme, split_part};
@@ -110,6 +111,7 @@ impl<'a, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, '_, I> {
                     words.steps.push(Step::Piece(Piece::Code(code)));
                 }
                 Event::InlineMath(formula) | Event::DisplayMath(formula) => {
+                    let formula = without_code(formula);
                     words.plain.push_str(&formula);
                     words.steps.push(Step::Piece(Piece::Formula(formula)));
                 }
