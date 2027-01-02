@@ -44,7 +44,8 @@ async fn titles(test_db: &TestDb, workspace: &Fixture, is_trashed: bool) -> Resu
     found(test_db, sql, &id).await
 }
 
-const A_MONTH_LATER: [&str; 2] = [
+const A_MONTH_LATER: [&str; 3] = [
+    "UPDATE users SET deleted_at = deleted_at - interval '30 days' WHERE deleted_at IS NOT NULL",
     "UPDATE spaces SET goes_at = goes_at - interval '30 days' WHERE goes_at IS NOT NULL",
     "UPDATE workspaces SET goes_at = goes_at - interval '30 days' WHERE goes_at IS NOT NULL",
 ];
@@ -422,5 +423,30 @@ async fn a_workspace_that_cannot_be_ended_does_not_hold_up_the_next() -> Result<
     test_db.run(stuck, &[]).await?;
     a_month_later(&test_db, &db).await?;
     assert_eq!(found(&test_db, LEFT, "").await?, ["a"]);
+    test_db.close().await
+}
+
+/// Somebody was let in and deletes their account when the workspace is due already, and the server stops before it has
+/// looked at that. The hourly clean-up of the next one ends workspaces first.
+#[tokio::test]
+async fn a_workspace_that_is_due_waits_for_whoever_has_just_gone() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    alone(&test_db, &world.a).await?;
+    delete(&db, &world, &world.a.owner).await?;
+    for sql in A_MONTH_LATER {
+        test_db.run(sql, &[]).await?;
+    }
+    let join = "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1::uuid, $2::uuid, 'member')";
+    let (a, late) = (world.a.id.0.to_string(), world.outsider.id.0.to_string());
+    test_db.run(join, &[&a, &late]).await?;
+    db.delete_user(&root(&db, &world).await?, world.outsider.id)
+        .await?;
+    handle(&test_db).clean_up().await;
+    assert_eq!(found(&test_db, LEFT, "").await?, ["a", "b"]);
+    let due =
+        "SELECT (goes_at > now() + interval '29 days')::text FROM workspaces WHERE id = $1::uuid";
+    assert_eq!(found(&test_db, due, &a).await?, ["true"]);
+    a_month_later(&test_db, &db).await?;
+    assert_eq!(found(&test_db, LEFT, "").await?, ["b"]);
     test_db.close().await
 }

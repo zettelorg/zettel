@@ -3,6 +3,8 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { AccountDeletion, LeftWorkspace } from "@/api/types";
+import type * as Session from "@/app/session";
+import { mayDeleteAccount } from "@/app/session";
 import { holdWork, loadEditor, unsavedWork } from "@/editor";
 import { leaveFor } from "@/lib/leave";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
@@ -12,6 +14,11 @@ import { renderApp } from "@/test/render-app";
 import { whenTestEnds } from "@/test/rest";
 
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
+
+vi.mock("@/app/session", async (original) => {
+  const real = await original<typeof Session>();
+  return { ...real, mayDeleteAccount: vi.fn(real.mayDeleteAccount) };
+});
 
 const DELETE = "DELETE /api/me";
 
@@ -107,6 +114,20 @@ describe("deleting one's own account", () => {
     await user.click(await screen.findByRole("button", { name: "Delete it now" }));
     await waitFor(() => expect(leaveFor).toHaveBeenCalledWith("/login?signed_out"));
     expect(api.calls(DELETE)).toHaveLength(1);
+  });
+
+  it("says so when it cannot find out what is not saved, and the next press works", async () => {
+    const user = userEvent.setup();
+    const api = serve([family], { [DELETE]: () => null, "POST /api/auth/logout": () => null });
+    vi.mocked(mayDeleteAccount).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    renderApp("/account/profile");
+    const dialog = await ask(user);
+    await waitFor(() => expect(press(dialog)).toBeEnabled());
+    await user.click(press(dialog));
+    expect(await within(dialog).findByText(/^Your account was not deleted/)).toBeVisible();
+    expect(api.calls(DELETE)).toHaveLength(0);
+    await user.click(press(dialog));
+    await waitFor(() => expect(api.calls(DELETE)).toHaveLength(1));
   });
 
   it("asks who it is when the last sign-in was long ago, and sends nothing by itself", async () => {
