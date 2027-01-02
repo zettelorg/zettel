@@ -198,7 +198,8 @@ impl Plan {
                     let base = base_of(path);
                     let is_database = named(apart(&base).1).1.is_some()
                         || folders.contains(&*base)
-                        || all.contains(&*format!("{base}_all.csv"));
+                        || (all.contains(&*format!("{base}.csv"))
+                            && all.contains(&*format!("{base}_all.csv")));
                     is_database && planning.table((*at, path), base, order, held)?
                 }
                 Some(Ending::Html) => planning.text((*at, path), Format::Html, order, held)?,
@@ -310,12 +311,13 @@ mod tests {
             format!("Trip {A}/Hotel {C}.md"),
             format!("Trip {A}/view.png"),
             format!("Trip {A}/prices.csv"),
+            format!("Trip {A}/sales_all.csv"),
             format!("Tasks {B}/Pack {C}.md"),
             format!("Private/Diary {A}.md"),
             "loose.pdf".to_owned(),
         ]);
         let expected = [
-            "Trip 0 [\"view.png\", \"prices.csv\"]",
+            "Trip 0 [\"view.png\", \"prices.csv\", \"sales_all.csv\"]",
             "  Hotel 0 []",
             "Tasks 2 []",
             "  Pack 0 []",

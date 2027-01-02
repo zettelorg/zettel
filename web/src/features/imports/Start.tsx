@@ -65,9 +65,9 @@ function HowTo() {
       <Prose>
         In the settings of Notion, choose{" "}
         <b className="font-medium">Export all workspace content</b>, or{" "}
-        <b className="font-medium">Export</b> in the menu of a page, with its subpages. The format
-        HTML keeps more than Markdown &amp; CSV: with that, the kinds of the columns of a database
-        are guessed.
+        <b className="font-medium">Export</b> in the menu of a page, with its subpages. Choose the
+        format HTML if you can: it says what kind each column of a database is. From Markdown &amp;
+        CSV, the kinds are guessed.
       </Prose>
       <h4 className="text-base font-medium">From Trilium</h4>
       <ol className="flex max-w-[36rem] list-decimal flex-col gap-1.5 ps-5 text-base text-pretty marker:text-ink-faint">

@@ -151,7 +151,11 @@ impl Work<'_> {
             "div" if has("source") => self.file(id),
             "ul" if has("to-do-list") => self.dom.set(id, "class", "todo-list"),
             "ul" if has("toggle") => self.unlisted(id),
-            "ol" => self.numbered(id),
+            "ol" => {
+                // Before its items are moved to the list that they go on with.
+                self.colors(id, &class);
+                return self.numbered(id);
+            }
             "summary" => self.summary(id),
             "a" => self.link(id, &class),
             "table" | "div" if has("collection-content") => self.rows(id),
@@ -457,7 +461,11 @@ impl Work<'_> {
                 }
                 return;
             }
-            _ => children.iter().copied().take_while(is_line).collect(),
+            // The box of a to-do is still a `div` here, and stands before its line.
+            _ => (children.iter().copied())
+                .skip_while(|it| self.dom.has_class(*it, "checkbox"))
+                .take_while(is_line)
+                .collect(),
         };
         let Some(first) = parts.first().copied() else {
             return;

@@ -82,3 +82,27 @@ fn a_long_value_stands_on_its_page() -> Result<()> {
     assert!(row.parts[0].extras.properties.values.is_empty());
     Ok(())
 }
+
+/// A quote that nobody has closed makes one cell of all that follows. It is a file then, and the page fits.
+#[test]
+fn a_cell_that_fits_in_no_block_is_a_file() -> Result<()> {
+    let lines = "line\n".repeat(60_000);
+    let long: String = (0..2_500_000).map(|number| format!("{number} ")).collect();
+    for cell in [&lines, &long] {
+        let table = format!("Name,Note,More\nA,\"{cell}\",\"{}\"\n", "word ".repeat(900));
+        let zip = of(&[(format!("T {ID}.csv"), table.into_bytes())])?;
+        let mut session = session(zip)?;
+        let row = made(&mut session, 1)?;
+        assert_eq!(row.parts.len(), 1);
+        let [file] = row.parts[0].files.as_slice() else {
+            anyhow::bail!("{:?}", row.parts[0].files.len());
+        };
+        assert_eq!(file.name, "Note.txt");
+        assert_eq!(
+            file.size_in(session.export.archive()),
+            cell.trim().len() as u64
+        );
+        assert_eq!(row.parts[0].blocks.len(), 2, "the other one is a paragraph");
+    }
+    Ok(())
+}

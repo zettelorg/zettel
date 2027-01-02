@@ -146,12 +146,22 @@ fn grouped(text: &str) -> Option<f64> {
 
 /// The ids of the pages in the cell of a CSV that is a relation: `Hotel (Places/Hotel%200123….md), Museum (…)`.
 fn related(text: &str) -> Option<Vec<String>> {
+    related_in(text, &mut 0)
+}
+
+/// The same, which counts the brackets that it looks at: a cell can be as long as a file, so each is looked at once.
+fn related_in(text: &str, looked_at: &mut usize) -> Option<Vec<String>> {
     let mut ids = Vec::new();
     let mut rest = text.trim();
     while !rest.is_empty() {
-        let ends = [".md)", ".html)", ".csv)"].iter();
-        let ends = ends.filter_map(|end| Some(rest.find(end)? + end.len()));
-        let (one, after) = rest.split_at(ends.min()?);
+        let mut ends = rest.match_indices(')').map(|(at, _)| at);
+        let end = ends.find(|at| {
+            *looked_at += 1;
+            let before = rest.get(..*at).unwrap_or_default();
+            let endings = [".md", ".html", ".csv"];
+            endings.iter().any(|ending| before.ends_with(ending))
+        })?;
+        let (one, after) = rest.split_at(end + 1);
         let (_title, address) = one.strip_suffix(')')?.rsplit_once(" (")?;
         ids.push(in_address(&address.replace("%20", " "))?);
         rest = match after.trim_start() {
@@ -355,6 +365,18 @@ mod tests {
             assert_eq!(kind(&cells), (expected, false), "{cells:?}");
         }
         assert_eq!(kind(&[gone, gone]), (K::Text, true));
+    }
+
+    #[test]
+    fn a_long_relation_is_read_once() {
+        let one = format!("Hotel (old) (Places/Hotel%20{A}.md)");
+        let all = vec![one; 2_000].join(", ");
+        let mut looked_at = 0;
+        let ids = related_in(&all, &mut looked_at).unwrap();
+        assert_eq!((ids.len(), looked_at), (2_000, 4_000));
+        let (none, mut looked_at) = (")".repeat(10_000), 0);
+        assert_eq!(related_in(&none, &mut looked_at), None);
+        assert_eq!(looked_at, 10_000);
     }
 
     #[test]

@@ -29,11 +29,12 @@ pub(super) fn of<R: Read + Seek>(
     for entry in listing.files()? {
         let entry = entry?;
         let name = String::from_utf8_lossy(entry.name_raw()).into_owned();
-        if is_hidden(&name) {
+        // Whoever has got the parts one by one packs the folder that they are in.
+        if is_hidden(&name) || entry.is_dir() {
             continue;
         }
         let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
-        let is_part = ending.eq_ignore_ascii_case("zip") && !name.contains('/');
+        let is_part = ending.eq_ignore_ascii_case("zip");
         let one = Entry::new(&entry, 0);
         if !is_part || entry.encrypted() || entry.is_symlink() || !one.is_readable() {
             return whole();

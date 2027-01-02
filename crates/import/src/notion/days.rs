@@ -17,6 +17,9 @@ const MONTHS: [&str; 12] = [
     "december",
 ];
 
+/// More than two days with their times and zones take.
+const LONGEST: usize = 200;
+
 /// A day, and the time of it if there is one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct When {
@@ -115,6 +118,10 @@ fn when(text: &str) -> Option<When> {
 
 /// One day, or the first and the last of some. The last one can be only a time of the same day.
 pub(super) fn days(text: &str) -> Option<(When, Option<When>)> {
+    // Each space in it could be the end of a day, and a cell can be as long as a file.
+    if text.len() > LONGEST {
+        return None;
+    }
     let Some((first, last)) = text.split_once('→') else {
         return Some((when(text)?, None));
     };
@@ -173,6 +180,7 @@ mod tests {
             "2026-5",
             "May 9, 2026 → May 4, 2026",
             "@Today",
+            &"May 4, 2026 ".repeat(20),
         ] {
             assert_eq!(days(text), None, "{text}");
         }

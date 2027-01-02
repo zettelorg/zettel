@@ -3,6 +3,8 @@
 //! A `$` alone means nothing here, so a text about money is a text. Where code that is none of these would stand between
 //! two of them, a [`SEPARATOR`](super::SEPARATOR) keeps the first away from it.
 
+use pulldown_cmark::CowStr;
+
 use super::inline::Piece;
 
 /// What stands before and behind the code.
@@ -44,6 +46,21 @@ pub(super) fn formulas(pieces: Vec<Piece<'_>>) -> Vec<Piece<'_>> {
     }
     read.retain(|piece| !is_empty(piece));
     read
+}
+
+/// The source of a formula between two `$` that another reader has taken out. Where it is written as here, there is code in it: as many
+/// backticks at both ends, and a space beside them if the source itself ends with one.
+pub(super) fn without_code(formula: CowStr<'_>) -> CowStr<'_> {
+    let signs = formula.len() - formula.trim_start_matches('`').len();
+    let (begin, end) = (signs, formula.len().saturating_sub(signs));
+    let inside = formula.get(begin..end).filter(|_| signs > 0);
+    let is_code =
+        |inside: &&str| formula.ends_with(&"`".repeat(signs)) && !inside.trim().is_empty();
+    let Some(inside) = inside.filter(is_code) else {
+        return formula;
+    };
+    let plain = inside.strip_prefix(' ').and_then(|it| it.strip_suffix(' '));
+    plain.unwrap_or(inside).to_owned().into()
 }
 
 /// The text before a formula at the beginning of a line, for one.

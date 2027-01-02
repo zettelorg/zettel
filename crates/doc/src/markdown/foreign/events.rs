@@ -11,7 +11,7 @@ use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, CowStr, Event, Tag, TagEnd};
 use zettel_api::BlockContent;
 
 use self::links::{Shown, named};
-use super::super::formula::MATH;
+use super::super::formula::{MATH, without_code};
 use super::super::inline::Piece;
 use super::super::parse::Step;
 use super::super::toggle;
@@ -120,7 +120,9 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
             Event::End(tag) => self.end(tag, at),
             Event::Text(words) if self.is_code => self.push(Step::Event(Event::Text(words), at)),
             Event::Text(words) => self.text(words, at_item),
-            Event::InlineMath(formula) => self.push(Step::Piece(Piece::Formula(formula))),
+            Event::InlineMath(formula) => {
+                self.push(Step::Piece(Piece::Formula(without_code(formula))));
+            }
             Event::DisplayMath(formula) => self.formula(formula),
             Event::InlineHtml(html) => self.inline_html(html),
             Event::FootnoteReference(name) => self.push(text(format!("[^{name}]"))),

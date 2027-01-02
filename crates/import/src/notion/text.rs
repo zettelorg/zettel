@@ -30,36 +30,53 @@ fn words(text: &str) -> String {
     text.chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
+/// What a line says of a column, `Status: Done`: what the table has there, and what stands in the line. No column has a name longer
+/// than `longest`.
+fn property<'t, 's>(
+    line: &'t str,
+    said: &HashMap<&str, &'s str>,
+    longest: usize,
+) -> Option<(&'s str, &'t str)> {
+    // A name can have a colon in it, and a line as many as it likes.
+    let ends = line.match_indices(':').map(|(at, _)| at);
+    let mut ends = ends.take_while(|at| *at <= longest + 2);
+    ends.find_map(|at| {
+        let (name, value) = line.split_at(at);
+        Some((*said.get(name.trim())?, value.strip_prefix(':')?.trim()))
+    })
+}
+
 /// The text of a row without the lines at its top that say what it has in its database, `Status: Done`. Whatever the table does not
 /// say as well stays: nothing may be gone because it looks like such a line.
 pub(super) fn without_properties<'t>(text: &'t str, said: &HashMap<&str, &str>) -> Cow<'t, str> {
     let body = text.trim_start_matches(['\n', '\r']);
     let end = body.find("\n\n").or_else(|| body.find("\r\n\r\n"));
     let (top, rest) = body.split_at(end.unwrap_or(body.len()));
-    let (mut kept, mut before, mut has_any) = (Vec::new(), None, false);
+    let longest = said.keys().map(|name| name.len()).max().unwrap_or_default();
+    // The words of the value before, and how much of them has come already: nothing is looked at twice.
+    let (mut kept, mut before): (Vec<&str>, Option<(String, usize)>) = (Vec::new(), None);
     for line in top.lines() {
-        // A name can have a colon in it.
-        let ends = line.match_indices(':');
-        let said = |(at, _): (usize, &str)| {
-            let (name, value) = line.split_at(at);
-            Some((*said.get(name.trim())?, value.strip_prefix(':')?.trim()))
-        };
-        let (cell, value) = match ends.into_iter().find_map(said) {
-            Some(found) => {
-                has_any = true;
-                before = Some(found.0);
-                found
+        let value = match property(line, said, longest) {
+            Some((cell, value)) => {
+                before = Some((words(cell), 0));
+                value
             }
             // A further line of the value before it.
-            None => match before {
-                Some(cell) => (cell, line.trim()),
-                None => return Cow::Borrowed(text),
-            },
+            None => line,
         };
-        if !words(cell).contains(&words(value)) {
-            kept.push(line);
+        let Some((cell, come)) = &mut before else {
+            return Cow::Borrowed(text);
+        };
+        let value = words(value);
+        let is_next = cell
+            .get(*come..)
+            .is_some_and(|rest| rest.starts_with(&value));
+        match is_next {
+            true => *come += value.len(),
+            false => kept.push(line),
         }
     }
+    let has_any = before.is_some();
     match (has_any, kept.is_empty()) {
         (false, _) => Cow::Borrowed(text),
         (true, true) => Cow::Borrowed(rest),
