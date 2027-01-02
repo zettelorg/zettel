@@ -1,12 +1,18 @@
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import type { WorkspaceSummary } from "@/api/types";
+import { later } from "@/lib/later";
 import { quickOpen } from "@/lib/quick-open";
+import { NoDialog } from "@/ui";
 
 // With the switcher of a workspace, and loaded when its key is first pressed out here.
-const AwaySwitcher = lazy(async () => ({
-  default: (await import("@/features/switcher")).AwaySwitcher,
-}));
+const useSwitcher = later(() => import("@/features/switcher"));
+
+function AwaySwitcher({ workspace, onLost }: { workspace: WorkspaceSummary; onLost: () => void }) {
+  const code = useSwitcher();
+  if (code.is === "here") return <code.parts.AwaySwitcher workspace={workspace} />;
+  return code.is === "lost" ? <NoDialog what="The search" onClose={onLost} /> : null;
+}
 
 /**
  * The quick switcher on a screen outside any workspace, as the account's and the server's are.
@@ -24,8 +30,13 @@ export function AwayFinder({ workspace }: { workspace: WorkspaceSummary | undefi
   }, [open, workspace]);
   if (!asked || workspace === undefined) return null;
   return (
-    <Suspense>
-      <AwaySwitcher key={workspace.id} workspace={workspace} />
-    </Suspense>
+    <AwaySwitcher
+      key={workspace.id}
+      workspace={workspace}
+      onLost={() => {
+        quickOpen.close();
+        setAsked(false);
+      }}
+    />
   );
 }

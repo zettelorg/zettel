@@ -64,10 +64,24 @@ function put(ids: PageId[], { id, spot }: Fixed, was: readonly PageId[], own: nu
   if (was.includes(id)) ids.splice(placeAmong(ids, was, id, own), 0, id);
   else if (spot === "start") ids.unshift(id);
   else if (spot === "end") ids.push(id);
-  else ids.splice(ids.indexOf(spot.after) + 1, 0, id);
+  else {
+    const above = ids.indexOf(spot.after);
+    // The row that it was put behind can be gone by now, and then it stands where the server has it.
+    ids.splice(above < 0 ? own : above + 1, 0, id);
+  }
 }
 
-const isIn = ({ spot }: Fixed, missing: number) => missing === 0 || spot !== "end";
+/** Those that stand below rows which have not been read: whatever was put at the end, and behind one of these. */
+function belowUnread(here: readonly Fixed[], missing: number): readonly Fixed[] {
+  const below: Fixed[] = [];
+  if (missing === 0) return below;
+  for (const one of here) {
+    const { spot } = one;
+    const isBehind = typeof spot === "object" && below.some(({ id }) => id === spot.after);
+    if (spot === "end" || isBehind) below.push(one);
+  }
+  return below;
+}
 
 /** What to draw of one list: its rows, with those that stay where the person has them. */
 function shownSet(
@@ -85,14 +99,13 @@ function shownSet(
   const ids = set.order.filter((id) => !hidden.has(id));
   const missing = set.rest.is === "all" ? 0 : Math.max(0, set.count - set.order.length);
   const before = was === undefined ? [] : [...was.ids, ...was.tail];
-  const [inside, below] = [
-    here.filter((one) => isIn(one, missing)),
-    here.filter((one) => !isIn(one, missing)),
-  ];
-  for (const one of inside) {
+  const below = belowUnread(here, missing);
+  for (const one of here.filter((each) => !below.includes(each))) {
     const own = set.order.slice(0, Math.max(0, set.order.indexOf(one.page ?? one.id)));
     const above = own.filter((id) => !hidden.has(id)).length;
-    put(ids, one, one.id === placed ? [] : before, above);
+    // What stood below rows that nobody had read stands below them still, now that they are here.
+    if (one.id !== placed && was?.tail.includes(one.id) === true) ids.push(one.id);
+    else put(ids, one, one.id === placed ? [] : before, above);
   }
   const { key, group, count } = set;
   return { key, group, count, ids, missing, tail: below.map(({ id }) => id) };

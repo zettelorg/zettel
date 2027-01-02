@@ -1,9 +1,12 @@
 import { createElement, lazy, type ReactNode, Suspense, useSyncExternalStore } from "react";
 
 import type { PageId, PresentPerson, WorkspaceId } from "@/api/types";
-import { fetched } from "@/lib/fetched-code";
+import { later } from "@/lib/later";
+import { Lost } from "@/ui";
 
+import type { CommentFieldProps } from "./comment/CommentField";
 import type * as Code from "./editor";
+import type { PageBodyProps } from "./PageBody";
 import {
   board,
   type Elsewhere,
@@ -70,22 +73,41 @@ export function loadEditor(): void {
   void load().catch(unseen);
 }
 
-/** The text of a page, with its skeleton until it is there. */
-export const PageBody = lazy(async () => ({ default: (await load()).PageBody }));
+const useEditor = later(load);
 
-const commentParts = fetched(() => import("./comment/parts"));
+/** The text of a page, with its skeleton until it is there. If the editor does not come, the rest of the page is there all the same. */
+export function PageBody(props: PageBodyProps): ReactNode {
+  const code = useEditor();
+  if (code.is === "here") return createElement(code.parts.PageBody, props);
+  return code.is === "lost"
+    ? createElement(Lost, { code, children: "The text of this page could not be loaded." })
+    : null;
+}
+
+const commentParts = () => import("./comment/parts");
+const useField = later(commentParts);
 
 /**
- * The field that a comment is written in, with nothing in its place until its code is there. It
+ * The field that a comment is written in, with `waiting` in its place until its code is there. It
  * is fetched when a field is first shown, and the editor with it if no page has asked for that.
  */
-export const CommentField = lazy(async () => ({ default: (await commentParts()).CommentField }));
+export function CommentField({
+  waiting,
+  ...props
+}: CommentFieldProps & { waiting: ReactNode }): ReactNode {
+  const code = useField();
+  if (code.is === "here") return createElement(code.parts.CommentField, props);
+  return code.is === "lost"
+    ? createElement(Lost, { code, children: "The field could not be loaded." })
+    : waiting;
+}
 
 /** Fetches the code of that field ahead, where somebody may write soon: no key waits for it then. */
 export function loadCommentField(): void {
   void commentParts().catch(unseen);
 }
 
+// Both show what the editor has said, so it is here by then.
 const Notices = lazy(async () => ({ default: (await load()).Notices }));
 const Questions = lazy(async () => ({ default: (await load()).Questions }));
 
@@ -118,11 +140,17 @@ export function useSaveState(page: PageId): SaveState {
 /** The same for whoever is no component. */
 export const saveStateOf = (page: PageId): SaveState => board.news(page).save;
 
+/** The editor asks for all of it. Until it is there, or if it never comes, this does, so that the tab does not go with such words. */
+function askAlone(event: BeforeUnloadEvent): void {
+  if (loaded === null && board.held().length > 0) event.preventDefault();
+}
+
 /**
  * Words of the person that are not stored and are in no document of the editor: the browser and the sign-out ask about
  * them as about unsaved text. `null`: there are none under that name any more.
  */
 export function holdWork(name: string, words: { page: PageId; text: string } | null): void {
+  window.addEventListener("beforeunload", askAlone);
   board.hold(name, words && { ...words, others: 0 });
 }
 

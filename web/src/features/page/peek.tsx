@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Maximize2, X } from "lucide-react";
-import { Suspense, useEffect, useEffectEvent, useRef, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, type ReactNode } from "react";
 
 import type { PageId, PageNode } from "@/api/types";
 import { PanelSlot } from "@/app/panel-slot";
@@ -43,23 +43,21 @@ function Row({ node }: { node: PageNode }) {
       )}
       <PageTags page={node.id} editable={editable} label="Tags of the row" />
       <PageProperties node={node} editable={editable} label="Properties of the row" />
-      <Suspense>
-        <PageBody
-          workspace={workspace.id}
-          page={node.id}
-          level={node.level}
-          pages={pages}
-          links={links}
-          comments={null}
-          help={help}
-          // There is no room for a row beside a row: each is opened whole.
-          databases={(places) => (
-            <TextDatabases places={places} page={node.id} editable={editable} beside={null} />
-          )}
-          mention={null}
-          maker={page === undefined ? null : by === me.user_id ? "me" : "another"}
-        />
-      </Suspense>
+      <PageBody
+        workspace={workspace.id}
+        page={node.id}
+        level={node.level}
+        pages={pages}
+        links={links}
+        comments={null}
+        help={help}
+        // There is no room for a row beside a row: each is opened whole.
+        databases={(places) => (
+          <TextDatabases places={places} page={node.id} editable={editable} beside={null} />
+        )}
+        mention={null}
+        maker={page === undefined ? null : by === me.user_id ? "me" : "another"}
+      />
     </article>
   );
 }

@@ -41,3 +41,30 @@ export function standsAt(
   }
   return isSameSpot(spotAt(lists, place, id), spot);
 }
+
+/** How rows would stand that go to one place of their list together, one behind the other. */
+export interface Together {
+  /** Whether any of them, or of the others, stands elsewhere then. */
+  isMoved: boolean;
+  /** How many rows are above them. `null`: they are the last ones, below rows that nobody has read. */
+  above: number | null;
+}
+
+export function togetherAt(
+  lists: readonly Pick<ShownSet, "key" | "ids" | "missing" | "tail">[],
+  set: GroupKey,
+  rows: readonly PageId[],
+  spot: Spot,
+): Together {
+  const list = lists.find(({ key }) => key === set);
+  const ids = list?.ids ?? [];
+  const isUnread = list !== undefined && list.missing > 0;
+  // Nothing says where among the others they are that stand there already.
+  if (spot === "end" && isUnread) return { isMoved: true, above: null };
+  const was = [...ids, ...(list?.tail ?? [])];
+  const others = was.filter((id) => !rows.includes(id));
+  const above =
+    spot === "start" ? 0 : spot === "end" ? others.length : others.indexOf(spot.after) + 1;
+  const now = others.toSpliced(above, 0, ...rows);
+  return { isMoved: now.some((id, at) => was[at] !== id), above };
+}
