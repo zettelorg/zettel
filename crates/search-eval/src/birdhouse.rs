@@ -14,7 +14,7 @@ use time::{Date, Month};
 use zettel_doc::blocks::SearchText;
 use zettel_doc::markdown::{Names, parse};
 use zettel_find::{Days, TitleIndex, TitleRow, Typing};
-use zettel_index::{Asker, Filters, Index};
+use zettel_index::{Asker, Filters, Index, ReadableView};
 use zettel_text::BlockKind;
 
 use crate::corpus::{Block, LIST_EVERYONE, Page};
@@ -23,6 +23,9 @@ use crate::switcher::{Hit, shown};
 use crate::texts::{Known, More, SHOWN, lists_of_ana};
 
 const PAGES: &str = include_str!("../data/birdhouse-pages.json");
+/// Written by somebody who knew neither the code nor the other queries, to see what search by meaning adds. Nothing is fitted
+/// to them.
+const MEANING: &str = include_str!("../data/birdhouse-meaning.json");
 const QUERIES: &str = include_str!("../data/birdhouse-queries.json");
 const CASES: &str = include_str!("../data/birdhouse-cases.toml");
 const MESSY: &str = include_str!("../data/birdhouse-messy.toml");
@@ -205,8 +208,26 @@ pub fn notes_with_regressions() -> Result<Vec<Note>> {
     Ok(pages)
 }
 
+/// The queries that `tests/meaning/` asks, all of them held out. They are about the pages of [`first_notes`].
+pub fn queries_for_meaning() -> Result<Vec<Case>> {
+    let all: Vec<Case> = serde_json::from_str(MEANING).context("birdhouse-meaning.json")?;
+    let held = |case| Case {
+        half: Half::Held,
+        ..case
+    };
+    Ok(all.into_iter().map(held).collect())
+}
+
 /// The tidy pages. Where they are in a list says nothing.
 pub fn notes() -> Result<Vec<Note>> {
+    let mut pages = first_notes()?;
+    pages.extend(written(CASES)?.page);
+    pages.sort_by_key(|note| number_of(&note.id));
+    Ok(pages)
+}
+
+/// The pages that were there first, in the same order.
+pub fn first_notes() -> Result<Vec<Note>> {
     #[derive(Deserialize)]
     struct Made {
         pages: Vec<Note>,
@@ -220,7 +241,6 @@ pub fn notes() -> Result<Vec<Note>> {
         files,
         comments,
     } = serde_json::from_str(PAGES).context("birdhouse-pages.json")?;
-    pages.extend(written(CASES)?.page);
     for (page, name, _) in files {
         let page = pages.iter_mut().find(|note| note.id == page);
         page.context("a file of no page")?
@@ -372,11 +392,14 @@ impl Workspace {
         id.map_or("", String::as_str)
     }
 
+    /// What whoever searches can read.
+    pub fn readable(&self) -> Result<ReadableView> {
+        let lists = lists_of_ana(zettel_index::Comments::Told);
+        Ok(self.index.view(&lists, self.known.people())?)
+    }
+
     fn server(&self, text: &str, typing: Typing) -> Result<Vec<Hit>> {
-        let view = self.index.view(
-            &lists_of_ana(zettel_index::Comments::Told),
-            self.known.people(),
-        )?;
+        let view = self.readable()?;
         let asked = (&Filters::default(), &self.asker);
         let rows = self.known.search_as(&view, asked, (text, typing), SHOWN)?;
         let hit = |row: crate::texts::Row| Hit {
@@ -417,13 +440,18 @@ impl Workspace {
     }
 }
 
-fn page(number: u32, note: &Note) -> Result<Page> {
+/// What a page says, as the server keeps it for whoever searches.
+pub fn text_of(note: &Note) -> Result<SearchText> {
     let filler = (0..note.filler_lines).map(|line| {
         format!("The price of item {line} stands beside the table of the next order.\n\n")
     });
     let body = filler.collect::<String>() + &note.body;
     let parsed = parse(&body, &Names::default())?;
-    let text = SearchText::of(&parsed.blocks);
+    Ok(SearchText::of(&parsed.blocks))
+}
+
+fn page(number: u32, note: &Note) -> Result<Page> {
+    let text = text_of(note)?;
     let blocks = text.lines().map(|line| Block {
         is_heading: line.kind == BlockKind::Heading,
         text: line.text.to_owned(),
