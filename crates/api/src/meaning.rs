@@ -110,21 +110,47 @@ pub enum MeaningTrial {
     },
     /// It can be chosen.
     Fit {
-        id: MeaningTrialId,
-        model: MeaningModel,
-        found: MeaningFound,
-        /// The same of the model that comes with the server, to compare the two.
+        fit: Box<MeaningFit>,
+        /// The same model with fewer numbers, if it can be asked for that, and with the first no search would compare all pages
+        /// of this server.
+        fewer: Option<Box<MeaningFit>>,
+        /// What the model that comes with the server has found, to compare them.
         built_in_found: MeaningFound,
-        /// Nobody here knows what this model wants in front of a text, and nobody has said it: it was tried without.
-        prefixes_unknown: bool,
-        /// About how long it takes to read all pages of this server that it may read and has not read yet.
-        minutes: u32,
     },
     Unfit {
         connection_id: AiConnectionId,
         model: AiModelName,
         reason: MeaningUnfit,
     },
+}
+
+/// A model that can be chosen, with so many numbers for a text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct MeaningFit {
+    pub id: MeaningTrialId,
+    pub model: MeaningModel,
+    pub found: MeaningFound,
+    /// Where the words in front of a question and of a page come from, which are in `model`.
+    pub words: MeaningWords,
+    /// About how long it takes to read all pages of this server that it may read and has not read yet.
+    pub minutes: u32,
+    /// About how many pages one search compares, the last edited first: the more numbers, the fewer fit into the memory.
+    pub pages_compared: u32,
+    /// Whether these are all pages of every workspace.
+    pub compares_all: bool,
+}
+
+/// Where the words in front of a text come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum MeaningWords {
+    /// The name of the model says what it wants.
+    Known,
+    /// They are those of the request.
+    Entered,
+    /// Nobody here knows this model. It was tried without any words, and with those of every known model: these, or none, have found
+    /// the most.
+    Tried,
 }
 
 /// What a model has found with made-up questions about made-up pages.

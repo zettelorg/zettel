@@ -200,12 +200,14 @@ The first three columns are of 100 questions about other made-up pages, with wha
 | bge-m3               | .538      | 86           | 1              | 13                 | 0                                      |
 | nomic-embed-text     | .642      | 84           | 1              | 14                 | 5                                      |
 
+With a model whose name says nothing, eight ways to put words in front of a text, or none, are tried with the same questions. One of eight is always a little better by chance, so words are taken only if they find two right pages more than none do.
+
 On 128 questions of an older set they found 83 to 113, and the model of the server 108. For 30 new questions without an answer they showed a page 1 to 8 times, and that one 4 times.
 
 `test:meaning` holds the numbers of this rule to the real model. Everything else about a model of somebody else is tested with `crates/ai-mock`, whose model knows which words go together: it can be exchanged, cut texts off, hang at one of them or be away.
 What is stored of several models is tried with random choices and kills in `crates/server/src/meaning/chaos_tests.rs`.
 
-`scripts/dev/meaning-reference.py` writes those numbers again, for another revision of the model or with a text more. Its first lines say how to start it.
+`scripts/dev/meaning-reference.py` writes the numbers of the official implementation that the tests of `crates/embed` compare with, for another revision of the model or with a text more. It does not measure the table above. Its first lines say how to start it.
 
 ## A backup
 

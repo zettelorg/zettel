@@ -214,11 +214,17 @@ async fn begin(tx: &mut WriteTx, admin: &InstanceAdmin) -> Result<(), DbError> {
 
 /// For whoever changes a connection so that what is sent there goes to somebody else, or takes it away: nobody has said that the
 /// text of pages may. If the model that reads is there, the one that comes with the server reads again, and not another one
-/// that an admin has given up.
+/// that an admin has given up: then it is `true`, and belongs in the log.
 pub(crate) async fn forget_models_of(
     tx: &mut WriteTx,
     connection: AiConnectionId,
-) -> Result<(), DbError> {
+) -> Result<bool, DbError> {
+    let was_reading: bool = sqlx::query_scalar(
+        "SELECT coalesce((SELECT connection_id = $1 FROM meaning_models ORDER BY chosen DESC LIMIT 1), FALSE)",
+    )
+    .bind(connection.0)
+    .fetch_one(tx.conn())
+    .await?;
     let gone = sqlx::query(
         "DELETE FROM meaning_models WHERE connection_id = $1
              OR $1 = (SELECT connection_id FROM meaning_models ORDER BY chosen DESC LIMIT 1)",
@@ -229,7 +235,7 @@ pub(crate) async fn forget_models_of(
     if gone.rows_affected() > 0 {
         tell_everybody(tx).await?;
     }
-    Ok(())
+    Ok(was_reading)
 }
 
 /// Where the text of the pages goes is another place now, and every workspace is told: somebody may be reading it at this moment.

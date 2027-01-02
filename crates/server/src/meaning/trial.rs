@@ -4,40 +4,29 @@
 //! 1. How many numbers it gives for a text.
 //! 2. How long a text it reads to its end. Many leave out the rest and do not say so: then two texts that differ at the end
 //!    alone get the same numbers.
-//! 3. How near is near ([`ruler`]), or that it tells nothing apart. Whether it knows other languages than English as well.
-//! 4. What it makes of a fixed text, by which another model under the same name is noticed later.
+//! 3. With which words in front of a text it finds the most, if its name does not say what it wants.
+//! 4. How near is near ([`ruler`](zettel_meaning::ruler)), or that it tells nothing apart. Whether it knows other languages than English as well.
+//! 5. What it makes of a fixed text, by which another model under the same name is noticed later.
+//!
+//! If one search could not compare all pages of this server with so many numbers, it is tried with fewer as well.
 //!
 //! It runs in the background: a model at home may have to be loaded first. What came of the last one is kept in memory only.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use tokio::time::{Instant, sleep};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-use zettel_ai::{Endpoint, Trouble as Why};
 use zettel_api::{AiConnectionId, AiModelName, MeaningTrialId};
 use zettel_db::assistant::StoredConnection;
-use zettel_db::meaning::{PageReader, PageReaders, TriedModel};
-use zettel_db::{DbError, in_time};
-use zettel_meaning::ruler::{self, Judgement, NoThreshold};
-use zettel_meaning::{MadeBy, NoDirection, PassageVector, QueryVector, Said, Size};
+use zettel_db::in_time;
+use zettel_db::meaning::{PageReader, TriedModel};
+use zettel_meaning::ruler::NoThreshold;
+use zettel_meaning::{NoDirection, Size};
 
-use super::known::{InFront, in_front};
 use super::remote::Stuck;
+use super::trying::{Looked, Model};
 use super::{Meaning, sample};
-
-/// For one request. The first one may have to load the model.
-const LIMIT: Duration = Duration::from_mins(3);
-/// So many texts go at once.
-const AT_ONCE: usize = 8;
-/// How often a provider that is busy is asked again, and how long it is waited for at most.
-const TRIES: u32 = 5;
-const LONGEST_WAIT: Duration = Duration::from_mins(1);
-/// How long texts are that it has to read to their end, as [`Said::weight`] counts. The first is as long as any piece of a page.
-const LENGTHS: [usize; 7] = [1_400, 1_000, 750, 500, 350, 250, 150];
-/// A model for which two texts are as near as this has not read where they differ.
-const NOT_READ: f32 = 0.9999;
 
 /// What an admin of the server wants to try.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,20 +39,49 @@ pub struct Wish {
     pub before_page: Option<String>,
 }
 
-/// A model that is of use.
+/// Where the words in front of a text come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Words {
+    /// The name of the model says what it wants.
+    Known,
+    /// Somebody has entered them.
+    Entered,
+    /// Nobody knows this model. It was tried without any, and with those of each known one, and these have found the most.
+    Tried,
+}
+
+/// A model that is of use, asked for so many numbers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fit {
+    /// Whoever says yes says it to this one.
+    pub id: MeaningTrialId,
     pub tried: TriedModel,
-    /// So many of the [`Judgement::ENGLISH`] questions have found their page.
+    /// So many of the [`ENGLISH`](zettel_meaning::ruler::Judgement::ENGLISH) questions have found their page.
     pub right: usize,
-    /// So many of the [`Judgement::UNANSWERED`] that no page answers have shown one all the same.
+    /// So many of the [`UNANSWERED`](zettel_meaning::ruler::Judgement::UNANSWERED) that no page answers have shown one all the same.
     pub wrong: usize,
-    /// The same of the [`Judgement::FOREIGN`] in other languages.
+    /// The same of the [`FOREIGN`](zettel_meaning::ruler::Judgement::FOREIGN) in other languages.
     pub wrong_elsewhere: usize,
-    /// Nobody here knows what this model wants in front of a text, and nobody has said it.
-    pub is_unknown: bool,
+    pub words: Words,
     /// How long it takes for a piece of a page.
     pub for_a_piece: Duration,
+}
+
+/// What a trial has found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fits {
+    /// With as many numbers as somebody has asked for, or as it gives by itself.
+    pub fit: Fit,
+    /// The same with fewer, if it can be asked for that, and with the first no search would compare all pages of this server.
+    pub fewer: Option<Fit>,
+}
+
+impl Fits {
+    /// The one that somebody has seen.
+    pub(super) fn of(&self, id: MeaningTrialId) -> Option<&Fit> {
+        let mut both = std::iter::once(&self.fit).chain(&self.fewer);
+        both.find(|fit| fit.id == id)
+    }
 }
 
 /// Why a model is of no use.
@@ -103,11 +121,10 @@ pub enum Trial {
 /// What came of it.
 #[derive(Debug)]
 pub struct Outcome {
-    pub id: MeaningTrialId,
     /// As it was when the trial was asked for.
     pub connection: StoredConnection,
     pub wish: Wish,
-    pub result: Result<Fit, Unfit>,
+    pub result: Result<Fits, Unfit>,
 }
 
 /// One for the whole server: whoever begins another one ends the one before.
@@ -203,7 +220,6 @@ impl Meaning {
             };
             let (connection, wish) = (connection.clone(), wish.clone());
             let outcome = Outcome {
-                id: MeaningTrialId::generate(),
                 connection,
                 wish,
                 result,
@@ -220,34 +236,74 @@ async fn run(
     shared: &super::Shared,
     connection: &StoredConnection,
     wish: &Wish,
-) -> Result<Fit, Unfit> {
+) -> Result<Fits, Unfit> {
     let Some(ways) = &shared.sources.ways else {
         return Err(Stuck::NoAddress.into());
     };
-    let model = Model {
-        endpoint: ways.to_try(connection).map_err(Stuck::from)?,
-        name: wish.model.as_str(),
-        size: None,
+    let endpoint = ways.to_try(connection).map_err(Stuck::from)?;
+    let mut model = Model::new(endpoint, wish);
+    let first = model.look_at().await?;
+    // If nobody can say how many pages there are, all of them are compared, as far as anybody knows.
+    let pages = in_time(shared.db.most_pages_for_a_model()).await;
+    let fewer = fewer_numbers(first.fit.tried.size, pages.unwrap_or_default(), &|size| {
+        shared.pages_compared(size)
+    });
+    let fewer = match fewer.filter(|_| wish.size.is_none()) {
+        Some(size) => match model.with_fewer(&first, size).await {
+            Ok(fewer) => Some(fewer),
+            Err(why) => {
+                tracing::info!(%why, numbers = size.numbers(), "a model is of no use with fewer numbers, and is not offered so");
+                None
+            }
+        },
+        None => None,
     };
-    let (mut fit, sample) = model.look_at(wish).await?;
-    // The same model as the one that reads already: what that has made can stay.
-    let readers = in_time(shared.db.page_readers()).await;
-    if let Some(series) = known_series(readers, connection, (&fit.tried, &sample)) {
-        fit.tried.series = series;
+    // The same model as one that reads already: what that has made can stay.
+    let readers = in_time(shared.db.page_readers()).await.ok();
+    let readers = readers.map(|it| {
+        std::iter::once(it.now)
+            .chain(it.earlier)
+            .collect::<Vec<_>>()
+    });
+    let named = |mut looked: Looked| {
+        let series = known_series(readers.as_deref()?, connection, &looked);
+        looked.fit.tried.series = series.unwrap_or(looked.fit.tried.series);
+        Some(looked.fit)
+    };
+    let fit = first.fit.clone();
+    Ok(Fits {
+        fit: named(first).unwrap_or(fit),
+        fewer: fewer.map(|it| {
+            let fit = it.fit.clone();
+            named(it).unwrap_or(fit)
+        }),
+    })
+}
+
+/// How many numbers to try beside `given`, so that one search compares all pages: as many as that allows. `None` if it does anyway.
+fn fewer_numbers(given: Size, pages: usize, compared: &dyn Fn(Size) -> usize) -> Option<Size> {
+    if compared(given) >= pages {
+        return None;
     }
-    Ok(fit)
+    let fewer = [2_048, 1_024, 512, 256].into_iter();
+    let fewer: Vec<Size> = fewer
+        .filter_map(Size::new)
+        .filter(|it| *it < given)
+        .collect();
+    let all = fewer.iter().find(|size| compared(**size) >= pages);
+    // With too many pages for any of them, one that loses little.
+    let most = fewer.iter().find(|size| size.numbers() <= 1_024);
+    all.or(most).copied()
 }
 
 /// The series of the same model if it was chosen before: asked in the same way at the same place, and making the same of
 /// the fixed text.
 fn known_series(
-    readers: Result<PageReaders, DbError>,
+    readers: &[PageReader],
     connection: &StoredConnection,
-    (now, sample): (&TriedModel, &[f32]),
+    now: &Looked,
 ) -> Option<Uuid> {
-    let readers = readers.ok()?;
-    let mut readers = std::iter::once(readers.now).chain(readers.earlier);
-    readers.find_map(|it| {
+    readers.iter().find_map(|it| {
         let PageReader::Theirs(model) = it else {
             return None;
         };
@@ -256,201 +312,33 @@ fn known_series(
             let front = (it.before_question.clone(), it.before_page.clone());
             (it.model.clone(), it.size, it.longest, front)
         };
-        let is_same = model.connection.origin == connection.origin && asked(was) == asked(now);
+        let is_same = model.connection.origin == connection.origin;
+        let is_same = is_same && asked(was) == asked(&now.fit.tried);
         let before = sample::read(&was.sample, was.made_by())?;
-        (is_same && sample::is_the_same(&before, sample)).then_some(was.series)
+        (is_same && sample::is_the_same(&before, &now.sample)).then_some(was.series)
     })
 }
 
-/// A model that is being tried.
-struct Model<'a> {
-    endpoint: Endpoint,
-    name: &'a str,
-    /// How many numbers it is asked for.
-    size: Option<Size>,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-impl Model<'_> {
-    /// What was found out, and what it makes of the fixed text.
-    async fn look_at(mut self, wish: &Wish) -> Result<(Fit, Vec<f32>), Unfit> {
-        let size = self.find_size(wish.size).await?;
-        let known = in_front(self.name);
-        let is_unknown =
-            known.is_none() && wish.before_question.is_none() && wish.before_page.is_none();
-        let InFront {
-            of_question,
-            of_page,
-        } = known.unwrap_or(InFront {
-            of_question: "",
-            of_page: "",
-        });
-        let before_question = wish
-            .before_question
-            .clone()
-            .unwrap_or_else(|| of_question.to_owned());
-        let before_page = wish
-            .before_page
-            .clone()
-            .unwrap_or_else(|| of_page.to_owned());
-        let longest = self.find_longest(&before_page).await?;
-        let mut tried = TriedModel {
-            model: wish.model.clone(),
-            series: Uuid::now_v7(),
-            size,
-            sends_size: self.size.is_some(),
-            before_question,
-            before_page,
-            longest: longest.and_then(|it| u32::try_from(it).ok()),
-            least: 0.0,
-            sample: Vec::new(),
-            english_alone: false,
-        };
-        let made_by = tried.made_by();
-        let (judged, for_a_piece) = self.judge(&tried).await?;
-        let sample = self.ask(&[sample::text(&tried.before_page)]).await?;
-        let sample = sample.into_iter().next().unwrap_or_default();
-        tried.sample = sample::store(made_by, &sample).ok_or(Unfit::NoDirection)?;
-        tried.least = judged.least;
-        tried.english_alone = judged.knows_english_alone();
-        let fit = Fit {
-            tried,
-            right: judged.right,
-            wrong: judged.wrong,
-            wrong_elsewhere: judged.wrong_elsewhere,
-            is_unknown,
-            for_a_piece,
-        };
-        Ok((fit, sample))
-    }
-
-    /// Sends some texts, and once more if it is busy.
-    async fn ask(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, Unfit> {
-        let mut tries = 0;
-        loop {
-            tries += 1;
-            let size = self.size.map(Size::numbers);
-            let broken = match self.endpoint.vectors(self.name, texts, size, LIMIT).await {
-                Ok(vectors) => return Ok(vectors),
-                Err(broken) => broken,
-            };
-            if broken.trouble != Why::Busy || tries == TRIES {
-                return Err(Stuck::from(broken).into());
-            }
-            let wait = broken.wait.unwrap_or(Duration::from_secs(5));
-            sleep(wait.min(LONGEST_WAIT)).await;
+    #[test]
+    fn fewer_numbers_are_as_many_as_all_pages_allow() {
+        // As much memory as makes 3,700 pages of 4,096 numbers.
+        let compared = |size: Size| 3_700 * 4_096 / size.numbers();
+        let size = |numbers| Size::new(numbers).unwrap();
+        for (given, pages, fewer) in [
+            (4_096, 3_000, None),
+            (4_096, 5_000, Some(2_048)),
+            (4_096, 10_000, Some(1_024)),
+            (4_096, 50_000, Some(256)),
+            (4_096, 500_000, Some(1_024)),
+            (1_024, 500_000, Some(512)),
+            (256, 500_000, None),
+        ] {
+            let found = fewer_numbers(size(given), pages, &compared);
+            assert_eq!(found, fewer.map(size), "{given} {pages}");
         }
-    }
-
-    /// All of them, a few at a time.
-    async fn ask_all(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, Unfit> {
-        let mut vectors = Vec::new();
-        for some in texts.chunks(AT_ONCE) {
-            vectors.extend(self.ask(some).await?);
-        }
-        Ok(vectors)
-    }
-
-    async fn find_size(&mut self, wanted: Option<Size>) -> Result<Size, Unfit> {
-        let text = [sample::text("")];
-        let given = self.ask(&text).await?.first().map_or(0, Vec::len);
-        let Some(wanted) = wanted.filter(|wanted| wanted.numbers() != given) else {
-            return Size::new(given).ok_or(Unfit::Size(given));
-        };
-        self.size = Some(wanted);
-        let given = self.ask(&text).await?.first().map_or(0, Vec::len);
-        (given == wanted.numbers())
-            .then_some(wanted)
-            .ok_or(Unfit::OtherSize(given))
-    }
-
-    /// The longest text that it reads to its end, by weight. `None` if that is every piece of a page.
-    async fn find_longest(&self, before: &str) -> Result<Option<usize>, Unfit> {
-        for (at, length) in LENGTHS.into_iter().enumerate() {
-            if self.reads_to_the_end(before, length).await? {
-                return Ok((at > 0).then_some(length));
-            }
-        }
-        Err(Unfit::ReadsTooLittle)
-    }
-
-    /// Whether it makes something else of two texts of this length that differ at their ends alone: in a language that has few
-    /// letters in a word of a model, and in one that has many.
-    async fn reads_to_the_end(&self, before: &str, length: usize) -> Result<bool, Unfit> {
-        let ends = [" The boiler is broken.", " We sing in the garden."];
-        let texts = [LATIN, JAPANESE].into_iter().flat_map(|(line, weight)| {
-            let long = line.repeat(length.saturating_sub(ends[0].len()) / weight);
-            ends.map(|end| format!("{before}{long}{end}"))
-        });
-        let texts: Vec<String> = texts.collect();
-        let vectors = match self.ask(&texts).await {
-            Ok(vectors) => vectors,
-            // One that says so is as good as one that is noticed.
-            Err(Unfit::Stuck(Stuck::Provider(broken)))
-                if matches!(broken.trouble, Why::TooLong | Why::Refused) =>
-            {
-                return Ok(false);
-            }
-            Err(error) => return Err(error),
-        };
-        let size = Size::new(vectors.first().map_or(0, Vec::len)).ok_or(Unfit::NoDirection)?;
-        let made_by = MadeBy::model(size, &["a trial"]);
-        let (pairs, _) = vectors.as_chunks::<2>();
-        for [one, other] in pairs {
-            let query = QueryVector::of(made_by, one)?;
-            let passage = PassageVector::of(made_by, other)?;
-            if query.cosine(&passage) > Some(NOT_READ) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
-    /// Has it read the made-up pages and the questions about them. Says how long it took for a piece, too.
-    async fn judge(&self, tried: &TriedModel) -> Result<(Judgement, Duration), Unfit> {
-        let made_by = tried.made_by();
-        let longest = tried.longest.and_then(|it| usize::try_from(it).ok());
-        let mut pieces = Vec::new();
-        for (page, said) in ruler::passages() {
-            divide(said, longest, &mut |said| pieces.push((page, said)));
-        }
-        let texts = pieces
-            .iter()
-            .map(|(_, said)| format!("{}{said}", tried.before_page));
-        let texts: Vec<String> = texts.collect();
-        let began = Instant::now();
-        let read = self.ask_all(&texts).await?;
-        let took = began.elapsed();
-        let passages = pieces.iter().zip(&read);
-        let passages = passages.map(|((page, _), it)| Ok((*page, PassageVector::of(made_by, it)?)));
-        let passages = passages.collect::<Result<Vec<_>, NoDirection>>()?;
-        let asked = ruler::questions();
-        let asked = asked
-            .iter()
-            .map(|it| format!("{}{}", tried.before_question, it.text));
-        let asked = self.ask_all(&asked.collect::<Vec<_>>()).await?;
-        let asked = asked.iter().map(|it| QueryVector::of(made_by, it));
-        let asked = asked.collect::<Result<Vec<_>, _>>()?;
-        let judged = ruler::judge(&passages, &asked)?;
-        let count = u32::try_from(texts.len()).unwrap_or(u32::MAX).max(1);
-        Ok((judged, took / count))
-    }
-}
-
-/// A line that says nothing, with its weight.
-const LATIN: (&str, usize) = ("It was a day like any other, and nobody said much. ", 53);
-const JAPANESE: (&str, usize) = ("いつもと同じ一日で、誰もあまり話しませんでした。", 48);
-
-/// As a page is divided for a model that reads no more than this.
-fn divide(said: Said, longest: Option<usize>, each: &mut dyn FnMut(Said)) {
-    let parts = if longest.is_some_and(|longest| said.weight() > longest) {
-        said.divided()
-    } else {
-        None
-    };
-    match parts {
-        Some(parts) => parts
-            .into_iter()
-            .for_each(|part| divide(part, longest, each)),
-        None => each(said),
     }
 }

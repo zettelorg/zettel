@@ -9017,6 +9017,10 @@
           "new_workspaces": {
             "$ref": "#/components/schemas/NewWorkspaces"
           },
+          "searched_elsewhere": {
+            "description": "A model on another computer reads the pages for search by meaning. It can be out of memory there, so whoever opens the\nsearch asks where the text goes, which has it loaded by the time that they have typed.",
+            "type": "boolean"
+          },
           "user_id": {
             "$ref": "#/components/schemas/UserId"
           },
@@ -9035,7 +9039,52 @@
           "instance_role",
           "workspaces",
           "new_workspaces",
-          "ai"
+          "ai",
+          "searched_elsewhere"
+        ],
+        "type": "object"
+      },
+      "MeaningFit": {
+        "description": "A model that can be chosen, with so many numbers for a text.",
+        "properties": {
+          "compares_all": {
+            "description": "Whether these are all pages of every workspace.",
+            "type": "boolean"
+          },
+          "found": {
+            "$ref": "#/components/schemas/MeaningFound"
+          },
+          "id": {
+            "$ref": "#/components/schemas/MeaningTrialId"
+          },
+          "minutes": {
+            "description": "About how long it takes to read all pages of this server that it may read and has not read yet.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "model": {
+            "$ref": "#/components/schemas/MeaningModel"
+          },
+          "pages_compared": {
+            "description": "About how many pages one search compares, the last edited first: the more numbers, the fewer fit into the memory.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "words": {
+            "$ref": "#/components/schemas/MeaningWords",
+            "description": "Where the words in front of a question and of a page come from, which are in `model`."
+          }
+        },
+        "required": [
+          "id",
+          "model",
+          "found",
+          "words",
+          "minutes",
+          "pages_compared",
+          "compares_all"
         ],
         "type": "object"
       },
@@ -9525,26 +9574,21 @@
             "properties": {
               "built_in_found": {
                 "$ref": "#/components/schemas/MeaningFound",
-                "description": "The same of the model that comes with the server, to compare the two."
+                "description": "What the model that comes with the server has found, to compare them."
               },
-              "found": {
-                "$ref": "#/components/schemas/MeaningFound"
+              "fewer": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MeaningFit",
+                    "description": "The same model with fewer numbers, if it can be asked for that, and with the first no search would compare all pages\nof this server."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
-              "id": {
-                "$ref": "#/components/schemas/MeaningTrialId"
-              },
-              "minutes": {
-                "description": "About how long it takes to read all pages of this server that it may read and has not read yet.",
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "model": {
-                "$ref": "#/components/schemas/MeaningModel"
-              },
-              "prefixes_unknown": {
-                "description": "Nobody here knows what this model wants in front of a text, and nobody has said it: it was tried without.",
-                "type": "boolean"
+              "fit": {
+                "$ref": "#/components/schemas/MeaningFit"
               },
               "state": {
                 "enum": [
@@ -9554,12 +9598,8 @@
               }
             },
             "required": [
-              "id",
-              "model",
-              "found",
+              "fit",
               "built_in_found",
-              "prefixes_unknown",
-              "minutes",
               "state"
             ],
             "type": "object"
@@ -9743,6 +9783,15 @@
             "type": "object"
           }
         ]
+      },
+      "MeaningWords": {
+        "description": "Where the words in front of a text come from.",
+        "enum": [
+          "known",
+          "entered",
+          "tried"
+        ],
+        "type": "string"
       },
       "Member": {
         "properties": {

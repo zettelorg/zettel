@@ -255,6 +255,20 @@ async fn written(tx: &mut WriteTx, id: AiConnectionId) -> Result<StoredConnectio
     Ok(found.ok_or(Refusal::NO_AI_CONNECTION)?)
 }
 
+/// Whoever reads the log to learn until when the text of pages went somewhere finds it: with the connection of the model that
+/// read them it is over.
+async fn note_end(
+    tx: &mut WriteTx,
+    admin: &InstanceAdmin,
+    was_reading: bool,
+) -> Result<(), DbError> {
+    if was_reading {
+        let by = admin.user_id();
+        record(tx, admin, InstanceAudit::MeaningModelBuiltIn { by }).await?;
+    }
+    Ok(())
+}
+
 impl Db {
     /// Every connection, by name.
     ///
@@ -429,13 +443,12 @@ impl Db {
         .execute(tx.conn())
         .await?;
         store_lists(tx.conn(), id, &wanted, is_same).await?;
-        if !is_same {
-            forget_models_of(&mut tx, id).await?;
-        }
+        let was_reading = !is_same && forget_models_of(&mut tx, id).await?;
         tell_workspaces(&mut tx, id, used).await?;
         let (name, origin) = (wanted.name, wanted.origin);
         let entry = InstanceAudit::AiConnectionChanged { id, name, origin };
         record(&mut tx, admin, entry).await?;
+        note_end(&mut tx, admin, was_reading).await?;
         if key.is_some() || (had_key && !is_kept) {
             let entry = InstanceAudit::AiConnectionKeyChanged { id, name };
             record(&mut tx, admin, entry).await?;
@@ -470,7 +483,7 @@ impl Db {
             return Err(Refusal::NO_AI_CONNECTION.into());
         }
         let used = uses_of(tx.conn(), id).await?;
-        forget_models_of(&mut tx, id).await?;
+        let was_reading = forget_models_of(&mut tx, id).await?;
         let deleted = "DELETE FROM ai_connections WHERE id = $1 RETURNING name";
         let name: String = sqlx::query_scalar(deleted)
             .bind(id.0)
@@ -479,6 +492,7 @@ impl Db {
         let name = decode(name)?;
         let entry = InstanceAudit::AiConnectionDeleted { id, name: &name };
         record(&mut tx, admin, entry).await?;
+        note_end(&mut tx, admin, was_reading).await?;
         tell_workspaces(&mut tx, id, used).await?;
         tx.commit().await
     }

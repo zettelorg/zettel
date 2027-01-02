@@ -131,8 +131,9 @@ impl Endpoint {
         in_time(WHOLE_CHAT, self.say(chat, hear)).await
     }
 
-    /// What these texts mean to a model for that, as numbers: one list for each text, in their order. All lists are of one length,
-    /// which is `size` if that is said. `None` leaves it to the model: many refuse to be asked. It takes no longer than `limit`.
+    /// What these texts mean to a model for that, as numbers: one list for each text, in their order. All lists are of one length.
+    /// `size` only asks for that length: a provider can ignore it, so whoever needs it compares. `None` leaves it to the model: many
+    /// refuse to be asked. It takes no longer than `limit`.
     ///
     /// # Errors
     ///

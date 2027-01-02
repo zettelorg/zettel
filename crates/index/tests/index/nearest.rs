@@ -447,6 +447,14 @@ fn passages_are_compared_in_one_place() {
         found.map(|(name, _)| name.as_str()).collect()
     };
     assert_eq!(files(".cosines("), BTreeSet::from(["index/src/nearest.rs"]));
+    // One passage at a time: only for made-up texts, which everybody may read, and where the cosine itself is made.
+    let made_up = BTreeSet::from([
+        "meaning/src/ruler/mod.rs",
+        "meaning/src/vector.rs",
+        "server/src/meaning/sample.rs",
+        "server/src/meaning/trying.rs",
+    ]);
+    assert_eq!(files(".cosine("), made_up);
     // Whoever asks says how near is near, and whom it shows what is near.
     let asks = BTreeSet::from([
         "index/src/lib.rs",

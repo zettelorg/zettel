@@ -9,10 +9,10 @@ use axum::extract::State;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use zettel_api::{
-    AiProvider, ApiErrorCode, MeaningChoice, MeaningFound, MeaningInfo, MeaningModel,
+    AiProvider, ApiErrorCode, MeaningChoice, MeaningFit, MeaningFound, MeaningInfo, MeaningModel,
     MeaningModelInput, MeaningNumbers, MeaningOverview, MeaningPrefix, MeaningProblem,
-    MeaningReading, MeaningTrial, MeaningTrialInput, MeaningTrouble, MeaningUnfit, WorkspaceId,
-    WorkspaceRole,
+    MeaningReading, MeaningTrial, MeaningTrialInput, MeaningTrouble, MeaningUnfit, MeaningWords,
+    WorkspaceId, WorkspaceRole,
 };
 use zettel_db::assistant::StoredConnection;
 use zettel_db::meaning::{PageReader, PageReaders, ReadSpaces, TriedModel};
@@ -21,9 +21,9 @@ use zettel_meaning::Size;
 use zettel_meaning::ruler::{Judgement, NoThreshold};
 
 use super::Meaning;
-use super::reader::Reader;
+use super::reader::{Reader, Standing};
 use super::remote::Stuck;
-use super::trial::{Trial, Unfit, Wish};
+use super::trial::{Fit, Trial, Unfit, Wish, Words};
 use crate::app_error::AppError;
 use crate::assistant::checks::failure;
 use crate::assistant::connections::destination;
@@ -160,22 +160,17 @@ pub(crate) async fn set_meaning_model(
         MeaningChoice::Tried { trial_id, origin } => {
             on(&state)?;
             match state.meaning().ok_or(TURNED_OFF)?.trial() {
-                Trial::Done(outcome)
-                    if outcome.id == trial_id && outcome.connection.origin == origin =>
-                {
-                    Some(outcome)
+                Trial::Done(outcome) if outcome.connection.origin == origin => {
+                    let fits = outcome.result.as_ref().map_err(|_unfit| NOT_THE_ONE)?;
+                    let fit = fits.of(trial_id).ok_or(NOT_THE_ONE)?.clone();
+                    Some((outcome, fit))
                 }
                 Trial::Done(_) | Trial::Never | Trial::Running(_) => return Err(NOT_THE_ONE.into()),
             }
         }
     };
-    let chosen = match outcome.as_deref() {
-        None => None,
-        Some(outcome) => {
-            let fit = outcome.result.as_ref().map_err(|_unfit| NOT_THE_ONE)?;
-            Some((&outcome.connection, &fit.tried))
-        }
-    };
+    let chosen = outcome.as_ref();
+    let chosen = chosen.map(|(outcome, fit)| (&outcome.connection, &fit.tried));
     // Before anything is stored: an answer that looks afterwards fails if the database goes away then.
     let trial = match state.meaning() {
         Some(meaning) => trial(state.db(), meaning).await?,
@@ -325,10 +320,15 @@ async fn reading(
             MeaningReading::Beginning
         });
     };
+    let one_before_answers = match reader.standing(readers, meaning.shared.sources.ways.is_some()) {
+        // What that one has read says nothing about the one that was chosen.
+        Standing::Former => return Ok(MeaningReading::Beginning),
+        Standing::Alone => false,
+        Standing::BesideFormer => true,
+    };
     let (read, all) = db
         .pages_with_meaning((reader.made_by(), reader.spaces()))
         .await?;
-    let one_before_answers = !readers.earlier.is_empty();
     if read >= all && !one_before_answers {
         return Ok(MeaningReading::Ready);
     }
@@ -352,8 +352,8 @@ async fn trial(db: &Db, meaning: &Meaning) -> Result<MeaningTrial, AppError> {
         }
         Trial::Done(outcome) => outcome,
     };
-    let fit = match &outcome.result {
-        Ok(fit) => fit,
+    let fits = match &outcome.result {
+        Ok(fits) => fits,
         Err(why) => {
             return Ok(MeaningTrial::Unfit {
                 connection_id: outcome.connection.id,
@@ -362,18 +362,33 @@ async fn trial(db: &Db, meaning: &Meaning) -> Result<MeaningTrial, AppError> {
             });
         }
     };
-    let of = (fit.tried.made_by(), ReadSpaces::OpenToAi);
-    let (read, all) = db.pages_with_meaning(of).await?;
+    let pages = db.most_pages_for_a_model().await?;
+    let fit = async |fit: &Fit| {
+        let of = (fit.tried.made_by(), ReadSpaces::OpenToAi);
+        let (read, all) = db.pages_with_meaning(of).await?;
+        let compared = meaning.shared.pages_compared(fit.tried.size);
+        Ok::<_, AppError>(MeaningFit {
+            id: fit.id,
+            model: shown(&outcome.connection, &fit.tried)?,
+            found: found((fit.right, fit.wrong, fit.wrong_elsewhere)),
+            words: match fit.words {
+                Words::Known => MeaningWords::Known,
+                Words::Entered => MeaningWords::Entered,
+                Words::Tried => MeaningWords::Tried,
+            },
+            minutes: minutes(fit.for_a_piece, all.saturating_sub(read)),
+            pages_compared: count(compared),
+            compares_all: compared >= pages,
+        })
+    };
+    let it = Judgement::OF_BUILT_IN;
     Ok(MeaningTrial::Fit {
-        id: outcome.id,
-        model: shown(&outcome.connection, &fit.tried)?,
-        found: found((fit.right, fit.wrong, fit.wrong_elsewhere)),
-        built_in_found: {
-            let it = Judgement::OF_BUILT_IN;
-            found((it.right, it.wrong, it.wrong_elsewhere))
+        fit: Box::new(fit(&fits.fit).await?),
+        fewer: match &fits.fewer {
+            None => None,
+            Some(fewer) => Some(Box::new(fit(fewer).await?)),
         },
-        prefixes_unknown: fit.is_unknown,
-        minutes: minutes(fit.for_a_piece, all.saturating_sub(read)),
+        built_in_found: found((it.right, it.wrong, it.wrong_elsewhere)),
     })
 }
 

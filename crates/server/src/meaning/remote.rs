@@ -153,8 +153,10 @@ impl From<Refused> for NotUnderstood {
 #[derive(Debug)]
 struct Course {
     at_once: usize,
-    /// How often it has failed since it answered last.
+    /// How often it has failed since it answered last. Requests that were on their way together are one.
     failures: u32,
+    /// When that was counted the last time.
+    failed_at: Option<Instant>,
     rests_until: Option<Instant>,
     trouble: Option<(OffsetDateTime, Stuck)>,
     /// When it was asked to have its model in memory.
@@ -208,6 +210,7 @@ impl Theirs {
             course: Mutex::new(Course {
                 at_once: FIRST,
                 failures: 0,
+                failed_at: None,
                 rests_until: None,
                 trouble: None,
                 woken: None,
@@ -300,32 +303,39 @@ impl Theirs {
         let mut course = self.course();
         let now = Instant::now();
         (course.failures, course.rests_until, course.trouble) = (0, None, None);
+        course.failed_at = None;
         course.answered = Some(now);
-        if took > SLOW {
+        // A question, or the fixed text alone, says nothing about how many pieces are too many.
+        if took > SLOW && count > 2 {
             course.at_once = (count / 2).clamp(1, course.at_once);
         } else if took < QUICK && count >= course.at_once {
             course.at_once = (course.at_once * 2).min(MOST);
         }
     }
 
-    /// Leaves it alone for a while.
-    fn fails(&self, why: Stuck) -> Stuck {
+    /// Leaves it alone for a while after a request that was sent at `began`.
+    fn fails(&self, began: Instant, why: Stuck) -> Stuck {
         let mut course = self.course();
-        course.failures += 1;
-        let times = 2_u32.saturating_pow(course.failures - 1);
+        // Many people can ask at the moment when it goes away, and that is one failure.
+        if course.failed_at.is_none_or(|at| began > at) {
+            course.failures += 1;
+            course.failed_at = Some(Instant::now());
+        }
+        let times = 2_u32.saturating_pow(course.failures.saturating_sub(1));
         let rest = REST.saturating_mul(times).min(LONGEST_REST);
         let rest = why.wait().map_or(rest, |it| it.min(LONGEST_WAIT).max(rest));
-        course.rests_until = Some(Instant::now() + rest);
+        let until = Instant::now() + rest;
+        course.rests_until = Some(course.rests_until.map_or(until, |it| it.max(until)));
         course.trouble = Some((OffsetDateTime::now_utc(), why.clone()));
         why
     }
 
     /// Sends the fixed text alone: whether the model is there.
     async fn look_at(&self) -> Result<(), Refused> {
-        let limit = self.limit();
+        let (limit, began) = (self.limit(), Instant::now());
         match self.ask(ToSend::NoPage, Vec::new(), limit).await {
             Ok(_) => Ok(()),
-            Err(Refused::Stuck(why)) => Err(self.fails(why).into()),
+            Err(Refused::Stuck(why)) => Err(self.fails(began, why).into()),
             Err(refused) => Err(refused),
         }
     }
@@ -348,14 +358,14 @@ impl Theirs {
         let of = ToSend::OfPage(workspace, page);
         let text = |said: &Said| format!("{}{said}", self.tried.before_page);
         let texts: Vec<String> = said.iter().map(text).collect();
-        let limit = self.limit();
+        let (limit, began) = (self.limit(), Instant::now());
         let why = match self.ask(of, texts.clone(), limit).await {
             Ok(vectors) => return Ok(vectors.iter().map(|it| self.whole(it)).collect()),
             Err(Refused::Stuck(why)) => why,
             Err(refused) => return Err(refused),
         };
         if why.is_clear() {
-            return Err(self.fails(why).into());
+            return Err(self.fails(began, why).into());
         }
         if let [_] = texts.as_slice() {
             return Ok(vec![self.blame(&why).await?]);
@@ -376,13 +386,13 @@ impl Theirs {
     }
 
     async fn read_one(&self, of: ToSend, text: String) -> Result<Reading, Refused> {
-        let limit = self.limit();
+        let (limit, began) = (self.limit(), Instant::now());
         match self.ask(of, vec![text], limit).await {
             Ok(vectors) => {
                 let read = vectors.first().map(|it| self.whole(it));
                 Ok(read.unwrap_or(Reading::Failed))
             }
-            Err(Refused::Stuck(why)) if why.is_clear() => Err(self.fails(why).into()),
+            Err(Refused::Stuck(why)) if why.is_clear() => Err(self.fails(began, why).into()),
             Err(Refused::Stuck(why)) => self.blame(&why).await,
             Err(refused) => Err(refused),
         }
@@ -418,9 +428,10 @@ impl Theirs {
             let _question = Question::begin(&theirs.questions);
             let _place = place;
             let text = format!("{}{asked}", theirs.tried.before_question);
+            let began = Instant::now();
             let vectors = theirs.ask(ToSend::NoPage, vec![text], FOR_A_QUESTION).await;
             let vectors = vectors.map_err(|refused| match refused {
-                Refused::Stuck(why) if why.is_clear() => theirs.fails(why).into(),
+                Refused::Stuck(why) if why.is_clear() => theirs.fails(began, why).into(),
                 Refused::Stuck(_)
                 | Refused::NotWanted
                 | Refused::NotThisPage

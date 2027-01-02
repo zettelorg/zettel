@@ -9,6 +9,7 @@
 //! | `opening.rs`  | opens the one that comes with the server                                   |
 //! | `remote.rs`   | asks one that somebody else runs                                           |
 //! | `trial.rs`    | finds out whether such a one is of use, and how near is near for it        |
+//! | `trying.rs`   | asks a model what a trial has to know of it                                |
 //! | `known.rs`    | what well-known models want in front of a text                             |
 //! | `sample.rs`   | a fixed text, by which another model under the same name is noticed        |
 //! | `queue.rs`    | which page is next: no clock and no database, only the rules               |
@@ -50,6 +51,7 @@ mod scan;
 #[cfg(test)]
 mod tests;
 mod trial;
+mod trying;
 mod worker;
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -63,7 +65,7 @@ use zettel_api::{UserId, WorkspaceId};
 use zettel_db::meaning::{ReadSpaces, Standing};
 use zettel_db::{Db, DbError};
 use zettel_embed::{Embed, NoVector};
-use zettel_meaning::{MadeBy, OfComments, OfText, QueryVector};
+use zettel_meaning::{MadeBy, OfComments, OfText, Passages, QueryVector};
 
 use crate::assistant::way::WaysForPages;
 use crate::collab::Beside;
@@ -84,7 +86,7 @@ pub(crate) use routes::routes;
 pub use remote::Stuck;
 pub use room::MeaningPlan;
 pub use scan::Scan;
-pub use trial::{Fit, Outcome, Trial, Unfit, Wish};
+pub use trial::{Fit, Fits, Outcome, Trial, Unfit, Wish};
 
 /// Whoever asks gives up long before.
 const LONGEST_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -180,6 +182,17 @@ impl Shared {
     }
 }
 
+/// What is left of the memory for the numbers of pages without those that are on their way: as they come from the database, and
+/// once more as they are read.
+fn kept(cache: usize) -> usize {
+    cache.saturating_sub(READINGS * READ_AT_ONCE * 2)
+}
+
+/// And of that for the texts of pages.
+fn of_texts(cache: usize) -> usize {
+    kept(cache) / 8 * 7
+}
+
 impl Shared {
     fn new(db: Db, cpu: Cpu, sources: Sources, (patience, rests): (Patience, bool)) -> Self {
         Self {
@@ -203,10 +216,14 @@ impl Shared {
 
     /// There is so much for the numbers of pages from now on, in bytes.
     fn make_room(&self, cache: usize) {
-        // As it comes from the database, and once more as it is read.
-        let kept = cache.saturating_sub(READINGS * READ_AT_ONCE * 2);
-        self.texts.resize(kept / 8 * 7);
-        self.comments.resize(kept / 8);
+        self.texts.resize(of_texts(cache));
+        self.comments.resize(kept(cache) / 8);
+    }
+
+    /// How many pages of three pieces one search compares when a model of somebody else reads, which gives so many numbers.
+    fn pages_compared(&self, size: zettel_meaning::Size) -> usize {
+        let cache = self.sources.memory.room(false).cache();
+        cache::room(of_texts(cache)) / Passages::<OfText>::memory_of(3, size)
     }
 
     fn forget_all(&self) {

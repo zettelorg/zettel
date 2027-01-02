@@ -231,9 +231,9 @@ pub use invite::{
 };
 pub use limits::{WIRE_LIMITS, WireLimits};
 pub use meaning::{
-    MeaningChoice, MeaningFound, MeaningInfo, MeaningModel, MeaningModelInput, MeaningNumbers,
-    MeaningOverview, MeaningPrefix, MeaningProblem, MeaningReader, MeaningReading, MeaningTrial,
-    MeaningTrialInput, MeaningTrouble, MeaningUnfit,
+    MeaningChoice, MeaningFit, MeaningFound, MeaningInfo, MeaningModel, MeaningModelInput,
+    MeaningNumbers, MeaningOverview, MeaningPrefix, MeaningProblem, MeaningReader, MeaningReading,
+    MeaningTrial, MeaningTrialInput, MeaningTrouble, MeaningUnfit, MeaningWords,
 };
 pub use member::{
     AfterGroup, Group, GroupFilling, GroupInput, GroupList, Member, MemberAccount, MemberList,

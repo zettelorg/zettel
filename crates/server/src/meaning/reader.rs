@@ -6,7 +6,7 @@ use std::time::Instant as Clock;
 use tokio::time::{Instant, sleep};
 use zettel_api::{PageId, WorkspaceId};
 use zettel_db::DbError;
-use zettel_db::meaning::ReadSpaces;
+use zettel_db::meaning::{PageReader, PageReaders, ReadSpaces};
 use zettel_embed::{Embed, NoVector, Read};
 use zettel_meaning::{MadeBy, PassageVector, QueryVector, Said, ruler};
 
@@ -109,7 +109,37 @@ pub(super) struct Here {
     pub(super) rests: bool,
 }
 
+/// What a reader is beside the ones that are stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Standing {
+    /// Another one was chosen a moment ago.
+    Former,
+    /// No other one answers.
+    Alone,
+    /// The one before answers where this one has not read everything.
+    BesideFormer,
+}
+
 impl Reader {
+    /// `is_ai_on` is whether any model but the one of this server is asked. If not that one reads alone, whatever is stored.
+    pub(super) fn standing(&self, stored: &PageReaders, is_ai_on: bool) -> Standing {
+        let is_chosen = match (&stored.now, self) {
+            (PageReader::BuiltIn, Self::Here(_)) => true,
+            (PageReader::BuiltIn, Self::Theirs(_)) => false,
+            (PageReader::Theirs(_), Self::Here(_)) => !is_ai_on,
+            (PageReader::Theirs(model), Self::Theirs(theirs)) => {
+                model.tried.made_by() == theirs.made_by()
+            }
+        };
+        if !is_chosen {
+            Standing::Former
+        } else if is_ai_on && !stored.earlier.is_empty() {
+            Standing::BesideFormer
+        } else {
+            Standing::Alone
+        }
+    }
+
     pub(super) fn made_by(&self) -> MadeBy {
         match self {
             Self::Here(here) => here.model.made_by(),

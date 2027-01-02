@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import type { AiStanding, MeaningInfo, Space, WorkspaceRole } from "@/api/types";
-import { mockApi, type MockHandlers } from "@/test/api-mock";
+import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
 import { listOf } from "@/test/lists";
 import { aSpace } from "@/test/pages";
@@ -212,6 +212,28 @@ describe("the spaces it may read", () => {
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(
       "The text of all its pages also goes to api.example.org at once",
     );
+  });
+
+  it("asks where the pages go at the moment when somebody opens a space, and says if nobody knows", async () => {
+    let answer: MeaningInfo | null = { read_by: "this_server" };
+    const { user } = open("member", {
+      [SPACES]: () => listOf([mine]),
+      "GET /api/workspaces/{workspace_id}/search/meaning": () =>
+        answer ?? apiFailure("unavailable"),
+    });
+    const button = await screen.findByRole("button", { name: "Open Ana" });
+    // An admin of the server has chosen a model since the page was drawn.
+    answer = { read_by: "another_computer", destination: cloud, model: "bge-m3" };
+    await user.click(button);
+    let question = await screen.findByRole("alertdialog");
+    expect(question).toHaveTextContent("also goes to api.example.org at once");
+    await user.click(within(question).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+    answer = null;
+    await user.click(screen.getByRole("button", { name: "Open Ana" }));
+    question = await screen.findByRole("alertdialog");
+    expect(question).toHaveTextContent("could not be found out");
   });
 
   it("says at once when the pages go to another place for search", async () => {

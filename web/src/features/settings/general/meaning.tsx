@@ -5,6 +5,7 @@ import { meaningQuery } from "@/api/meaning";
 import type { MeaningInfo, WorkspaceSummary } from "@/api/types";
 
 import { Section } from "../shared/frame";
+import { LoadFailure } from "../shared/list";
 
 type GoesOut = Extract<MeaningInfo, { read_by: `another_computer${string}` }>;
 
@@ -41,7 +42,21 @@ function Words({ meaning }: { meaning: GoesOut }) {
  * server decides that alone, so everybody can read it here, guests included. Nothing is said where there is none.
  */
 export function MeaningSection({ workspace }: { workspace: WorkspaceSummary }) {
-  const { data: meaning } = useQuery(meaningQuery(workspace.id));
+  const query = useQuery(meaningQuery(workspace.id));
+  const meaning = query.data;
+  if (query.error !== null && !query.isFetching) {
+    // Nobody is told of it in another way, so it does not look as if nothing went anywhere. Nor does an older answer.
+    return (
+      <Section title="Search by meaning">
+        <LoadFailure
+          what="where the text of the pages goes"
+          error={query.error}
+          onRetry={() => void query.refetch()}
+          retrying={query.isRefetching}
+        />
+      </Section>
+    );
+  }
   if (meaning === undefined || meaning.read_by === "nobody") return null;
   return (
     <Section

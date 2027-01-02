@@ -67,6 +67,21 @@ describe("where the text of the pages goes for search by meaning", () => {
     expect(section).toHaveTextContent("goes to another computer, which reads it");
   });
 
+  it("is not left out when nobody can say it", async () => {
+    let isDown = true;
+    mockApi({
+      "GET /api/session": () => anaAs("member"),
+      [MEANING]: () => (isDown ? apiFailure("unavailable") : { read_by: "this_server" }),
+    });
+    const user = userEvent.setup();
+    renderApp(path);
+    const section = await screen.findByRole("region", { name: "Search by meaning" });
+    expect(section).toHaveTextContent("Could not load where the text of the pages goes.");
+    isDown = false;
+    await user.click(within(section).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/nothing leaves it for that/)).toBeVisible();
+  });
+
   it("is nowhere with the model of the server", async () => {
     mockApi({ "GET /api/session": () => anaAs("member") });
     renderApp(path);

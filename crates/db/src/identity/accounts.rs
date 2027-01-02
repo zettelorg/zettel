@@ -3,7 +3,7 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    DisplayName, EmailAddress, InstanceRole, Me, UserId, WorkspaceId, WorkspaceSummary,
+    DisplayName, EmailAddress, InstanceRole, Me, Offered, UserId, WorkspaceId, WorkspaceSummary,
 };
 
 use super::locks::lock_own_account;
@@ -23,6 +23,7 @@ struct AccountRow {
     email: String,
     display_name: String,
     instance_role: String,
+    searched_elsewhere: bool,
 }
 
 /// A workspace somebody is in, and their role there.
@@ -68,10 +69,15 @@ impl Db {
         role: Option<InstanceRole>,
     ) -> Result<Me, DbError> {
         let row: Option<AccountRow> =
-            sqlx::query_as("SELECT email, display_name, instance_role FROM users WHERE id = $1")
-                .bind(user_id.0)
-                .fetch_optional(&mut *conn)
-                .await?;
+            sqlx::query_as(
+            "SELECT email, display_name, instance_role,
+                    coalesce((SELECT connection_id IS NOT NULL FROM meaning_models ORDER BY chosen DESC LIMIT 1), FALSE)
+                      AS searched_elsewhere
+               FROM users WHERE id = $1",
+        )
+        .bind(user_id.0)
+        .fetch_optional(&mut *conn)
+        .await?;
         let row = row.ok_or(Refusal::SIGN_IN_FIRST)?;
         let instance_role = match role {
             Some(role) => role,
@@ -87,6 +93,7 @@ impl Db {
             workspaces: workspaces_of(conn, user_id).await?,
             new_workspaces,
             ai: self.ai,
+            searched_elsewhere: row.searched_elsewhere && self.ai == Offered::On,
         })
     }
 

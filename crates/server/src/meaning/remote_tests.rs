@@ -3,14 +3,17 @@
 use zettel_ai_mock::{MEANING, Misbehaviour, MockModels, NUMBERS, Spoiled};
 use zettel_api::{AiConnectionId, AiProvider, AiReach};
 use zettel_db::assistant::StoredConnection;
+use zettel_db::meaning::{PageReader, PageReaders};
+use zettel_embed_mock::MockModel;
 use zettel_meaning::{Size, cut};
 use zettel_test_support::fixtures::AssistantWorld;
 use zettel_test_support::until;
 
+use super::super::reader::{Here, Reader, Standing};
 use super::super::tests::Stage;
 use super::*;
-use crate::Config;
 use crate::assistant::way::WaysForPages;
+use crate::{Config, Cpu};
 
 pub(in crate::meaning) fn connection(provider: &MockModels) -> StoredConnection {
     let address = |raw: String| raw.try_into().unwrap();
@@ -175,6 +178,26 @@ async fn another_model_answers_no_question() {
     chosen.end().await;
 }
 
+/// On a graphics card no two answers are quite the same. That is no other model, and another one is noticed all the same.
+#[tokio::test]
+async fn a_model_whose_answers_differ_a_little_is_still_the_same() {
+    let chosen = Chosen::new().await;
+    chosen.provider.tremble();
+    let mut seen = Vec::new();
+    for _ in 0..20 {
+        let readings = chosen.read(&["The boiler"]).await.unwrap();
+        let Reading::Whole(vector) = &readings[0] else {
+            panic!("{readings:?}");
+        };
+        assert!(!seen.contains(vector), "the same numbers twice");
+        seen.push(vector.clone());
+    }
+    chosen.provider.exchange();
+    let why = is_stuck(chosen.read(&["The boiler"]).await);
+    assert_eq!(why, Some(Stuck::OtherModel));
+    chosen.end().await;
+}
+
 /// A program that hangs at a title hangs at every piece of its page.
 #[tokio::test]
 async fn a_page_at_which_it_fails_again_and_again_is_left_for_later() {
@@ -232,6 +255,85 @@ async fn it_is_left_alone_for_as_long_as_it_asks_and_then_goes_on() {
     chosen.provider.misbehave(None);
     chosen.read(&["The boiler"]).await.unwrap();
     assert!(chosen.theirs.rests_until().is_none() && chosen.theirs.trouble().is_none());
+    chosen.end().await;
+}
+
+/// It was chosen a moment ago, and the one before still reads: how far that one is says nothing about it.
+#[tokio::test]
+async fn a_reader_knows_whether_it_is_the_one_that_was_chosen() {
+    let chosen = Chosen::new().await;
+    let PageReader::Theirs(stored) = chosen.stage.db.page_readers().await.unwrap().now else {
+        panic!("none is stored");
+    };
+    let of = |tried: TriedModel| {
+        let mut model = stored.clone();
+        model.tried = tried;
+        PageReader::Theirs(model)
+    };
+    let another = TriedModel {
+        series: uuid::Uuid::now_v7(),
+        ..chosen.theirs.tried.clone()
+    };
+    let (this, another) = (of(chosen.theirs.tried.clone()), of(another));
+    let theirs = Reader::Theirs(Arc::clone(&chosen.theirs));
+    let here = Reader::Here(Here {
+        model: Arc::new(MockModel::new()),
+        cpu: Cpu::default(),
+        rests: false,
+    });
+    let built_in = PageReader::BuiltIn;
+    for (reader, now, is_ai_on, standing) in [
+        (&here, &built_in, true, Standing::BesideFormer),
+        (&here, &this, true, Standing::Former),
+        // Nothing goes to the other one, so nobody waits for it, and no other one answers.
+        (&here, &this, false, Standing::Alone),
+        (&here, &built_in, false, Standing::Alone),
+        (&theirs, &this, true, Standing::BesideFormer),
+        (&theirs, &another, true, Standing::Former),
+        (&theirs, &built_in, true, Standing::Former),
+    ] {
+        let mut stored = PageReaders {
+            now: now.clone(),
+            earlier: vec![PageReader::BuiltIn],
+        };
+        assert_eq!(reader.standing(&stored, is_ai_on), standing, "{now:?}");
+        stored.earlier.clear();
+        assert_ne!(reader.standing(&stored, is_ai_on), Standing::BesideFormer);
+    }
+    chosen.end().await;
+}
+
+/// Several people search at the moment when it goes away.
+#[tokio::test]
+async fn requests_that_fail_together_are_one_failure() {
+    let chosen = Chosen::new().await;
+    chosen.provider.hold();
+    chosen.provider.misbehave(Misbehaviour::Refuse(402));
+    let asked = futures_util::future::join_all((0..8).map(|_| chosen.ask("boiler")));
+    let all_are_held = until("all are asked", async || Ok(chosen.provider.held() == 8));
+    let let_go = async {
+        all_are_held.await.unwrap();
+        chosen.provider.let_go_of_all();
+    };
+    let (asked, ()) = tokio::join!(asked, let_go);
+    assert!(asked.iter().all(Result::is_err));
+    assert_eq!(chosen.theirs.course().failures, 1);
+    // The next one is another.
+    assert!(is_stuck(chosen.read(&["The boiler"]).await).is_some());
+    assert_eq!(chosen.theirs.course().failures, 2);
+    chosen.end().await;
+}
+
+/// A question that had to wait for the model says nothing about how many pieces of pages are too many.
+#[tokio::test]
+async fn a_slow_question_makes_no_page_slower() {
+    let chosen = Chosen::new().await;
+    let at_once = chosen.theirs.at_once();
+    chosen.theirs.has_answered(2, SLOW * 3);
+    chosen.theirs.has_answered(1, SLOW * 3);
+    assert_eq!(chosen.theirs.at_once(), at_once);
+    chosen.theirs.has_answered(at_once + 1, SLOW * 3);
+    assert!(chosen.theirs.at_once() < at_once);
     chosen.end().await;
 }
 

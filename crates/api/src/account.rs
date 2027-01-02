@@ -51,6 +51,11 @@ pub struct Me {
     #[serde(default)]
     #[schema(required = true)]
     pub ai: Offered,
+    /// A model on another computer reads the pages for search by meaning. It can be out of memory there, so whoever opens the
+    /// search asks where the text goes, which has it loaded by the time that they have typed.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub searched_elsewhere: bool,
 }
 
 /// Whether the account can create another workspace now, and if not, why.

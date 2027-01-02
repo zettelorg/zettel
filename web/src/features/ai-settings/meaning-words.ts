@@ -1,4 +1,4 @@
-import type { MeaningFound, MeaningProblem, MeaningUnfit } from "@/api/types";
+import type { MeaningFit, MeaningFound, MeaningProblem, MeaningUnfit } from "@/api/types";
 
 import { troubles } from "./words";
 
@@ -65,6 +65,29 @@ export function readNumbers(typed: string): number | null | undefined {
   if (digits === "") return typed.trim() === "" ? undefined : null;
   const count = /^\d{1,4}$/.test(digits) ? Number(digits) : 0;
   return count >= 32 && count <= 4096 ? count : null;
+}
+
+const number = new Intl.NumberFormat("en");
+
+export const numbersOf = ({ model }: MeaningFit) => number.format(model.numbers);
+
+/** How many pages one search compares with so many numbers for a text, and what becomes of the others. */
+export function comparedWords(fit: MeaningFit): string {
+  const pages = number.format(fit.pages_compared);
+  return fit.compares_all
+    ? `It gives ${numbersOf(fit)} numbers for a text. One search compares all pages of this server, and has room for about ${pages}.`
+    : `It gives ${numbersOf(fit)} numbers for a text. One search then compares about ${pages} pages, the last edited first, because no more fit into the memory of this server. Older ones are found by their words alone.`;
+}
+
+/** What was put in front of a text for a model that nobody here knows. `null` for one that somebody knows. */
+export function triedWords({ words, model }: MeaningFit): string | null {
+  if (words !== "tried") return null;
+  const front = [
+    ...(model.before_question === "" ? [] : [`“${model.before_question}” in front of a question`]),
+    ...(model.before_page === "" ? [] : [`“${model.before_page}” in front of a page`]),
+  ];
+  const most = front.length === 0 ? "without any" : `with ${front.join(" and ")}`;
+  return `Some models want words in front of a text, so it was tried with those of each known model, and without. It found the most ${most}. If its maker says something else, enter that under More and try it again.`;
 }
 
 /** Whether questions in other languages than English show what has nothing to do with them. */

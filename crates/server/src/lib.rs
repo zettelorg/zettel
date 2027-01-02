@@ -64,7 +64,7 @@ pub use imports::run_imports;
 pub use inbox::tell_of_mentions;
 pub use log_filter::log_filter_from_env;
 pub use meaning::{
-    Asked, Fit, Meaning, MeaningPlan, NotUnderstood, Outcome, Scan, Stuck, Trial, Unfit, Wish,
+    Asked, Fit, Fits, Meaning, MeaningPlan, NotUnderstood, Outcome, Scan, Stuck, Trial, Unfit, Wish,
 };
 pub use memory::Memory;
 pub use meta::VERSION;

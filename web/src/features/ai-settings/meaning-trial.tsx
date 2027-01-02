@@ -2,7 +2,13 @@ import { useState } from "react";
 
 import { messageAt } from "@/api/form-problem";
 import { parseId } from "@/api/boundary";
-import type { AiConnection, MeaningTrial, MeaningTrialInput } from "@/api/types";
+import type {
+  AiConnection,
+  MeaningFit,
+  MeaningFound,
+  MeaningTrial,
+  MeaningTrialInput,
+} from "@/api/types";
 import { Confirm, problemIn, Section } from "@/features/settings";
 import {
   Button,
@@ -17,11 +23,14 @@ import {
 
 import { foundModels } from "./model-form";
 import {
+  comparedWords,
   durationWords,
   failsInOthers,
   foundWords,
+  numbersOf,
   readNumbers,
   saidBy,
+  triedWords,
   unfitWords,
 } from "./meaning-words";
 import { useChooseModel, useTryModel } from "./use-meaning";
@@ -172,7 +181,7 @@ function TrialForm({
 type FitTrial = Extract<MeaningTrial, { state: "fit" }>;
 
 /** What is asked before the text of all pages goes somewhere. It is said in full, because nobody else is asked. */
-function UseIt({ trial: { id, model }, onClose }: { trial: FitTrial; onClose: () => void }) {
+function UseIt({ fit: { id, model }, onClose }: { fit: MeaningFit; onClose: () => void }) {
   const choose = useChooseModel();
   const host = hostOf(model.destination);
   return (
@@ -206,33 +215,52 @@ function UseIt({ trial: { id, model }, onClose }: { trial: FitTrial; onClose: ()
   );
 }
 
+/** What was found with so many numbers. */
+function Facts({ fit, ofThisServer }: { fit: MeaningFit; ofThisServer: MeaningFound }) {
+  return (
+    <ul className="grid list-disc gap-1.5 ps-5 text-sm text-pretty marker:text-ink-faint">
+      {foundWords(fit.found, ofThisServer).map((words) => (
+        <li key={words}>{words}</li>
+      ))}
+      <li>{comparedWords(fit)}</li>
+      <li>To read the pages of this server takes it {durationWords(fit.minutes)}.</li>
+    </ul>
+  );
+}
+
 function Fit({ trial }: { trial: FitTrial }) {
-  const [asking, setAsking] = useState(false);
-  const { model, found, built_in_found: ofThisServer } = trial;
+  const [asking, setAsking] = useState<MeaningFit | null>(null);
+  const { fit, fewer, built_in_found: ofThisServer } = trial;
+  const tried = triedWords(fit);
   return (
     <div className="grid max-w-[64ch] gap-4">
-      <h3 className="text-base font-semibold wrap-anywhere">{model.model} can be used</h3>
-      <ul className="grid list-disc gap-1.5 ps-5 text-sm text-pretty marker:text-ink-faint">
-        {foundWords(found, ofThisServer).map((words) => (
-          <li key={words}>{words}</li>
-        ))}
-        <li>To read the pages of this server takes it {durationWords(trial.minutes)}.</li>
-      </ul>
-      {failsInOthers(found) && (
+      <h3 className="text-base font-semibold wrap-anywhere">{fit.model.model} can be used</h3>
+      <Facts fit={fit} ofThisServer={ofThisServer} />
+      {fewer !== null && (
+        <>
+          <h4 className="text-sm font-semibold">
+            With {numbersOf(fewer)} numbers for a text, for which it can be asked as well
+          </h4>
+          <Facts fit={fewer} ofThisServer={ofThisServer} />
+        </>
+      )}
+      {failsInOthers(fit.found) && (
         <Callout tone="warn" title="It hardly knows other languages than English">
           If people here write in another language, take another model.
         </Callout>
       )}
-      {trial.prefixes_unknown && (
-        <Callout title="Nobody here knows this model">
-          Some models want words in front of every text. It was tried without any. If its maker says
-          that it wants some, enter them under More and try it again: it may find more then.
-        </Callout>
-      )}
-      <Button variant="primary" className="justify-self-start" onClick={() => setAsking(true)}>
-        Use this model…
-      </Button>
-      {asking && <UseIt trial={trial} onClose={() => setAsking(false)} />}
+      {tried !== null && <Callout title="Nobody here knows this model">{tried}</Callout>}
+      <div className="flex flex-wrap gap-2">
+        {fewer !== null && (
+          <Button variant="primary" onClick={() => setAsking(fewer)}>
+            Use it with {numbersOf(fewer)} numbers…
+          </Button>
+        )}
+        <Button variant={fewer === null ? "primary" : "outline"} onClick={() => setAsking(fit)}>
+          {fewer === null ? "Use this model…" : `Use it with ${numbersOf(fit)} numbers…`}
+        </Button>
+      </div>
+      {asking !== null && <UseIt fit={asking} onClose={() => setAsking(null)} />}
     </div>
   );
 }
@@ -279,7 +307,7 @@ function announced(trial: MeaningTrial): string {
     case "running":
       return `${trial.model} is being tried.`;
     case "fit":
-      return `${trial.model.model} was tried, and can be used.`;
+      return `${trial.fit.model.model} was tried, and can be used.`;
     case "unfit":
       return `${trial.model} was tried, and cannot be used.`;
   }

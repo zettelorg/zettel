@@ -134,8 +134,10 @@ mod tests {
             "input is too large to process. increase the physical batch size",
             "`inputs` must have less than 512 tokens. Given: 600",
         ] {
-            let broken = Broken::of_status(400, Some(said), None);
-            assert_eq!(broken.trouble, Trouble::TooLong, "{said}");
+            for status in [400, 422, 500] {
+                let broken = Broken::of_status(status, Some(said), None);
+                assert_eq!(broken.trouble, Trouble::TooLong, "{status}: {said}");
+            }
         }
         let other = Broken::of_status(400, Some("this model does not support tools"), None);
         assert_eq!(other.trouble, Trouble::Refused);

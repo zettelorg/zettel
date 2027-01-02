@@ -206,6 +206,16 @@ impl MockModels {
         lock(&self.shared.meaning).is_senseless = true;
     }
 
+    /// [`MEANING`] wants this in front of a question and of a page from now on, and makes little of a text without it.
+    pub fn want_in_front(&self, question: &str, page: &str) {
+        lock(&self.shared.meaning).wants = Some((question.to_owned(), page.to_owned()));
+    }
+
+    /// No two answers of [`MEANING`] are quite the same from now on.
+    pub fn tremble(&self) {
+        lock(&self.shared.meaning).trembles = Some(0);
+    }
+
     /// What [`MEANING`] does from now on with whatever is sent together with a text with this word. `None`: nothing of its own.
     pub fn spoil(&self, how: Option<(&str, Spoiled)>) {
         let how = how.map(|(word, how)| (word.to_owned(), how));
@@ -263,7 +273,11 @@ async fn answer(State(shared): State<Arc<Shared>>, request: Request) -> Response
         shared.held.fetch_sub(1, Ordering::SeqCst);
     }
     let how = lock(&shared.misbehaviour).clone();
-    let meaning = lock(&shared.meaning).clone();
+    let meaning = {
+        let mut meaning = lock(&shared.meaning);
+        meaning.trembles = meaning.trembles.map(|times| times + 1);
+        meaning.clone()
+    };
     let step = || lock(&shared.script).pop_front();
     let asked = Asked {
         route: &route,

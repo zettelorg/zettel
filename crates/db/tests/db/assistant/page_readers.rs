@@ -115,6 +115,11 @@ async fn the_one_before_goes_on_only_where_its_text_may_go_still() -> Result<()>
     assert_eq!(lines.len(), 5);
     assert_eq!(lines[0], format!("meaning_model_chosen one ({HOME})"));
     assert_eq!(lines[4], "meaning_model_built_in");
+
+    // The one that comes with the server sends nothing anywhere, so it goes on wherever the text goes from now on.
+    db.choose_page_reader(&root, Some((&home, &one))).await?;
+    let readers = db.choose_page_reader(&root, Some((&cloud, &two))).await?;
+    assert_eq!(names(&readers), ["two", "built in"]);
     test_db.close().await
 }
 
@@ -132,10 +137,21 @@ async fn a_connection_that_leads_somewhere_else_gets_no_pages() -> Result<()> {
     db.change_ai_connection(&root, home.id, wish.with(NewKey::Keep))
         .await?;
     assert_eq!(names(&db.page_readers().await?), ["one", "built in"]);
+    let ends = async || {
+        let ends =
+            "SELECT actor_id::text FROM instance_audit_log WHERE action = 'meaning_model_built_in'";
+        anyhow::Ok(test_db.texts(ends, &[]).await?.len())
+    };
+    assert_eq!(ends().await?, 0);
     let moved = Wish::at(CLOUD, AiReach::MadeByAdmins)?;
     db.change_ai_connection(&root, home.id, moved.with(NewKey::Keep))
         .await?;
     assert_eq!(names(&db.page_readers().await?), ["built in"]);
+    assert_eq!(
+        ends().await?,
+        1,
+        "the log says until when the text went there"
+    );
 
     // It was tried where the connection led before.
     let late = db.choose_page_reader(&root, Some((&home, &one))).await;
@@ -145,6 +161,7 @@ async fn a_connection_that_leads_somewhere_else_gets_no_pages() -> Result<()> {
     db.choose_page_reader(&root, Some((&now, &one))).await?;
     db.delete_ai_connection(&root, home.id).await?;
     assert_eq!(names(&db.page_readers().await?), ["built in"]);
+    assert_eq!(ends().await?, 2);
     let late = db.choose_page_reader(&root, Some((&now, &one))).await;
     assert_eq!(refused_as(late), Some(ApiErrorCode::NotFound));
 

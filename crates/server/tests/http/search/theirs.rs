@@ -7,8 +7,8 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_ai_mock::{KEY, MEANING, Misbehaviour, MockModels};
 use zettel_api::{
-    AiConnection, AiPlace, MeaningInfo, MeaningOverview, MeaningReading, MeaningState,
-    MeaningTrial, MeaningTrialId, MeaningUnfit, PageId, SearchHit, SearchResponse,
+    AiConnection, AiPlace, MeaningFit, MeaningInfo, MeaningOverview, MeaningReading, MeaningState,
+    MeaningTrial, MeaningTrialId, MeaningUnfit, PageId, SearchHit, SearchResponse, SessionState,
 };
 use zettel_db::Db;
 use zettel_embed_mock::MockModel;
@@ -84,16 +84,25 @@ impl Home {
 
     /// Yes to what this trial has found, as it was shown.
     fn yes(&self, trial: &MeaningTrial) -> Value {
-        let MeaningTrial::Fit { id, model, .. } = trial else {
+        let MeaningTrial::Fit { fit, .. } = trial else {
             return Value::Null;
         };
-        json!({ "reader": "tried", "trial_id": id, "origin": model.destination.origin })
+        json!({ "reader": "tried", "trial_id": fit.id, "origin": fit.model.destination.origin })
     }
 
     /// The marks of the models that have read something.
     async fn models(&self) -> Result<Vec<Option<String>>> {
         let marks = "SELECT DISTINCT encode(made_by, 'hex') FROM page_meaning ORDER BY 1";
         self.library.db.texts(marks, &[]).await
+    }
+
+    /// Whether the app is told that another computer reads the pages.
+    async fn is_searched_elsewhere(&self) -> Result<bool> {
+        let session = self.ask(Method::GET, "/api/session", Value::Null).await?;
+        let SessionState::Authenticated { me } = session.json()? else {
+            anyhow::bail!("nobody is signed in");
+        };
+        Ok(me.searched_elsewhere)
     }
 
     async fn until_ready(&self) -> Result<()> {
@@ -158,26 +167,29 @@ async fn an_admin_of_the_server_tries_a_model_and_has_it_read_the_pages() -> Res
     let trial = home.try_model().await?;
     let yes = home.yes(&trial);
     let MeaningTrial::Fit {
-        model,
-        found,
+        fit,
+        fewer: None,
         built_in_found,
-        prefixes_unknown,
-        minutes,
-        ..
     } = trial
     else {
         anyhow::bail!("it is of no use: {:?}", home.overview().await?);
     };
+    let MeaningFit { model, found, .. } = *fit;
     assert!(
         found.right >= 10 && found.wrong < found.unanswered / 2,
         "{found:?}"
     );
-    assert!(built_in_found.right > 0 && prefixes_unknown && minutes >= 1);
+    assert!(built_in_found.right > 0);
     assert_eq!(model.destination.place, AiPlace::OwnNetwork);
 
+    home.provider.hold();
     let chosen = home.ask(Method::PUT, ADMIN, yes).await?;
     let chosen: MeaningOverview = chosen.json()?;
     assert_eq!(chosen.model.as_ref(), Some(&model));
+    assert!(home.is_searched_elsewhere().await?);
+    // It has read nothing yet, however much the one before has.
+    assert_ne!(home.overview().await?.reading, MeaningReading::Ready);
+    home.provider.let_go_of_all();
     home.until_ready().await?;
 
     // What is in a closed space is found by its words alone, also by whoever can open it.
@@ -221,6 +233,7 @@ async fn an_admin_of_the_server_tries_a_model_and_has_it_read_the_pages() -> Res
     let back: MeaningOverview = back.json()?;
     assert!(back.model.is_none());
     assert_eq!(home.info(guest).await?, MeaningInfo::ThisServer);
+    assert!(!home.is_searched_elsewhere().await?);
     home.close().await
 }
 

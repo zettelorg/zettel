@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Layers } from "lucide-react";
 import { useState } from "react";
 
-import { meaningQuery } from "@/api/meaning";
-import type { AiDestination, Space, SpaceAssistant, UserId } from "@/api/types";
+import { goesOut, meaningQuery } from "@/api/meaning";
+import type { MeaningInfo, Space, SpaceAssistant, UserId } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import {
   Confirm,
@@ -30,8 +30,8 @@ export function decides({ kind, level }: Space, me: UserId): boolean {
 }
 
 /** Where a model of somebody else reads the pages for search, a closed space stays out of that as well. */
-function wordsOnly({ assistant }: Space, search: AiDestination | null): string {
-  return assistant === "closed" && search !== null ? ". Search finds words only" : "";
+function wordsOnly({ assistant }: Space, search: MeaningInfo | undefined): string {
+  return assistant === "closed" && goesOut(search) ? ". Search finds words only" : "";
 }
 
 const words: Record<SpaceAssistant, string> = { open: "Open", closed: "Closed" };
@@ -40,14 +40,32 @@ const words: Record<SpaceAssistant, string> = { open: "Open", closed: "Closed" }
  * What is asked before a space is opened. Opening is by space: the assistant then reads a page of it for
  * everybody who can open that page, also one of a private space that its owner has shared.
  */
-function openQuestion(space: Space, workspace: string, search: AiDestination | null) {
+function openQuestion({ space, search }: Asking, workspace: string) {
   const isPrivate = space.kind.kind === "private";
   const question = questionOf(space, workspace, isPrivate);
-  if (search === null) return question;
-  return {
-    ...question,
-    description: `${question.description} The text of all its pages also goes to ${hostOf(search)} at once, with what people say about them, and is read there for search by meaning.`,
-  };
+  const goes = alsoGoes(search);
+  return goes === null ? question : { ...question, description: `${question.description} ${goes}` };
+}
+
+/** What else becomes of the pages of a space that is opened. Nobody says yes without having read it. */
+function alsoGoes(search: MeaningInfo | undefined): string | null {
+  switch (search?.read_by) {
+    case undefined:
+      return "Whether the text of all its pages then also goes to another computer, which reads them for search by meaning, could not be found out. Cancel and try again if you want to know that first.";
+    case "another_computer":
+      return `The text of all its pages also goes to ${hostOf(search.destination)} at once, with what people say about them, and is read there for search by meaning.`;
+    case "another_computer_untold":
+      return "The text of all its pages also goes to another computer at once, with what people say about them, and is read there for search by meaning.";
+    case "nobody":
+    case "this_server":
+      return null;
+  }
+}
+
+interface Asking {
+  space: Space;
+  /** As it is when somebody asks. `undefined` if that could not be found out. */
+  search: MeaningInfo | undefined;
 }
 
 function questionOf(space: Space, workspace: string, isPrivate: boolean) {
@@ -68,9 +86,16 @@ export function Spaces() {
   const { id, name: workspace } = useWorkspace();
   const spaces = useSpaces();
   const change = useOpenSpace();
-  const [asking, setAsking] = useState<Space | null>(null);
-  const meaning = useQuery(meaningQuery(id)).data;
-  const search = meaning?.read_by === "another_computer" ? meaning.destination : null;
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [looking, setLooking] = useState<Space | null>(null);
+  const meaning = useQuery(meaningQuery(id));
+  // An admin of the server can have chosen another model since, so it is asked for with each question.
+  const ask = async (space: Space) => {
+    setLooking(space);
+    const { data, isError } = await meaning.refetch();
+    setLooking(null);
+    setAsking({ space, search: isError ? undefined : data });
+  };
   const columns: Column<Space>[] = [
     {
       id: "name",
@@ -78,7 +103,7 @@ export function Spaces() {
       cell: (space) => (
         <RowTitle
           title={space.name}
-          detail={kindOf(space, me.user_id) + wordsOnly(space, search)}
+          detail={kindOf(space, me.user_id) + wordsOnly(space, meaning.data)}
         />
       ),
     },
@@ -106,12 +131,12 @@ export function Spaces() {
           decides(space, me.user_id) && (
             <Button
               size="sm"
-              loading={change.pending(space.id)}
+              loading={change.pending(space.id) || looking?.id === space.id}
               aria-label={space.assistant === "open" ? `Close ${space.name}` : `Open ${space.name}`}
               onClick={() =>
                 space.assistant === "open"
                   ? change.mutate({ space, to: "closed" })
-                  : setAsking(space)
+                  : void ask(space)
               }
             >
               {space.assistant === "open" ? "Close" : "Open…"}
@@ -127,9 +152,9 @@ export function Spaces() {
       {asking !== null && (
         <Confirm
           tone="default"
-          {...openQuestion(asking, workspace, search)}
+          {...openQuestion(asking, workspace)}
           change={change}
-          input={{ space: asking, to: "open" }}
+          input={{ space: asking.space, to: "open" }}
           onClose={() => setAsking(null)}
         />
       )}

@@ -9,13 +9,13 @@ use zettel_db::assistant::{NewKey, StoredConnection, WantedConnection};
 use zettel_db::{ClientInfo, InstanceAdmin, SecretHash, SessionSecret};
 use zettel_embed_mock::MockModel;
 use zettel_meaning::Size;
-use zettel_test_support::fixtures::{AssistantWorld, Bodies, PageWorld, paragraph};
+use zettel_test_support::fixtures::{AssistantWorld, Bodies, PageWorld, Tree, paragraph};
 use zettel_test_support::until;
 
 use super::reader::Reader;
 use super::remote::tests::connection;
 use super::tests::Stage;
-use super::trial::{Fit, Trial, Unfit, Wish};
+use super::trial::{Fit, Fits, Trial, Unfit, Wish, Words};
 use super::{Meaning, ModelSource, Stuck};
 
 fn wish(name: &str) -> Wish {
@@ -33,6 +33,16 @@ async fn tried(
     connection: &StoredConnection,
     wish: Wish,
 ) -> Result<Result<Fit, Unfit>> {
+    let fits = tried_both(meaning, connection, wish).await?;
+    Ok(fits.map(|fits| fits.fit))
+}
+
+/// The same, with what it finds with fewer numbers.
+async fn tried_both(
+    meaning: &Meaning,
+    connection: &StoredConnection,
+    wish: Wish,
+) -> Result<Result<Fits, Unfit>> {
     meaning.try_model(connection.clone(), wish);
     assert!(matches!(meaning.trial(), Trial::Running(_)));
     until("the model was tried", async || {
@@ -113,7 +123,7 @@ impl Home {
         let Trial::Done(outcome) = meaning.trial() else {
             anyhow::bail!("nothing was tried");
         };
-        let fit = outcome.result.as_ref().map_err(Clone::clone)?;
+        let Fits { fit, .. } = outcome.result.as_ref().map_err(Clone::clone)?;
         let chosen = Some((&outcome.connection, &fit.tried));
         self.stage.db.choose_page_reader(&self.root, chosen).await?;
         meaning.choose_again();
@@ -332,7 +342,9 @@ async fn a_model_is_tried_before_it_gets_a_page() -> Result<()> {
     let fit = tried(&meaning, &home.connection, wish(MEANING))
         .await?
         .context("of no use")?;
-    assert!(fit.is_unknown && fit.right >= 10 && fit.for_a_piece > std::time::Duration::ZERO);
+    assert!(
+        fit.words == Words::Tried && fit.right >= 10 && fit.for_a_piece > std::time::Duration::ZERO
+    );
     let model = &fit.tried;
     assert_eq!(
         (model.size.numbers(), model.sends_size, model.longest),
@@ -350,7 +362,7 @@ async fn a_model_is_tried_before_it_gets_a_page() -> Result<()> {
     let fit = tried(&meaning, &home.connection, fewer)
         .await?
         .context("of no use")?;
-    assert!(fit.tried.sends_size && !fit.is_unknown);
+    assert!(fit.tried.sends_size && fit.words == Words::Entered);
     assert!(fit.tried.longest.is_some_and(|it| it < 1_000), "{fit:?}");
     assert_eq!(fit.tried.before_question, "question: ");
 
@@ -453,8 +465,8 @@ async fn a_page_whose_space_is_closed_is_read_no_further() -> Result<()> {
             .count()
     };
     until("the first lines are sent", async || {
-        // One at a time, so that nothing of the page is let go.
-        if of_the_page() == 0 && home.provider.held() == 1 {
+        // One at a time, and whoever is held has been written down: so nothing of the page is let go.
+        if home.provider.held() == 1 && of_the_page() == 0 {
             home.provider.let_go();
         }
         Ok(of_the_page() > 0)
@@ -505,5 +517,79 @@ async fn a_change_that_cannot_be_stored_is_tried_again() -> Result<()> {
     })
     .await?;
     home.until_it_alone_is_left().await?;
+    home.stage.end(meaning).await
+}
+
+/// Somebody has given a model a name of their own, and so nobody knows what it wants to read in front of a text.
+#[tokio::test]
+async fn a_model_that_nobody_knows_is_tried_with_the_words_of_known_ones() -> Result<()> {
+    let home = Home::new().await?;
+    let meaning = home.stage.begin(ModelSource::Nowhere);
+    let fit = tried(&meaning, &home.connection, wish(MEANING))
+        .await?
+        .context("of no use")?;
+    assert_eq!(
+        (fit.tried.before_question.as_str(), fit.words),
+        ("", Words::Tried)
+    );
+    home.provider
+        .want_in_front("search_query: ", "search_document: ");
+    let fit = tried(&meaning, &home.connection, wish(MEANING))
+        .await?
+        .context("of no use")?;
+    assert_eq!(fit.tried.before_question, "search_query: ");
+    assert_eq!(fit.tried.before_page, "search_document: ");
+    assert_eq!(fit.words, Words::Tried);
+    // Whoever says what they want gets that, and is told when it is of no use.
+    let entered = Wish {
+        before_question: Some("ask: ".to_owned()),
+        ..wish(MEANING)
+    };
+    let entered = tried(&meaning, &home.connection, entered).await?;
+    assert!(
+        matches!(entered, Err(Unfit::TellsNothingApart(_))),
+        "{entered:?}"
+    );
+    home.stage.end(meaning).await
+}
+
+/// With so many numbers not all pages fit into the memory. Nobody finds that out by themselves.
+#[tokio::test]
+async fn fewer_numbers_are_offered_where_all_pages_are_compared_only_so() -> Result<()> {
+    let home = Home::new().await?;
+    let meaning = home.stage.begin(ModelSource::Nowhere);
+    home.provider.give_numbers(4_096);
+    // Without words in front, so that it is about the numbers alone.
+    let wish = || Wish {
+        before_question: Some(String::new()),
+        ..wish(MEANING)
+    };
+    let few = tried_both(&meaning, &home.connection, wish())
+        .await?
+        .context("of no use")?;
+    assert_eq!((few.fit.tried.size.numbers(), few.fewer), (4_096, None));
+
+    let tree = Tree::new(&home.stage.test_db, &home.stage.world.a);
+    tree.many(home.stage.pages.root, 1_800).await?;
+    let pages = home.stage.db.most_pages_for_a_model().await?;
+    assert!(pages > 1_800 && pages < 1_900, "{pages}");
+    let many = tried_both(&meaning, &home.connection, wish())
+        .await?
+        .context("of no use")?;
+    let fewer = many.fewer.context("nothing else was tried")?;
+    let most = many.fit.tried.size;
+    let compared = |size| meaning.shared.pages_compared(size);
+    assert!(compared(most) < pages && compared(fewer.tried.size) >= pages);
+    assert_eq!(fewer.tried.size.numbers(), 1_024);
+    assert!(fewer.tried.sends_size && fewer.right >= 10 && fewer.id != many.fit.id);
+    // Whoever says how many gets so many.
+    let asked = Wish {
+        size: Size::new(2_048),
+        ..wish()
+    };
+    let asked = tried_both(&meaning, &home.connection, asked)
+        .await?
+        .context("of no use")?;
+    assert_eq!((asked.fit.tried.size.numbers(), asked.fewer), (2_048, None));
     home.stage.end(meaning).await
 }

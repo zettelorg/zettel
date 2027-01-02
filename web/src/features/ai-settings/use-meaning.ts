@@ -51,6 +51,10 @@ export function useChooseModel(chosen: () => void = () => undefined) {
     done: (overview) => {
       chosen();
       client.setQueryData(assistantSettingsKeys.meaning, overview);
+      // Every workspace says where its text goes, and that is another place now.
+      void client.invalidateQueries({
+        predicate: ({ queryKey }) => queryKey[0] === "w" && queryKey[3] === "search",
+      });
     },
     settled: (_overview, error) => settle(client, error, assistantSettingsKeys.meaning),
   });

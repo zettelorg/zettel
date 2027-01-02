@@ -12,12 +12,12 @@ import { useConnections } from "./use-connections";
 import { useChooseModel, useMeaningOverview } from "./use-meaning";
 import { hostOf, whose } from "./words";
 
-function readingWords({ reading, model }: MeaningOverview): string {
+function readingWords({ reading, model, others_allowed: others }: MeaningOverview): string {
   switch (reading.state) {
     case "off":
       return "Search by meaning is turned off on this server, because ZETTEL_MEANING is off. Search finds words only.";
     case "no_model":
-      return "There is no model on this server, or too little memory for it: its log says which. Search finds words only, until you choose a model below.";
+      return `There is no model on this server, or too little memory for it: its log says which. Search finds words only${others ? ", until you choose a model below" : ""}.`;
     case "beginning":
       return "The model is being opened.";
     case "reading":

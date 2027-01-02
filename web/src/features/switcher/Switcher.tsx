@@ -141,10 +141,12 @@ function SwitcherOf({ buttons }: { buttons: boolean }) {
     if (ended && open) closeSwitcher();
   }, [ended, open]);
 
-  // A model that nobody has used for a while is loaded again until something is typed.
+  // A model on another computer that nobody has used for a while is loaded again until something is typed. Without one the
+  // server is asked nothing here.
+  const { searched_elsewhere: elsewhere } = useMe();
   useEffect(() => {
-    if (open && !ended) void client.query(wakeQuery(id)).catch(() => undefined);
-  }, [client, id, open, ended]);
+    if (open && !ended && elsewhere) void client.query(wakeQuery(id)).catch(() => undefined);
+  }, [client, id, open, ended, elsewhere]);
 
   return (
     <>

@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { SearchRequest } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { aNode } from "@/test/pages";
+import { aWorkspace, signedIn } from "@/test/people";
 import { aHit, found, parts } from "@/test/search";
 import { addressOf, W } from "@/test/workspace";
 
@@ -129,4 +130,19 @@ it("takes a row of a database that was found by its words off the screen, which 
   act(() => say({ type: "access_changed" }));
   await waitFor(() => expect(screen.queryByRole("option", { name: /^Salaries/ })).toBeNull());
   expect(screen.getByRole("option", { name: /^Minutes of May/ })).toBeVisible();
+});
+
+it("has a model on another computer loaded when it opens, and asks nothing without one", async () => {
+  for (const searched_elsewhere of [false, true]) {
+    const app = await openSwitcher({
+      more: {
+        "GET /api/session": () =>
+          signedIn({ searched_elsewhere, workspaces: [aWorkspace({ role: "owner" })] }),
+      },
+    });
+    await waitFor(() => expect(app.queryClient.isFetching()).toBe(0));
+    const asked = app.api.calls("GET /api/workspaces/{workspace_id}/search/meaning");
+    expect(asked).toHaveLength(searched_elsewhere ? 1 : 0);
+    app.unmount();
+  }
 });

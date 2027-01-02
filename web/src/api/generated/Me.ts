@@ -19,4 +19,9 @@ workspaces: Array<WorkspaceSummary>, new_workspaces: NewWorkspaces,
  * `off`: the admin of the server has turned every AI feature off (`ZETTEL_AI`), and there is nothing to show of
  * one.
  */
-ai: Offered, };
+ai: Offered, 
+/**
+ * A model on another computer reads the pages for search by meaning. It can be out of memory there, so whoever opens the
+ * search asks where the text goes, which has it loaded by the time that they have typed.
+ */
+searched_elsewhere: boolean, };

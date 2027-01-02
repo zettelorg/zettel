@@ -145,7 +145,7 @@ impl<K> Pages<K> {
 }
 
 /// What is left of a full cache once there is room again.
-fn room(most: usize) -> usize {
+pub(super) fn room(most: usize) -> usize {
     most - most / 8
 }
 

@@ -37,7 +37,7 @@ async fn finds(member: &Member, text: &str) -> Result<SearchResponse> {
     Ok(call.get().await?)
 }
 
-/// Connects the program with the model, tries the model, and has it read the pages.
+/// Connects the program with the model, tries the model, and has it read the pages: from then on it answers only when it is let go.
 async fn choose(root: &Person, provider: &MockModels) -> Result<AiConnection> {
     let wanted = json!({
         "name": "At home", "provider": "compatible", "address": provider.address(),
@@ -55,10 +55,12 @@ async fn choose(root: &Person, provider: &MockModels) -> Result<AiConnection> {
     })
     .await?;
     let trial = overview(root).await?.trial;
-    let MeaningTrial::Fit { id, model, .. } = trial else {
+    let MeaningTrial::Fit { fit, .. } = trial else {
         anyhow::bail!("{trial:?}");
     };
-    let chosen = json!({ "reader": "tried", "trial_id": id, "origin": model.destination.origin });
+    let chosen =
+        json!({ "reader": "tried", "trial_id": fit.id, "origin": fit.model.destination.origin });
+    provider.hold();
     let chosen = root.call("set_meaning_model", &[]).body(&chosen);
     chosen.get::<MeaningOverview>().await?;
     Ok(added)
@@ -71,7 +73,7 @@ async fn a_model_of_ones_own_reads_all_pages_whatever_happens_to_the_server() ->
     let mut stage = Stage::new().await?;
     let settings = with_model(stage.server.settings().clone(), model.path()).unset("ZETTEL_AI");
     stage.server.kill().await?;
-    add_pages(&stage, 1, 1_500).await?;
+    add_pages(&stage, 1, 200).await?;
     let open = "UPDATE spaces SET assistant = 'open' WHERE kind = 'team'";
     stage.db.run(open, &[]).await?;
     let all = "SELECT count(*)::text FROM pages WHERE trashed_at IS NULL";
@@ -87,17 +89,25 @@ async fn a_model_of_ones_own_reads_all_pages_whatever_happens_to_the_server() ->
     // Killed in the middle, and the one before has lost nothing by it.
     let root = Person::signed_in(stage.server.url(), &stage.world.instance_admin)?;
     let connection = choose(&root, &provider).await?;
-    let both = |counts: &[usize]| counts.len() == 2 && counts[1] > 20;
     until("the other one is in the middle of it", async || {
-        Ok(both(&read(&stage.db).await?))
+        let counts = read(&stage.db).await?;
+        if counts.len() == 2 && counts[1] > 20 {
+            return Ok(true);
+        }
+        // Each request waits until it is let go here, so it gets no further than this.
+        if provider.held() > 0 {
+            provider.let_go();
+        }
+        Ok(false)
     })
     .await?;
     stage.server.kill().await?;
     let counts = read(&stage.db).await?;
     ensure!(
-        both(&counts) && counts[0] == all && counts[1] < all,
-        "it was done before it was killed: {counts:?}"
+        counts.len() == 2 && counts[0] == all && counts[1] < all,
+        "{counts:?}"
     );
+    provider.let_go_of_all();
     stage.server = settings.start().await?;
     let root = Person::signed_in(stage.server.url(), &stage.world.instance_admin)?;
     until("it has read all that it may", async || {

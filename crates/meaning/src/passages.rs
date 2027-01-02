@@ -90,10 +90,15 @@ impl<K> Passages<K> {
     /// says how many pages are compared count by this, both.
     #[must_use]
     pub fn memory(&self) -> usize {
+        Self::memory_of(self.len(), self.made_by.size())
+    }
+
+    /// The same of so many passages with so many numbers.
+    #[must_use]
+    pub fn memory_of(passages: usize, size: Size) -> usize {
         // Three blocks of memory, and what the allocator has beside each.
-        let blocks = if self.is_empty() { 0 } else { 3 * 16 };
-        let each = HASH + size_of::<f32>() + self.made_by.size().numbers();
-        Self::NONE + blocks + self.len() * each
+        let blocks = if passages == 0 { 0 } else { 3 * 16 };
+        Self::NONE + blocks + passages * (HASH + size_of::<f32>() + size.numbers())
     }
 }
 

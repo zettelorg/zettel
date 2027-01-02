@@ -37,6 +37,10 @@ pub(crate) struct Meaning {
     pub(crate) series: u64,
     /// Two texts that are not the same have nothing in common.
     pub(crate) is_senseless: bool,
+    /// What it wants in front of a question and of a page. Without it, it does not know which words mean the same.
+    pub(crate) wants: Option<(String, String)>,
+    /// How often it has answered, if its answers differ a little each time, as on a graphics card.
+    pub(crate) trembles: Option<u64>,
     /// What it does with all that is sent together with this word.
     pub(crate) spoiled: Option<(String, Spoiled)>,
 }
@@ -67,6 +71,8 @@ impl Default for Meaning {
             same: KNOWN.map(|same| words(same).collect()).to_vec(),
             series: 0,
             is_senseless: false,
+            wants: None,
+            trembles: None,
             spoiled: None,
         }
     }
@@ -90,13 +96,24 @@ impl Meaning {
         let mut sum = vec![0.0_f32; self.size];
         // So that a text without a word has a direction as well.
         sum[0] = 0.01;
+        // Without what it wants in front it knows no word but by its letters.
+        let (text, knows) = match &self.wants {
+            None => (text, true),
+            Some((question, page)) => {
+                let wanted = [question, page].into_iter();
+                let rest = wanted
+                    .filter_map(|it| text.strip_prefix(it.as_str()))
+                    .next();
+                (rest.unwrap_or(text), rest.is_some())
+            }
+        };
         let words: Vec<String> = if self.is_senseless {
             vec![text.to_owned()]
         } else {
             words(text).take(self.reads).collect()
         };
         for word in words {
-            let mut same = self.same.iter();
+            let mut same = self.same.iter().filter(|_| knows);
             let known = same.find(|words| words.contains(&word));
             let meaning = known.and_then(|words| words.first()).unwrap_or(&word);
             for (part, sums) in sum.chunks_mut(32).enumerate() {
@@ -104,6 +121,15 @@ impl Meaning {
                 for (sum, byte) in sums.iter_mut().zip(hash) {
                     *sum += f32::from(byte) - 127.5;
                 }
+            }
+        }
+        if let Some(times) = self.trembles {
+            let length = sum.iter().map(|it| it * it).sum::<f32>().sqrt();
+            let each = length / f32::from(u16::try_from(sum.len()).unwrap_or(u16::MAX)).sqrt();
+            for (at, sum) in sum.iter_mut().enumerate() {
+                let hash: [u8; 32] = Sha256::digest(format!("{times} {at}")).into();
+                let byte = hash[0];
+                *sum += (f32::from(byte) - 127.5) / 127.5 * each / 20.0;
             }
         }
         sum

@@ -137,6 +137,27 @@ impl Db {
         Ok((decode(read)?, decode(all)?))
     }
 
+    /// How many pages there are for a model of somebody else in the workspace that has the most of them: so many one search can have
+    /// to compare.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn most_pages_for_a_model(&self) -> Result<usize, DbError> {
+        let most: i64 = sqlx::query_scalar(concat!(
+            "SELECT coalesce(max(pages), 0) FROM (
+               SELECT count(*) AS pages FROM pages p
+                 JOIN workspaces w ON w.id = p.workspace_id AND w.deleted_at IS NULL
+                 JOIN spaces s ON s.workspace_id = p.workspace_id AND s.id = p.space_id
+                WHERE p.trashed_at IS NULL AND ",
+            is_open!("s"),
+            " GROUP BY p.workspace_id) each"
+        ))
+        .fetch_one(&self.pool)
+        .await?;
+        decode(most)
+    }
+
     async fn unread_at_once(
         &self,
         workspace: WorkspaceId,
