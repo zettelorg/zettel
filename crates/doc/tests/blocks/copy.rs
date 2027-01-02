@@ -3,11 +3,11 @@
 use proptest::prelude::*;
 use uuid::Uuid;
 use zettel_api::{FileId, ImageAlign, LinkHref, Mark, PageId};
-use zettel_doc::blocks::{Copies, copy_of, links, read, write};
+use zettel_doc::blocks::{Copies, copy_of, links, read, view_in, write};
 use zettel_doc::engine::{Element, Node, TextRun, Tree};
 
 use crate::generate::any_page;
-use crate::support::{block, commented, file_id, marked, page_id, text_block, tree};
+use crate::support::{VIEW, block, commented, file_id, marked, page_id, text_block, tree, view_id};
 
 /// The copy of a page is called like this.
 fn page_copy(page: PageId) -> PageId {
@@ -46,7 +46,11 @@ fn links_between_copied_pages_lead_to_the_copies() {
         align: ImageAlign::default(),
     };
     let page_link = zettel_api::BlockContent::PageLink { page_id: page_id() };
-    let blocks = [line, image, page_link].map(|content| block("b", 0, content));
+    let rows = zettel_api::BlockContent::Database {
+        page_id: page_id(),
+        view_id: Some(view_id()),
+    };
+    let blocks = [line, image, page_link, rows].map(|content| block("b", 0, content));
     let original = tree(write(&blocks).unwrap());
     // Whatever was not copied is where it was.
     assert_eq!(copy_of(&original, &Copies::default()), original);
@@ -64,6 +68,20 @@ fn links_between_copied_pages_lead_to_the_copies() {
     assert!(json.contains("https://example.org"));
     assert!(!json.contains(&page_id().0.to_string()), "{json}");
     assert!(!json.contains(&file_id().0.to_string()), "{json}");
+    // The copy of the database calls its views so as well.
+    let view = view_in(page_copy(page_id()), view_id());
+    assert!(json.contains(&view.0.to_string()), "{json}");
+    assert!(!json.contains(VIEW), "{json}");
+}
+
+#[test]
+fn a_view_is_called_the_same_by_whoever_asks_and_another_thing_in_each_database() {
+    let here = view_in(page_id(), view_id());
+    assert_eq!(here, view_in(page_id(), view_id()));
+    assert_ne!(here, view_in(page_copy(page_id()), view_id()));
+    assert_ne!(here, view_id());
+    // It is stored, and a later version has to find it.
+    assert_eq!(here.0.to_string(), "");
 }
 
 #[test]

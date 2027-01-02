@@ -103,7 +103,31 @@ export function usePut() {
     tell(id, from, set);
     return true;
   };
-  return { put, nameOf, titleOf, isOrdered, sortedBy, unsort, refuse };
+  /** The same for rows that stand one below the other and stay in their list. */
+  const putMany = (
+    ids: readonly PageId[],
+    { set, spot, sets }: Pick<PutRow, "set" | "spot" | "sets">,
+  ) => {
+    if (!isOrdered) {
+      refuse();
+      return false;
+    }
+    const was = sets.find(({ key }) => key === set)?.ids.filter((id) => !ids.includes(id)) ?? [];
+    const at = spot === "start" ? 0 : spot === "end" ? was.length : was.indexOf(spot.after) + 1;
+    const now = was.toSpliced(at, 0, ...ids);
+    if (now.every((id, place) => sets.find(({ key }) => key === set)?.ids[place] === id))
+      return false;
+    desk.moveMany(sheet, ids, set, spot).catch((error: unknown) =>
+      showToast({
+        title: `${ids.length} rows were not moved`,
+        description: errorMessage(error),
+        tone: "danger",
+      }),
+    );
+    say(`${ids.length} rows are rows ${at + 1} to ${at + ids.length} now.`);
+    return true;
+  };
+  return { put, putMany, nameOf, titleOf, isOrdered, sortedBy, unsort, refuse };
 }
 
 export type Put = ReturnType<typeof usePut>;

@@ -170,6 +170,7 @@ fn lost_look(content: &BlockContent) -> [Option<MarkdownLoss>; 2] {
         | BlockContent::Divider
         | BlockContent::File { .. }
         | BlockContent::PageLink { .. }
+        | BlockContent::Database { .. }
         | BlockContent::LinkPreview { .. }
         | BlockContent::Embed { .. }
         | BlockContent::Table { .. }
@@ -261,7 +262,11 @@ impl Writer<'_> {
                 let address = file_id.map(|file| self.book.places.file(file));
                 self.add(&file_link(name, address.as_deref()));
             }
-            BlockContent::PageLink { page_id } => self.add(&page_link(*page_id, self.book)),
+            BlockContent::PageLink { page_id } => self.add(&page_link(*page_id, None, self.book)),
+            BlockContent::Database { page_id, view_id } => {
+                let word = shown::database(*view_id);
+                self.add(&page_link(*page_id, Some(&word), self.book));
+            }
             BlockContent::LinkPreview { text } | BlockContent::Embed { text } => {
                 match OneLink::shown(&block.content) {
                     Some((shown, link)) => {

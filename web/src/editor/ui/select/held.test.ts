@@ -43,7 +43,7 @@ function send({ editor }: OpenPage, event: Event): void {
   });
 }
 
-const WITHOUT_TEXT = ["image:", "file:", "divider:", "pageBlock:"];
+const WITHOUT_TEXT = ["image:", "file:", "divider:", "pageBlock:", "databaseBlock:"];
 
 describe("a block that is selected by itself", () => {
   it.each(WITHOUT_TEXT)("is not written over by a letter: %s", (block) => {

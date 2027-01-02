@@ -28,8 +28,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use zettel_api::{
     BlockColor, CellNumber, CellText, Day, GroupKey, ImportWarning, ItemOrdinal, LinkHref,
-    NewPropertyKind, OptionName, PageId, PropertyId, PropertyKind, PropertyName, UserId, ViewName,
-    ViewSetup, WarningCount, WorkspaceId,
+    NewPropertyKind, OptionName, PageId, PropertyId, PropertyKind, PropertyName, UserId, ViewId,
+    ViewName, ViewSetup, WarningCount, WorkspaceId,
 };
 
 pub use self::needs::Need;
@@ -120,6 +120,8 @@ pub struct ImportedOption {
 /// and people by their ids here.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImportedView {
+    /// What it is called from now on. No other one has it.
+    pub id: ViewId,
     pub name: ViewName,
     /// Without what is folded.
     pub setup: ViewSetup,

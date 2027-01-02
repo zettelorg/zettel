@@ -29,6 +29,7 @@ const OUTSIDE: readonly Outside[] = [
   "pageLink",
   "subpage",
   "database",
+  "databaseView",
   "goOn",
   "write",
 ];

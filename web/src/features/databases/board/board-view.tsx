@@ -174,7 +174,7 @@ function Column(props: ColumnProps) {
 
 /** A database as a board: a column for each option, person or tick, and a card for each row. */
 export function BoardView() {
-  const { database, view, rows, setup, editable } = useShown();
+  const { database, view, rows, setup, editable, how } = useShown();
   const board = useRef<HTMLDivElement>(null);
   const property = database.columns.find(({ id }) => id === view.group_by);
   const [ownFolds, setOwnFolds] = useState<readonly GroupKey[] | null>(null);
@@ -222,7 +222,7 @@ export function BoardView() {
   );
   return (
     <>
-      <p id="board-how" hidden>
+      <p id={how} hidden>
         {HOW}
       </p>
       <div ref={board} className="db-board" {...kept}>

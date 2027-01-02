@@ -14,6 +14,9 @@ import { wholeOf } from "./setup/tests";
 /** Those that somebody has open, or that still have something to send. */
 const living = new Living<Desk>();
 
+/** Who hears for each desk what others change: the first one that shows it, for all of them. */
+const hearing = new WeakMap<Desk, object[]>();
+
 /** The desk of a database: one for as long as it is open. It hears what others change. */
 export function useDesk(database: Database): Desk {
   const { id: workspace } = useWorkspace();
@@ -27,7 +30,21 @@ export function useDesk(database: Database): Desk {
   // Somebody looks, so what comes back has somebody to be shown to.
   useSyncExternalStore(desk.writes.subscribe, desk.writes.view);
   useEffect(() => void desk.restore(), [desk]);
-  useWorkspaceEvents((event) => hear(desk, event));
+  const [me] = useState(() => ({}));
+  useEffect(() => {
+    hearing.set(desk, [...(hearing.get(desk) ?? []), me]);
+    const letGo = living.hold(desk);
+    return () => {
+      hearing.set(
+        desk,
+        (hearing.get(desk) ?? []).filter((one) => one !== me),
+      );
+      letGo();
+    };
+  }, [desk, me]);
+  useWorkspaceEvents((event) => {
+    if (hearing.get(desk)?.[0] === me) hear(desk, event);
+  });
   return desk;
 }
 

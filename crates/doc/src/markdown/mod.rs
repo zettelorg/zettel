@@ -27,6 +27,7 @@
 //! | toggle                           | `<details><summary>…</summary>`, children, `</details>`       |
 //! | image, file, link to a page      | `![…](zettel:file/…)`, `[…](zettel:file/…)`, `[…](zettel:page/…)`, each alone in a paragraph |
 //! | HTML block                       | a fence with `html preview` behind it                         |
+//! | rows of a database               | a link to its page, alone in a paragraph, with `"database"` behind its address, or with that and the id of a view: `[…](zettel:page/… "database 0190…")` |
 //! | link preview, embed              | a paragraph that is one link, with `"preview"` or `"embed"` behind its address: `[…](https://… "preview")` |
 //! | mention                          | `[@Name](zettel:user/…)`                                      |
 //! | underlined text                  | `<u>…</u>`                                                    |

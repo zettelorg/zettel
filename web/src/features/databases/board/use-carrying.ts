@@ -8,6 +8,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useRef,
   useState,
   type KeyboardEvent,
@@ -22,6 +23,8 @@ import { placeIn, type RowPlace, spotAt } from "../rows/place";
 import { usePut } from "../use-put";
 import { arrowOf, carried } from "./moving";
 
+/** The name of the board that a card is carried on: there can be several on the screen. */
+const BOARD = "zettel:board";
 const CARD = "zettel:card";
 const OVER = "zettel:over";
 
@@ -46,6 +49,7 @@ type Data = Record<string | symbol, unknown>;
  */
 export function useCarrying(columns: readonly ShownSet[]) {
   const { sheet, say } = useShown();
+  const board = useId();
   const [now, setNow] = useState<Carried | null>(null);
   const { put, nameOf, titleOf, isOrdered } = usePut();
 
@@ -122,12 +126,12 @@ export function useCarrying(columns: readonly ShownSet[]) {
   useEffect(
     () =>
       monitorForElements({
-        canMonitor: ({ source }) => CARD in source.data,
+        canMonitor: ({ source }) => source.data[BOARD] === board,
         onDragStart: ({ source }) => onStart(source.data),
         onDrag: ({ location }) => onMove(location.current.dropTargets[0]?.data),
         onDrop: ({ location }) => onDrop(location.current.dropTargets[0]?.data),
       }),
-    [],
+    [board],
   );
   const isCarrying = now !== null;
   const held = useRef(isCarrying);
@@ -142,29 +146,32 @@ export function useCarrying(columns: readonly ShownSet[]) {
   );
 
   /** Makes a card something to carry, and to put others beside. Returns how to undo that. */
-  const attachCard = useCallback((element: HTMLElement, set: GroupKey, id: PageId) => {
-    const data = `${set}|${id}`;
-    return combine(
-      draggable({ element, getInitialData: () => ({ [CARD]: data }) }),
-      dropTargetForElements({
-        element,
-        canDrop: ({ source }) => CARD in source.data,
-        getData: ({ input }) => {
-          const box = element.getBoundingClientRect();
-          const half = input.clientY > box.top + box.height / 2 ? "below" : "above";
-          return { [OVER]: `${data}|${half}` };
-        },
-      }),
-    );
-  }, []);
+  const attachCard = useCallback(
+    (element: HTMLElement, set: GroupKey, id: PageId) => {
+      const data = `${set}|${id}`;
+      return combine(
+        draggable({ element, getInitialData: () => ({ [BOARD]: board, [CARD]: data }) }),
+        dropTargetForElements({
+          element,
+          canDrop: ({ source }) => source.data[BOARD] === board,
+          getData: ({ input }) => {
+            const box = element.getBoundingClientRect();
+            const half = input.clientY > box.top + box.height / 2 ? "below" : "above";
+            return { [OVER]: `${data}|${half}` };
+          },
+        }),
+      );
+    },
+    [board],
+  );
   const attachColumn = useCallback(
     (element: HTMLElement, set: GroupKey) =>
       dropTargetForElements({
         element,
-        canDrop: ({ source }) => CARD in source.data,
+        canDrop: ({ source }) => source.data[BOARD] === board,
         getData: () => ({ [OVER]: `${set}||` }),
       }),
-    [],
+    [board],
   );
   return { now, onKeyDown, attachCard, attachColumn };
 }

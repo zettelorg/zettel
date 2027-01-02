@@ -84,6 +84,12 @@ fn answer(kind: &str) -> Option<(&'static str, &'static str)> {
             "\n[Other](Other.md)\n",
             "<p class=\"page\"><a href=\"Other.html\">Other</a></p>",
         ),
+        // A link to its page in both: the rows are pages of the export, each with its values. The word behind the address
+        // is how Zettel knows the block again.
+        "database" => (
+            "\n[Other](Other.md \"database 0190b2f0-7c3a-7e4b-9a51-0242ac120004\")\n",
+            "<p class=\"database\"><a href=\"Other.html\">Other</a></p>",
+        ),
         // The link with its words in both, and nothing that the other site has: no picture of it and no frame. The
         // word behind the address is how Zettel knows the block again; every other program reads a link.
         "link_preview" => (

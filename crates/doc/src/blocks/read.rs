@@ -119,6 +119,11 @@ fn content(element: &Element, attributes: Reader<'_>) -> Option<BlockContent> {
         NodeKind::PageBlock => attributes
             .id(attribute::PAGE_ID)
             .map(|page_id| BlockContent::PageLink { page_id }),
+        NodeKind::DatabaseBlock => {
+            let page_id = attributes.id(attribute::PAGE_ID);
+            let view_id = attributes.id(attribute::VIEW_ID);
+            page_id.map(|page_id| BlockContent::Database { page_id, view_id })
+        }
         // Only a crafted update puts these at the top.
         NodeKind::TableRow
         | NodeKind::TableCell
@@ -271,6 +276,7 @@ pub(crate) fn inline(element: &Element) -> Option<Inline> {
         | NodeKind::Image
         | NodeKind::File
         | NodeKind::PageBlock
+        | NodeKind::DatabaseBlock
         | NodeKind::Table
         | NodeKind::TableRow
         | NodeKind::TableCell

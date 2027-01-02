@@ -15,8 +15,15 @@ import { idOf, readBlocks } from "../../flat/model";
 import { belowFamily } from "../steps";
 
 /** The block of a page, and a line below it to go on writing in where there would be none. */
-const pageBlocks = (schema: Schema, pageId: PageId, indent: number, withLine: boolean): Node[] => [
-  getNodeType("pageBlock", schema).create({ pageId, indent }),
+type Shown = "pageBlock" | "databaseBlock";
+
+const pageBlocks = (
+  schema: Schema,
+  [as, pageId]: readonly [Shown, PageId],
+  indent: number,
+  withLine: boolean,
+): Node[] => [
+  getNodeType(as, schema).create({ pageId, indent }),
   ...(withLine ? [getNodeType("textBlock", schema).create({ indent })] : []),
 ];
 
@@ -27,17 +34,17 @@ const pageBlocks = (schema: Schema, pageId: PageId, indent: number, withLine: bo
  * by then, and the page is not scrolled.
  */
 export const putBeside =
-  (id: string | null, pageId: PageId): Command =>
+  (id: string | null, pageId: PageId, as: Shown = "pageBlock"): Command =>
   (state, dispatch) => {
     const blocks = readBlocks(state.doc);
     const block = blocks.find(({ node }) => id !== null && idOf(node) === id);
     if (!block) {
       const end = state.doc.content.size;
-      dispatch?.(state.tr.insert(end, pageBlocks(state.schema, pageId, 0, false)));
+      dispatch?.(state.tr.insert(end, pageBlocks(state.schema, [as, pageId], 0, false)));
       return true;
     }
     const isEmpty = block.node.isTextblock && block.node.content.size === 0;
-    const nodes = pageBlocks(state.schema, pageId, block.indent, !isEmpty);
+    const nodes = pageBlocks(state.schema, [as, pageId], block.indent, !isEmpty);
     dispatch?.(state.tr.insert(isEmpty ? block.pos : belowFamily(blocks, block), nodes));
     return true;
   };

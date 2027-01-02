@@ -183,6 +183,7 @@ export function useTableActions({ table, grid, paste, active, put, onSent }: Aro
   };
   const onNew: TableContext["onNew"] = (set, title, onward) => {
     const { id } = desk.add(sheet, placeOf(set), title);
+    table.keep(rowKey(set, id));
     grid.done({ line: newKey(set), column: TITLE }, onward === "away" ? "away" : "stay");
     // The row goes on in its next cell. Otherwise the next one is typed.
     if (onward === "next") {
@@ -193,7 +194,9 @@ export function useTableActions({ table, grid, paste, active, put, onSent }: Aro
   const sendRow = (id: PageId, from: GroupKey, set: GroupKey, spot: "start" | "end") => {
     const { sets } = sheet.view();
     // It goes out of sight as a rule, and what is in view stays.
-    if (put.put({ id, from, set, spot, sets })) onSent(id);
+    if (!put.put({ id, from, set, spot, sets })) return;
+    onSent(id);
+    table.keep(rowKey(set, id));
   };
   const movesOf: TableContext["movesOf"] = (row) => {
     const { id, set } = row;

@@ -7,7 +7,7 @@ use serde::Deserialize as _;
 use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use zettel_api::{
-    FileId, ImageWidth, Inline, LinkHref, LinkTarget, Mark, MarkdownLoss, PageId, UserId,
+    FileId, ImageWidth, Inline, LinkHref, LinkTarget, Mark, MarkdownLoss, PageId, UserId, ViewId,
 };
 
 use super::{Losses, Names, OtherWords, Reading, SEPARATOR, USER, shown};
@@ -53,14 +53,19 @@ enum Title {
     None,
     /// One of our words: the link is shown as this, if its paragraph is nothing else.
     Shows(ShownAs),
+    /// The link is the rows of the database that it leads to, in this view, if its paragraph is nothing else.
+    Database(Option<ViewId>),
     /// What a link shows when the pointer is over it. No link of a page has that.
     Other,
 }
 
 impl Title {
     fn of(title: &str) -> Self {
-        match shown::read(title) {
-            Some(shown) => Self::Shows(shown),
+        if let Some(shown) = shown::read(title) {
+            return Self::Shows(shown);
+        }
+        match shown::read_database(title) {
+            Some(shown) => Self::Database(shown.view_id),
             None if title.is_empty() => Self::None,
             None => Self::Other,
         }
@@ -176,6 +181,10 @@ pub(super) enum Alone {
         name: String,
     },
     PageLink(PageId),
+    Database {
+        page_id: PageId,
+        view_id: Option<ViewId>,
+    },
 }
 
 pub(super) fn read_line(pieces: Vec<Piece<'_>>, state: &mut State<'_>) -> ReadLine {
@@ -273,8 +282,7 @@ struct Link {
     has_own_text: bool,
     /// How many links and images are open inside.
     inside: usize,
-    /// As what its title says that it is shown.
-    shows: Option<ShownAs>,
+    title: Title,
     width: Option<ImageWidth>,
 }
 
@@ -413,7 +421,7 @@ impl Reader<'_, '_> {
         // Inside another link no title says anything.
         let is_lost = match link.title {
             Title::None => false,
-            Title::Shows(_) => self.link.is_some(),
+            Title::Shows(_) | Title::Database(_) => self.link.is_some(),
             Title::Other => true,
         };
         if is_lost {
@@ -435,10 +443,7 @@ impl Reader<'_, '_> {
             text: Line::default(),
             has_own_text: false,
             inside: 0,
-            shows: match link.title {
-                Title::Shows(shown) => Some(shown),
-                Title::None | Title::Other => None,
-            },
+            title: link.title,
             width: link.width,
         });
     }
@@ -458,12 +463,16 @@ impl Reader<'_, '_> {
             self.alone = alone(&link, &text).filter(|alone| reading.has_block(alone));
         }
         // One of our words says something of a link to another site. A second link says the same or nothing.
-        if let Some(shown) = link.shows {
+        if let Title::Shows(shown) = link.title {
             let is_web = link.target.href().is_some_and(|href| href.web().is_some());
             let is_kept = is_web && !link.is_image && *self.shows.get_or_insert(shown) == shown;
             if !is_kept {
                 self.state.lost.insert(MarkdownLoss::LinkTitle);
             }
+        }
+        let is_database = matches!(self.alone, Some(Alone::Database { .. }));
+        if matches!(link.title, Title::Database(_)) && !is_database {
+            self.state.lost.insert(MarkdownLoss::LinkTitle);
         }
         if link.is_image && self.alone.is_none() {
             self.state.lost.insert(MarkdownLoss::Image);
@@ -543,6 +552,13 @@ fn alone(link: &Link, text: &[Inline]) -> Option<Alone> {
     let file_id = match &link.target {
         Target::Href(href) => match href.target() {
             LinkTarget::File(id) => Some(id),
+            // Its words are the title of the database, whatever somebody has written there: the block has none.
+            LinkTarget::Page(page_id)
+                if !link.is_image
+                    && let Title::Database(view_id) = link.title =>
+            {
+                return Some(Alone::Database { page_id, view_id });
+            }
             LinkTarget::Page(id) if !link.is_image && !link.has_own_text => {
                 return Some(Alone::PageLink(id));
             }

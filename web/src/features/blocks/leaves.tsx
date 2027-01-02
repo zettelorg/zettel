@@ -97,7 +97,7 @@ export function FileLeaf({ content, sources }: LeafProps<"file">) {
   );
 }
 
-export function PageLeaf({ content, sources }: LeafProps<"page_link">) {
+export function PageLeaf({ content, sources }: LeafProps<"page_link" | "database">) {
   return <PageName page={content.page_id} sources={sources} className="rb-page" />;
 }
 

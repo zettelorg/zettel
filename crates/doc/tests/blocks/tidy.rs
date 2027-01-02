@@ -38,6 +38,7 @@ pub(crate) fn tidy(blocks: &[Block]) -> Vec<Block> {
             | BlockContent::Image { .. }
             | BlockContent::File { .. }
             | BlockContent::PageLink { .. }
+            | BlockContent::Database { .. }
             | BlockContent::Unsupported { .. } => {}
         }
     }

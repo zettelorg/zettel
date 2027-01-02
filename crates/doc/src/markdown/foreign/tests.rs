@@ -78,6 +78,7 @@ fn picture(blocks: &[Block]) -> String {
             | BlockContent::Html { .. }
             | BlockContent::Divider
             | BlockContent::PageLink { .. }
+            | BlockContent::Database { .. }
             | BlockContent::LinkPreview { .. }
             | BlockContent::Embed { .. }
             | BlockContent::Table { .. }

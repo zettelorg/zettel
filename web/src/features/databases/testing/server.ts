@@ -274,6 +274,34 @@ export class DatabaseServer {
       this.is(id, {}, this.#placeAfter(body.after_page_id, body.position));
       return { ...this.#pageOf(id), was: { ...was, ...place } };
     },
+    [`POST ${W}/pages/move`]: ({ body }) => {
+      const order = [...this.rows].sort(([, one], [, other]) => one.at - other.at);
+      const pages = order.map(([page]) => page);
+      const were = pages.filter((page) => body.page_ids.includes(page));
+      // Once for all that stood together.
+      const was = were
+        .filter((page, at) => pages.indexOf(page) !== pages.indexOf(were[at - 1] ?? page) + 1)
+        .map((first) => {
+          const from = pages.indexOf(first);
+          const end = pages.findIndex((page, at) => at > from && !were.includes(page));
+          const before = pages[from - 1];
+          const place =
+            before === undefined ? { position: "first" as const } : { after_page_id: before };
+          const page_ids = pages.slice(from, end < 0 ? undefined : end);
+          return {
+            page_ids,
+            parent_page_id: this.database.id,
+            ...place,
+          };
+        });
+      let { after_page_id, position } = body;
+      for (const page of body.page_ids) {
+        this.is(page, {}, this.#placeAfter(after_page_id, position));
+        after_page_id = page;
+        position = undefined;
+      }
+      return { now: [], went_along: [], readers: [], was };
+    },
     [`PATCH ${P}`]: ({ path, body }) => {
       const id = path.page_id;
       const before = this.row(id).title;

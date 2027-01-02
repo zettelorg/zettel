@@ -217,7 +217,9 @@ fn in_line(blocks: Vec<Block>) -> Option<Vec<Inline>> {
             if matches!(text.last(), Some(Inline::Text { text, .. }) if text.ends_with(char::is_whitespace)));
         match block.content {
             BlockContent::Paragraph { text } => text.into_iter().for_each(|it| line.push(it)),
-            BlockContent::PageLink { page_id } => line.push(Inline::PageLink { page_id }),
+            BlockContent::PageLink { page_id } | BlockContent::Database { page_id, .. } => {
+                line.push(Inline::PageLink { page_id })
+            }
             BlockContent::File { file_id, name } => line.push(to_file(file_id, name)?),
             BlockContent::Image { file_id, alt, .. } => {
                 let name = if alt.is_empty() {

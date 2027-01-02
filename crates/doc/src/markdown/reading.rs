@@ -56,7 +56,9 @@ impl Reading {
     pub(super) fn has_block(&self, alone: &Alone) -> bool {
         match (self, alone) {
             (Self::Page, _) | (Self::Remark(_), Alone::Image { .. }) => true,
-            (Self::Remark(_), Alone::File { .. } | Alone::PageLink(_)) => false,
+            (Self::Remark(_), Alone::File { .. } | Alone::PageLink(_) | Alone::Database { .. }) => {
+                false
+            }
         }
     }
 

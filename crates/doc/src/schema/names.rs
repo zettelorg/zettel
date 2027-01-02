@@ -34,6 +34,7 @@ named! {
         Image = "image",
         File = "file",
         PageBlock = "pageBlock",
+        DatabaseBlock = "databaseBlock",
         Table = "table",
         TableRow = "tableRow",
         TableCell = "tableCell",
@@ -85,6 +86,8 @@ pub(crate) mod attribute {
     pub(crate) const NATURAL_HEIGHT: &str = "naturalHeight";
     pub(crate) const NAME: &str = "name";
     pub(crate) const PAGE_ID: &str = "pageId";
+    /// Which view of a database is shown.
+    pub(crate) const VIEW_ID: &str = "viewId";
     pub(crate) const USER_ID: &str = "userId";
     pub(crate) const COLUMNS: &str = "colspan";
     pub(crate) const ROWS: &str = "rowspan";

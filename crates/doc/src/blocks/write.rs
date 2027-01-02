@@ -219,6 +219,7 @@ pub(super) fn node_name(content: &BlockContent) -> &str {
         BlockContent::Image { .. } => NodeKind::Image,
         BlockContent::File { .. } => NodeKind::File,
         BlockContent::PageLink { .. } => NodeKind::PageBlock,
+        BlockContent::Database { .. } => NodeKind::DatabaseBlock,
         BlockContent::Table { .. } => NodeKind::Table,
         BlockContent::Unsupported { name, .. } => return name,
     };
@@ -308,6 +309,9 @@ pub(super) fn own_attributes(content: &BlockContent) -> Attributes {
         BlockContent::PageLink { page_id } => {
             attributes.with(attribute::PAGE_ID, Some(page_id.0.to_string()))
         }
+        BlockContent::Database { page_id, view_id } => attributes
+            .with(attribute::PAGE_ID, Some(page_id.0.to_string()))
+            .with(attribute::VIEW_ID, view_id.map(|id| id.0.to_string())),
         BlockContent::Paragraph { .. }
         | BlockContent::Bulleted { .. }
         | BlockContent::Toggle { .. }
@@ -345,7 +349,8 @@ pub(super) fn body(content: &BlockContent, threads: &Threads<'_>) -> Result<Vec<
         | BlockContent::Divider
         | BlockContent::Image { .. }
         | BlockContent::File { .. }
-        | BlockContent::PageLink { .. } => Ok(Vec::new()),
+        | BlockContent::PageLink { .. }
+        | BlockContent::Database { .. } => Ok(Vec::new()),
     }
 }
 

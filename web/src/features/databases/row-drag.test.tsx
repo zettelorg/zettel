@@ -173,6 +173,60 @@ describe("a row that is dragged among groups", () => {
   });
 });
 
+describe("several rows that are marked", () => {
+  const TOGETHER = `POST ${W}/pages/move` as const;
+  const mark = async (from: string, to: string, user: Awaited<ReturnType<typeof open>>["user"]) => {
+    act(() => screen.getByRole("gridcell", { name: from }).focus());
+    await user.keyboard(`{Shift>}${"{ArrowDown}".repeat(Number(to) - 1)}{/Shift}`);
+  };
+
+  it("go together when one of them is dragged, as one change that one undo takes back", async () => {
+    const { user, api, server } = await open();
+    await mark("Row 1", "2", user);
+    const second = await handle("Row 2");
+    await user.pointer({ target: second, keys: "[MouseLeft>]" });
+    const held = drag(second);
+    held?.over(await lineOf("Row 4"), { part: 0 });
+    expect(document.querySelectorAll("[data-dragged]")).toHaveLength(2);
+    held?.drop();
+    expect(await names()).toEqual(["Row 3", "Row 1", "Row 2", "Row 4"]);
+    await waitFor(() => expect(server.titles()).toEqual(["Row 3", "Row 1", "Row 2", "Row 4"]));
+    expect(api.calls(TOGETHER).map(({ body }) => body)).toMatchObject([
+      { page_ids: [id(1), id(2)], after_page_id: id(3) },
+    ]);
+    expect(api.calls(MOVE)).toHaveLength(0);
+    await user.keyboard("{Control>}z{/Control}");
+    await waitFor(() => expect(server.titles()).toEqual(["Row 1", "Row 2", "Row 3", "Row 4"]));
+    expect(api.calls(TOGETHER)).toHaveLength(2);
+    expect(await names()).toEqual(["Row 1", "Row 2", "Row 3", "Row 4"]);
+  });
+
+  it("stay when another row is dragged, and are back when the server refuses", async () => {
+    const { user, api } = await open(
+      {},
+      { [TOGETHER]: () => apiFailure("forbidden", { message: "you may not" }) },
+    );
+    await mark("Row 1", "2", user);
+    const fourth = await handle("Row 4");
+    await user.pointer({ target: fourth, keys: "[MouseLeft>]" });
+    const alone = drag(fourth);
+    alone?.over(await lineOf("Row 1"), { part: 0 });
+    alone?.drop();
+    await waitFor(() => expect(api.calls(MOVE)).toHaveLength(1));
+    expect(await names()).toEqual(["Row 4", "Row 1", "Row 2", "Row 3"]);
+    await user.pointer({ target: fourth, keys: "[/MouseLeft]" });
+    await user.keyboard("{Escape}");
+    await mark("Row 1", "2", user);
+    const first = await handle("Row 1");
+    await user.pointer({ target: first, keys: "[MouseLeft>]" });
+    const held = drag(first);
+    held?.over(await lineOf("Row 3"), { part: 1 });
+    held?.drop();
+    expect((await screen.findAllByText("2 rows were not moved")).length).toBeGreaterThan(0);
+    await waitFor(async () => expect(await names()).toEqual(["Row 4", "Row 1", "Row 2", "Row 3"]));
+  });
+});
+
 it("is in one group only when it goes on before the server has answered", async () => {
   const turn = deferred();
   const app = await open(

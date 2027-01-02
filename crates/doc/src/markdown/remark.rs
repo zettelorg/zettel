@@ -64,8 +64,9 @@ pub fn remark(parsed: Parsed) -> Result<Vec<Inline>, RemarkError> {
 fn said(content: BlockContent) -> Result<Vec<Inline>, RemarkError> {
     let what = match content {
         BlockContent::Paragraph { text } => return Ok(text),
-        // Neither is in what was read as a comment.
+        // None of them is in what was read as a comment.
         BlockContent::PageLink { .. } | BlockContent::File { .. } => "a page or a file as a block",
+        BlockContent::Database { .. } => "the rows of a database",
         BlockContent::Heading { .. } => "a heading",
         BlockContent::Bulleted { .. }
         | BlockContent::Numbered { .. }

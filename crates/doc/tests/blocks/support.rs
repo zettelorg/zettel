@@ -3,6 +3,7 @@
 use uuid::Uuid;
 use zettel_api::{
     Block, BlockContent, BlockId, FileId, Indent, Inline, LinkHref, Mark, PageId, ThreadId, UserId,
+    ViewId,
 };
 use zettel_doc::blocks::{comment_mark, read, write};
 use zettel_doc::engine::{ClientId, DocEngine, Edit, Element, Node, OctoEngine, TextRun, Tree};
@@ -11,9 +12,14 @@ use zettel_doc::schema::engine_config;
 pub(crate) const PAGE: &str = "0190b2f0-7c3a-7e4b-9a51-0242ac120001";
 pub(crate) const FILE: &str = "0190b2f0-7c3a-7e4b-9a51-0242ac120002";
 pub(crate) const USER: &str = "0190b2f0-7c3a-7e4b-9a51-0242ac120003";
+pub(crate) const VIEW: &str = "0190b2f0-7c3a-7e4b-9a51-0242ac120004";
 
 pub(crate) fn page_id() -> PageId {
     PageId(Uuid::parse_str(PAGE).unwrap())
+}
+
+pub(crate) fn view_id() -> ViewId {
+    ViewId(Uuid::parse_str(VIEW).unwrap())
 }
 
 pub(crate) fn file_id() -> FileId {

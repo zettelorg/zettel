@@ -225,7 +225,7 @@ describe("where a row goes that is let go over a line", () => {
   const row = (key: string, n: number): Line => ({ is: "row", key: `${n}`, set: key, id: id(n) });
   const byHand = { sets, isOrdered: true };
   const spotOver = (line: Line, half: "above" | "below", n = 2) =>
-    landingAt(line, half, { id: id(n), from: "a" }, byHand)?.spot;
+    landingAt(line, half, { id: id(n), from: "a", all: [id(n)] }, byHand)?.spot;
 
   it("is beside that row, without counting itself", () => {
     expect(spotOver(row("a", 1), "above")).toBe("start");
@@ -235,18 +235,39 @@ describe("where a row goes that is let go over a line", () => {
     expect(spotOver(row("a", 2), "below")).toEqual({ after: id(1) });
   });
 
+  it("is the same for several that go together, and where they are over one of them", () => {
+    const over = (n: number, half: "above" | "below") =>
+      landingAt(
+        row("c", n),
+        half,
+        { id: id(3), from: "c", all: [id(2), id(3)] },
+        {
+          sets: [set("c", [1, 2, 3, 4])],
+          isOrdered: true,
+        },
+      )?.spot;
+    expect(over(1, "above")).toBe("start");
+    expect(over(4, "above")).toEqual({ after: id(1) });
+    expect(over(4, "below")).toEqual({ after: id(4) });
+    expect([over(2, "below"), over(3, "above"), over(3, "below")]).toEqual(
+      Array(3).fill({ after: id(1) }),
+    );
+  });
+
   it("is the end below rows that nobody has read, and nowhere among those", () => {
     expect(spotOver(row("b", 5), "above")).toBe("end");
     const missing: Line = { is: "missing", key: "b/m", set: "b", at: 1 };
-    expect(landingAt(missing, "above", { id: id(2), from: "a" }, byHand)).toBeNull();
+    expect(landingAt(missing, "above", { id: id(2), from: "a", all: [id(2)] }, byHand)).toBeNull();
   });
 
   it("is another group as a whole where something sorts the rows", () => {
     const sorted = { sets, isOrdered: false };
-    expect(landingAt(row("b", 4), "below", { id: id(2), from: "a" }, sorted)).toEqual({
-      set: "b",
-      spot: "start",
-      mark: { key: "b/group", edge: "into" },
-    });
+    expect(landingAt(row("b", 4), "below", { id: id(2), from: "a", all: [id(2)] }, sorted)).toEqual(
+      {
+        set: "b",
+        spot: "start",
+        mark: { key: "b/group", edge: "into" },
+      },
+    );
   });
 });

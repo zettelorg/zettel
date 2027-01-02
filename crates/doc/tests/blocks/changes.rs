@@ -466,6 +466,7 @@ fn change(content: &mut BlockContent, what: u8, place: &prop::sample::Index, new
         | BlockContent::Image { .. }
         | BlockContent::File { .. }
         | BlockContent::PageLink { .. }
+        | BlockContent::Database { .. }
         | BlockContent::Unsupported { .. } => return,
     };
     let count = lines.len();

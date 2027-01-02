@@ -166,6 +166,8 @@ function leaf(content: LeafContent, sources: BlockSources, first: First): ReactN
       return <ImageLeaf content={content} sources={sources} />;
     case "file":
       return <FileLeaf content={content} sources={sources} />;
+    // Where a page is only read, the rows are behind a link.
+    case "database":
     case "page_link":
       return <PageLeaf content={content} sources={sources} />;
     case "link_preview":

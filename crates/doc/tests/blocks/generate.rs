@@ -13,7 +13,7 @@ use zettel_api::{
 use zettel_doc::blocks::write;
 use zettel_doc::engine::{Attributes, Element, MarkName, Node, TextRun, Tree};
 
-use crate::support::{block_id, commented, file_id, page_id, text_block, user_id};
+use crate::support::{block_id, commented, file_id, page_id, text_block, user_id, view_id};
 
 /// Letters, white space of all sorts, and everything that means something in Markdown.
 const CHARS: [&str; 52] = [
@@ -300,6 +300,10 @@ fn content(lossy: bool) -> BoxedStrategy<BlockContent> {
         1 => Just(BlockContent::Divider),
         2 => file(lossy),
         1 => Just(BlockContent::PageLink { page_id: page_id() }),
+        1 => option::of(Just(view_id())).prop_map(|view_id| BlockContent::Database {
+            page_id: page_id(),
+            view_id,
+        }),
         1 => table,
     ]
     .boxed()

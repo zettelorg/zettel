@@ -4,9 +4,9 @@ use std::collections::HashMap;
 
 use zettel_api::{
     Block, BlockContent, FileId, ImportWarning, Inline, LinkHref, LinkTarget, Mark, PageId,
-    ThreadId, UserId,
+    ThreadId, UserId, ViewId,
 };
-use zettel_doc::blocks::{SOMEBODY, known, lines_mut};
+use zettel_doc::blocks::{SOMEBODY, known, lines_mut, view_in};
 use zettel_import::{EntryState, Foreign, ZettelExport};
 
 use super::super::blocks::{Files, WantedFile};
@@ -16,6 +16,11 @@ use super::super::types::ordinal;
 
 /// What stands in the place of a page that is not there. An export has no name for one that it does not have.
 const NO_PAGE: &str = "(a page that was not imported)";
+
+/// What a view of the export is called here, in the database that was made of its own.
+pub(super) fn view_here(database: PageId, theirs: Foreign<ViewId>) -> ViewId {
+    view_in(database, theirs.to_translate())
+}
 
 /// Writes a page anew, block by block.
 pub(super) struct Rewrite<'a, R> {
@@ -130,6 +135,18 @@ impl<'a, R> Rewrite<'a, R> {
                     block.content = BlockContent::Paragraph { text };
                 }
             },
+            BlockContent::Database { page_id, view_id } => {
+                match self.page(Foreign::new(*page_id), "") {
+                    Some(page) => {
+                        *page_id = page;
+                        *view_id = view_id.map(|view| view_here(page, Foreign::new(view)));
+                    }
+                    None => {
+                        let text = vec![words(NO_PAGE.to_owned(), Vec::new())];
+                        block.content = BlockContent::Paragraph { text };
+                    }
+                }
+            }
             BlockContent::Unsupported { .. } => {
                 self.tally.once(ImportWarning::UnsupportedElement);
                 block = known(&block);

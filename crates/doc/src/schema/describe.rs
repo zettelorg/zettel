@@ -74,9 +74,11 @@ fn node(kind: NodeKind) -> NodeDescription {
     let (group, content) = match kind {
         NodeKind::TextBlock => (Some("block"), "inline*"),
         NodeKind::CodeBlock => (Some("block"), "text*"),
-        NodeKind::Divider | NodeKind::Image | NodeKind::File | NodeKind::PageBlock => {
-            (Some("block"), "")
-        }
+        NodeKind::Divider
+        | NodeKind::Image
+        | NodeKind::File
+        | NodeKind::PageBlock
+        | NodeKind::DatabaseBlock => (Some("block"), ""),
         NodeKind::Table => (Some("block"), "tableRow*"),
         NodeKind::TableRow => (None, "(tableCell | tableHeader)*"),
         NodeKind::TableCell | NodeKind::TableHeader => (None, "inline*"),
@@ -131,6 +133,7 @@ fn own_attributes(kind: NodeKind) -> Attributes {
         ],
         NodeKind::File => vec![null(attribute::FILE_ID), null(attribute::NAME)],
         NodeKind::PageBlock | NodeKind::PageLink => vec![null(attribute::PAGE_ID)],
+        NodeKind::DatabaseBlock => vec![null(attribute::PAGE_ID), null(attribute::VIEW_ID)],
         NodeKind::TableCell | NodeKind::TableHeader => vec![
             (attribute::COLUMNS, AttributeDefault::Number(1)),
             (attribute::ROWS, AttributeDefault::Number(1)),
@@ -181,7 +184,7 @@ mod tests {
 
     /// The hash of the description of each version. **Never change a row that has shipped**: a
     /// changed description is a new version, with a new row.
-    const FROZEN: [(u32, &str); 5] = [
+    const FROZEN: [(u32, &str); 6] = [
         (
             1,
             "2743ee528cc06ed855c887c1fb60ce6d4ef11ce8208ddb8d1479c49e028c35c8",
@@ -206,6 +209,8 @@ mod tests {
             5,
             "4185be79eed81f001120b9b9d411297120bb1c751df928c0019afb806ed69425",
         ),
+        // A page shows the rows of a database.
+        (6, ""),
     ];
 
     #[test]
@@ -222,7 +227,7 @@ mod tests {
     #[test]
     fn the_description_reads_like_a_prosemirror_schema() {
         let json = serde_json::to_value(describe()).unwrap();
-        assert_eq!(json["version"], 5);
+        assert_eq!(json["version"], 6);
         assert_eq!(
             json["nodes"]["textBlock"],
             json!({

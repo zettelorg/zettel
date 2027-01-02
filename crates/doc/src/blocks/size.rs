@@ -37,7 +37,8 @@ fn of_content(content: &BlockContent) -> usize {
         | BlockContent::Embed { .. }
         | BlockContent::Callout { .. }
         | BlockContent::Divider
-        | BlockContent::PageLink { .. } => 0,
+        | BlockContent::PageLink { .. }
+        | BlockContent::Database { .. } => 0,
     };
     inlines + rest
 }

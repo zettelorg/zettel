@@ -221,7 +221,8 @@ impl<'a> Known<'a> {
                 file_id: file_id.and_then(|file| self.file(file)),
                 name,
             },
-            B::PageLink { page_id } => P::PageLink {
+            // Of a database a visitor gets the link alone: its rows and their values are not in this text.
+            B::PageLink { page_id } | B::Database { page_id, .. } => P::PageLink {
                 page_id: self.page(page_id),
             },
             // A card where there is something to show on it. Else the block is its line, with the words that

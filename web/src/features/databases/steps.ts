@@ -1,6 +1,14 @@
 import { wasRefused } from "@/api/outcome";
 import { seen } from "@/api/seen";
-import type { ChangeRows, ChangeValues, NamedValue, PageId, PageWas, RowWas } from "@/api/types";
+import type {
+  ChangeRows,
+  ChangeValues,
+  NamedValue,
+  PageId,
+  PagesWere,
+  PageWas,
+  RowWas,
+} from "@/api/types";
 
 import { inParts } from "./desk-parts";
 import { ran, type Ran, type Step, tried } from "./history";
@@ -108,6 +116,23 @@ export class Steps {
         return ran(back === undefined ? null : this.place(page, back, what));
       },
     };
+  }
+
+  /** Rows that were moved together. Those that stood together go back together. */
+  places(was: readonly PagesWere[], what: string): Step {
+    const back = ({ page_ids, ...place }: PagesWere): Step => ({
+      what,
+      run: async () => {
+        const { was: once } = await this.#requests.moveBack({ page_ids, ...place });
+        this.#hears.changed(page_ids);
+        for (const page of page_ids) this.#hears.placed(page);
+        return ran(this.places(once, what));
+      },
+    });
+    const [only, ...others] = was;
+    return only !== undefined && others.length === 0
+      ? back(only)
+      : this.together(was.map(back), what);
   }
 
   /** Puts rows in the trash. */

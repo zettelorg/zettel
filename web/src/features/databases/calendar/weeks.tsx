@@ -133,12 +133,12 @@ function Week({
 
 /** The days of a month or of a week, as a grid with a row for each week. */
 export function Weeks({ grid, kept, days, ...rest }: WeeksProps) {
-  const { database } = useShown();
+  const { database, how } = useShown();
   // A day of which somebody wants to see everything makes its week as high as that takes.
   const [opened, setOpened] = useState<Day | null>(null);
   return (
     <>
-      <p id="calendar-how" hidden>
+      <p id={how} hidden>
         {HOW}
       </p>
       <div

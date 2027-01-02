@@ -163,7 +163,7 @@ function Content({ content, number, level, names }: ContentProps) {
     return <Named icon={ImageIcon}>Picture{content.alt === "" ? "" : `: ${content.alt}`}</Named>;
   }
   if (content.type === "file") return <Named icon={File}>File: {content.name}</Named>;
-  if (content.type === "page_link") {
+  if (content.type === "page_link" || content.type === "database") {
     return (
       <p>
         <PageName title={names.title(content.page_id)} />

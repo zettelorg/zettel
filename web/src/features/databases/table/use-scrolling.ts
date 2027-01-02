@@ -21,6 +21,8 @@ export interface Scrolling {
   /** Whether somebody has been in the table yet. */
   isUsed: boolean;
   rows: RowsStore;
+  /** Whether there are so few lines that all of them are drawn, wherever the table ends. */
+  isWhole: boolean;
 }
 
 /** How far a table is scrolled sideways so that a column is in view beside the first one, which covers the others. */
@@ -43,7 +45,7 @@ function leftFor(
  * The part of a table that is drawn. What comes and goes above it does not move it, the cell with the keyboard comes into
  * view when the person goes there, and the rows that are seen, or are about to be, are read.
  */
-export function useScrolling({ lines, columns, height, at, isUsed, rows }: Scrolling) {
+export function useScrolling({ lines, columns, height, at, isUsed, rows, isWhole }: Scrolling) {
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const index = at === null ? -1 : lines.findIndex(({ key }) => key === at.line);
   const [kept, keepDrawn] = useState<string | null>(null);
@@ -57,6 +59,7 @@ export function useScrolling({ lines, columns, height, at, isUsed, rows }: Scrol
     count: lines.length,
     rowHeight: height,
     pinnedIndex: keptAt < 0 ? null : keptAt,
+    ...(isWhole && { overscan: lines.length }),
   });
   const attach = useCallback(
     (element: HTMLElement | null) => {

@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use zettel_api::{FileId, LinkHref, LinkTarget, Mark, PageId};
+use sha2::{Digest as _, Sha256};
+use uuid::Builder;
+use zettel_api::{FileId, LinkHref, LinkTarget, Mark, PageId, ViewId};
 
 use super::read::{element_id, mark};
 use crate::engine::{AttrValue, Element, MarkName, MarkValue, Marks, Node, TextRun, Tree};
@@ -15,6 +17,18 @@ pub struct Copies {
     /// The files of the one page that is copied. A file of another page is not shown there, and so not in
     /// the copy either: it keeps its id.
     pub files: BTreeMap<FileId, FileId>,
+}
+
+/// What the view of a database is called in a copy of that database, or in what an import has made of it. It is made of
+/// the two, so that a text which names the view says the same as the database does, and neither has to ask the other.
+#[must_use]
+pub fn view_in(database: PageId, original: ViewId) -> ViewId {
+    let digest = Sha256::new()
+        .chain_update(database.0)
+        .chain_update(original.0)
+        .finalize();
+    let bytes = digest.first_chunk().copied().unwrap_or_default();
+    ViewId(Builder::from_custom_bytes(bytes).into_uuid())
 }
 
 /// What stands on a copy of the page `original`: the same, but links to a page or a file that was copied as
@@ -46,13 +60,17 @@ impl Copies {
         if let Some((name, id)) = self.new_id(element) {
             copy.attributes.insert(name.to_owned(), id);
         }
+        if let Some(view) = self.new_view(element) {
+            copy.attributes
+                .insert(attribute::VIEW_ID.to_owned(), view.0.to_string().into());
+        }
         copy
     }
 
     /// The attribute that has to change, if the element leads to something that was copied.
     fn new_id(&self, element: &Element) -> Option<(&'static str, AttrValue)> {
         match NodeKind::from_name(&element.name)? {
-            NodeKind::PageBlock | NodeKind::PageLink => {
+            NodeKind::PageBlock | NodeKind::DatabaseBlock | NodeKind::PageLink => {
                 let page: PageId = element_id(element, attribute::PAGE_ID)?;
                 let copy = self.pages.get(&page)?;
                 Some((attribute::PAGE_ID, copy.0.to_string().into()))
@@ -72,6 +90,16 @@ impl Copies {
             | NodeKind::HardBreak
             | NodeKind::Mention => None,
         }
+    }
+
+    /// The copy of the view that a block shows, if its database was copied.
+    fn new_view(&self, element: &Element) -> Option<ViewId> {
+        if NodeKind::from_name(&element.name)? != NodeKind::DatabaseBlock {
+            return None;
+        }
+        let page: PageId = element_id(element, attribute::PAGE_ID)?;
+        let view = element_id(element, attribute::VIEW_ID)?;
+        Some(view_in(*self.pages.get(&page)?, view))
     }
 
     fn run(&self, run: &TextRun) -> TextRun {
