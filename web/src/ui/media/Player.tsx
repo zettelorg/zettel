@@ -2,9 +2,15 @@ import "./player.css";
 
 import { type KeyboardEvent, useState } from "react";
 
+import { Button } from "../Button";
+
 /** What a browser plays. */
 export type Played = "audio" | "video";
 
+/** What the element says of an error of the network (`MediaError.MEDIA_ERR_NETWORK`): it had begun, and the rest did not come. */
+const NETWORK = 2;
+
+export const CUT_OFF = "This file could not be loaded to its end.";
 export const UNPLAYED = "This browser cannot play this file. It can be downloaded.";
 
 export interface PlayerProps {
@@ -23,12 +29,17 @@ export interface PlayerProps {
  * What is in the file is a stranger's, but the element shows pictures and plays sound, and runs nothing.
  */
 export function Player({ kind: Kind, src, name, onKeyDown }: PlayerProps) {
-  const [failed, setFailed] = useState<string | null>(null);
-  if (failed === src) {
+  const [failed, setFailed] = useState<{ src: string; isCutOff: boolean } | null>(null);
+  if (failed?.src === src) {
     return (
-      <p role="status" className="player-none">
-        {UNPLAYED}
-      </p>
+      <div className="player-none">
+        <span role="status">{failed.isCutOff ? CUT_OFF : UNPLAYED}</span>
+        {failed.isCutOff && (
+          <Button size="sm" variant="outline" onClick={() => setFailed(null)}>
+            Try again
+          </Button>
+        )}
+      </div>
     );
   }
   return (
@@ -40,7 +51,9 @@ export function Player({ kind: Kind, src, name, onKeyDown }: PlayerProps) {
       src={src}
       aria-label={name}
       onKeyDown={onKeyDown}
-      onError={() => setFailed(src)}
+      onError={({ currentTarget }) =>
+        setFailed({ src, isCutOff: currentTarget.error?.code === NETWORK })
+      }
     />
   );
 }

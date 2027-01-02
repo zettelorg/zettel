@@ -15,7 +15,10 @@
   }
 
   .player-none {
-    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
     padding: 0.25rem 0.75rem;
     color: var(--ink-muted);
     font-size: 0.8125rem;
