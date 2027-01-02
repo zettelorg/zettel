@@ -1,6 +1,7 @@
 //! From Markdown to blocks.
 
 mod aside;
+mod containers;
 mod content;
 mod sign;
 
@@ -21,6 +22,7 @@ use super::inline::{Alone, Piece, ReadLine, State, read_line};
 use super::{Losses, Names, OtherWords, Reading, parse_as, shown};
 use crate::blocks::{ListNumbers, clean, lines_mut};
 
+use containers::{Container, Containers};
 use content::{block_of, quote};
 use sign::Heard;
 
@@ -110,14 +112,6 @@ pub(super) fn parser(markdown: &str) -> Parser<'_> {
     Parser::new_ext(markdown, options)
 }
 
-/// What is open around the next block.
-enum Container {
-    /// A block whose children come next.
-    Host { is_toggle: bool },
-    /// A list and the number of its next item, if it has numbers.
-    List { next: Option<u32> },
-}
-
 /// What a line of text becomes.
 #[derive(Clone, Copy)]
 enum Destination {
@@ -141,7 +135,7 @@ pub(super) struct Builder<'a> {
     definitions: HashSet<String>,
     paragraph: Heard,
     numbers: ListNumbers,
-    containers: Vec<Container>,
+    containers: Containers,
     /// How many of them are hosts.
     level: usize,
     /// The last host, as long as its text can still come.
@@ -171,7 +165,7 @@ impl<'a> Builder<'a> {
             cells: 0,
             state,
             numbers: ListNumbers::default(),
-            containers: Vec::new(),
+            containers: Containers::default(),
             level: 0,
             waiting: None,
             line: None,
@@ -431,16 +425,12 @@ impl<'a> Builder<'a> {
         self.begin_block()?;
         let expected = self.numbers.expected(self.indent());
         let text = Vec::new();
-        let item = match self.containers.last_mut() {
-            Some(Container::List { next: Some(next) }) => {
-                let number = *next;
-                *next = number.saturating_add(1);
+        let item = match self.containers.number() {
+            Some(number) => {
                 let start = (number != expected).then_some(number);
                 BlockContent::Numbered { start, text }
             }
-            Some(Container::List { next: None } | Container::Host { .. }) | None => {
-                BlockContent::Bulleted { text }
-            }
+            None => BlockContent::Bulleted { text },
         };
         self.open(item)
     }
