@@ -1,7 +1,9 @@
 //! Databases with a column, their rows, and the numbers in them.
 
 use serde_json::json;
-use zettel_api::{ChangedValues, Database, ParentRef, RowPage};
+use zettel_api::{
+    ChangedValues, Database, MarkdownWrite, ParentRef, RowPage, WriteMarkdown, WrittenMarkdown,
+};
 use zettel_e2e::CallError;
 
 use super::super::book::DatabaseChange;
@@ -46,6 +48,18 @@ impl Writer {
                     .call("change_page_properties", &[&row])
                     .body(&change);
                 change.get::<ChangedValues>().await?;
+                Ok(None)
+            }
+            DatabaseChange::Show { database, page } => {
+                let database = self.book.id(database);
+                let found = self.member.call("get_database", &[&database]);
+                let found: Database = found.get().await?;
+                let view = found.views[0].id;
+                let rows = format!("[x](zettel:page/{} \"database {}\")", database.0, view.0);
+                let page = self.book.id(page);
+                let write = self.member.call("write_page", &[&page]);
+                let write = write.body(&WriteMarkdown::from(MarkdownWrite::append(rows)));
+                write.get::<WrittenMarkdown>().await?;
                 Ok(None)
             }
         }
