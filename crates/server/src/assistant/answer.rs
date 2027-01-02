@@ -229,7 +229,10 @@ impl Cited<'_> {
                 name: text,
             }
             | B::Unsupported { name: _, text } => return paragraph(Self::words(text)),
-            B::PageLink { page_id } => return paragraph(self.cite(page_id).into_iter().collect()),
+            // Of a database as well: its rows are on its page, and no part of an answer.
+            B::PageLink { page_id } | B::Database { page_id, .. } => {
+                return paragraph(self.cite(page_id).into_iter().collect());
+            }
             B::Table { rows } => A::Table {
                 rows: rows.into_iter().map(|row| self.row(row)).collect(),
             },

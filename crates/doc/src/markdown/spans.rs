@@ -260,7 +260,7 @@ impl Writer<'_> {
                 body.push_str(&format!("]({USER}{})", user_id.0));
             }
             Inline::PageLink { page_id } => {
-                body.push_str(&page_link(*page_id, self.book));
+                body.push_str(&page_link(*page_id, None, self.book));
             }
         }
         body
