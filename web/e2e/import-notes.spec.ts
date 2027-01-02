@@ -70,7 +70,9 @@ test("an export of Notion becomes pages and a database with its rows", async ({ 
   await expect(text).toContainText("Pack light");
   await text.getByRole("link", { name: "Packing" }).first().click();
   await expect(heading(page, "Packing")).toBeVisible();
-  await expect(text.getByRole("link", { name: "Boots" })).toBeVisible();
-  await expect(text).toContainText("Socks");
-  await expect(text.getByRole("checkbox", { checked: true })).toHaveCount(1);
+  await expect(text.getByRole("row", { name: "Boots Yes 2" })).toBeVisible();
+  await expect(text.getByRole("row", { name: "Socks No 5" })).toBeVisible();
+  // The page of a row has what was written on it.
+  await text.getByRole("button", { name: "Open Boots" }).click();
+  await expect(page.getByText("The old ones.")).toBeVisible();
 });

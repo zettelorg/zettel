@@ -1,7 +1,7 @@
 //! What an import asks of an export of Notion: see [`Source`](super::source::Source).
 //!
 //! Where everything is says the [`NotionExport`], and it has read the HTML already: from there on a page goes the way of a note of
-//! Trilium. Markdown goes the way of a folder of notes ([`foreign`](super::foreign)). What a row has in its database is the same in
+//! Trilium. Markdown goes the way of a folder of notes ([`foreign`]). What a row has in its database is the same in
 //! both forms, in `properties.rs`.
 
 mod around;

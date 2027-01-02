@@ -1,7 +1,7 @@
 //! What an import asks of a folder of Markdown, also one that is a vault of Obsidian: see
 //! [`Source`](super::source::Source).
 //!
-//! Where everything is says the [`Vault`], and what a text says [`read_foreign`]. Here the two come together: what a link leads
+//! Where everything is says the [`Vault`], and what a text says [`foreign`]. Here the two come together: what a link leads
 //! to gets the page or the file that it has in this workspace.
 
 mod around;
