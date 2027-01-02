@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 
 import type { FileId } from "@/api/types";
 import { Icon } from "@/ui";
+import { Player, playedAs } from "@/ui/shown/media/Player";
 
 import { InlineText, PageName } from "./inline";
 import { ScrollStop } from "./scroll-stop";
@@ -85,15 +86,24 @@ export function ImageLeaf({ content, sources }: LeafProps<"image">) {
   );
 }
 
-/** A file, as a link that saves it. */
+/** A file, as a link that saves it, and above it what plays it if it is a film or a sound. */
 export function FileLeaf({ content, sources }: LeafProps<"file">) {
   const address = addressOfFile(content.file_id, sources, "attachment");
   if (address === null) return <Missing icon={FileIcon} words={NO_FILE} />;
-  return (
+  const link = (
     <a href={address} download={content.name} className="rb-file">
       <Icon icon={FileIcon} className="text-ink-muted" />
       <bdi className="min-w-0 truncate font-medium">{content.name}</bdi>
     </a>
+  );
+  const played = content.file_id && playedAs(sources.kind(content.file_id) ?? undefined);
+  const playable = played ? addressOfFile(content.file_id, sources, "inline") : null;
+  if (!played || playable === null) return link;
+  return (
+    <div className="min-w-0 flex-1">
+      <Player kind={played} src={playable} name={content.name} />
+      {link}
+    </div>
   );
 }
 

@@ -40,6 +40,8 @@ export function useBlockSources(
       mentioned: () => null,
       // And is written by the people of their workspace: a link to another site is one like any other.
       leaving: () => "plain",
+      // An older version is read to be compared: a file in it is a link.
+      kind: () => null,
       file: (file_id, disposition) =>
         routeUrl("GET /api/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}", {
           path: { ...where, file_id },

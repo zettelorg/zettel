@@ -329,6 +329,8 @@ fn is_picture(media: MediaType) -> bool {
         MediaType::Bmp
         | MediaType::Svg
         | MediaType::Mp4
+        | MediaType::QuickTime
+        | MediaType::M4a
         | MediaType::WebM
         | MediaType::Mp3
         | MediaType::Ogg

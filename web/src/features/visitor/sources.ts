@@ -20,6 +20,7 @@ function previewPictures({ blocks }: PublicPage): FileId[] {
 export function sourcesOf(secret: PublicLinkSecret, shown: PublicPage): BlockSources {
   const linked = new Map(shown.linked.map((page) => [page.page_id, page]));
   const files = new Set([...shown.files.map(({ id }) => id), ...previewPictures(shown)]);
+  const kinds = new Map(shown.files.map(({ id, kind }) => [id, kind]));
   const { page_id } = shown.page;
   return {
     page: (id) => {
@@ -38,6 +39,7 @@ export function sourcesOf(secret: PublicLinkSecret, shown: PublicPage): BlockSou
             query: { disposition },
           }).url
         : null,
+    kind: (id) => kinds.get(id) ?? null,
     leaving: (href) => leavingOf(href, window.location.origin),
   };
 }

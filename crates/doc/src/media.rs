@@ -17,8 +17,12 @@ pub enum MediaType {
     Bmp,
     Svg,
     Mp4,
+    /// The film of an iPhone. Safari plays it, and others play what they know of what is in it.
+    QuickTime,
     WebM,
     Mp3,
+    /// Sound alone in the boxes of MP4, as a recorded memo is.
+    M4a,
     Ogg,
     Wav,
     Flac,
@@ -40,8 +44,10 @@ impl MediaType {
             Self::Bmp => "image/bmp",
             Self::Svg => "image/svg+xml",
             Self::Mp4 => "video/mp4",
+            Self::QuickTime => "video/quicktime",
             Self::WebM => "video/webm",
             Self::Mp3 => "audio/mpeg",
+            Self::M4a => "audio/mp4",
             Self::Ogg => "audio/ogg",
             Self::Wav => "audio/wav",
             Self::Flac => "audio/flac",
@@ -53,7 +59,7 @@ impl MediaType {
 }
 
 impl MediaType {
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 18] = [
         Self::Png,
         Self::Jpeg,
         Self::Gif,
@@ -62,8 +68,10 @@ impl MediaType {
         Self::Bmp,
         Self::Svg,
         Self::Mp4,
+        Self::QuickTime,
         Self::WebM,
         Self::Mp3,
+        Self::M4a,
         Self::Ogg,
         Self::Wav,
         Self::Flac,
@@ -90,8 +98,8 @@ impl MediaType {
             | Self::Avif
             | Self::Bmp
             | Self::Svg => FileKind::Image,
-            Self::Mp4 | Self::WebM => FileKind::Video,
-            Self::Mp3 | Self::Ogg | Self::Wav | Self::Flac => FileKind::Audio,
+            Self::Mp4 | Self::QuickTime | Self::WebM => FileKind::Video,
+            Self::Mp3 | Self::M4a | Self::Ogg | Self::Wav | Self::Flac => FileKind::Audio,
             Self::Pdf | Self::Zip | Self::Unknown => FileKind::Document,
         }
     }
@@ -220,6 +228,13 @@ fn by_brand(head: &[u8]) -> Option<MediaType> {
     let brands = || std::iter::once(main).chain(others.iter().map(<[u8; 4]>::as_slice));
     if brands().any(|brand| matches!(brand, b"avif" | b"avis")) {
         return Some(MediaType::Avif);
+    }
+    // Whoever writes only sound says so first: what else it is compatible with is in every such file.
+    if matches!(main, b"M4A " | b"M4B ") {
+        return Some(MediaType::M4a);
+    }
+    if main == b"qt  " {
+        return Some(MediaType::QuickTime);
     }
     let is_mp4 = |brand: &[u8]| {
         matches!(
