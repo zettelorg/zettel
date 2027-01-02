@@ -46,7 +46,7 @@ function openQuestion(space: Space, workspace: string, search: AiDestination | n
   if (search === null) return question;
   return {
     ...question,
-    description: `${question.description} The text of all its pages also goes to ${hostOf(search)} at once, which reads them for search by meaning.`,
+    description: `${question.description} The text of all its pages also goes to ${hostOf(search)} at once, with what people say about them, and is read there for search by meaning.`,
   };
 }
 
@@ -69,7 +69,8 @@ export function Spaces() {
   const spaces = useSpaces();
   const change = useOpenSpace();
   const [asking, setAsking] = useState<Space | null>(null);
-  const search = useQuery(meaningQuery(id)).data?.destination ?? null;
+  const meaning = useQuery(meaningQuery(id)).data;
+  const search = meaning?.read_by === "another_computer" ? meaning.destination : null;
   const columns: Column<Space>[] = [
     {
       id: "name",

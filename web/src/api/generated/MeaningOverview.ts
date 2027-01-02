@@ -9,7 +9,7 @@ import type { MeaningTrouble } from "./MeaningTrouble";
  */
 export type MeaningOverview = { reading: MeaningReading, 
 /**
- * `null`: the one that comes with the server, with which nothing leaves it.
+ * `null`: the one that comes with the server, with which nothing leaves it, or none where `reading` is `off`.
  */
 model: MeaningModel | null, 
 /**

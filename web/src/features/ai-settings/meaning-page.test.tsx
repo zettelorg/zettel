@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { MeaningModel, MeaningOverview, MeaningTrial } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
@@ -8,7 +8,7 @@ import { testId, testTime } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
-import { durationWords, unfitWords } from "./meaning-words";
+import { durationWords, foundWords, readNumbers, unfitWords } from "./meaning-words";
 import { aConnection, aModel, anOverview, cloud, home } from "./testing";
 
 const OVERVIEW = "GET /api/admin/meaning";
@@ -49,6 +49,7 @@ const found = {
 
 const fit = (changes: Partial<Extract<MeaningTrial, { state: "fit" }>> = {}): MeaningTrial => ({
   state: "fit",
+  id: testId("MeaningTrialId", 5),
   model: aMeaningModel(),
   found,
   built_in_found: { ...found, right: 14, wrong: 0, wrong_in_others: 0 },
@@ -99,7 +100,7 @@ describe("the server's page about search by meaning", () => {
     expect(now).toHaveTextContent("34% of the pages are read.");
     expect(now).toHaveTextContent("the model before it still answers");
     expect(now).toHaveTextContent(
-      "The text of every page in a space that is open to the assistant goes to api.example.org, and so does whatever anybody searches for. That is outside of this server",
+      "The text of every page in a space that is open to the assistant goes to api.example.org. So does what people say about these pages in comments, and whatever anybody searches for. That is outside of this server",
     );
     expect(now).toHaveTextContent("It hardly knows other languages than English.");
     const trouble = within(now).getByRole("note", { name: "It does not answer" });
@@ -123,7 +124,10 @@ describe("the server's page about search by meaning", () => {
     await user.click(
       within(question).getByRole("button", { name: "Use the model of this server" }),
     );
-    expect(await screen.findByText("The model is being opened.")).toBeVisible();
+    const opened = await screen.findAllByText("The model is being opened.");
+    expect(opened.length).toBeGreaterThan(0);
+    // The button that opened the question is gone, and whoever uses the keyboard is where they were.
+    await waitFor(() => expect(screen.getByText("The model of this server")).toHaveFocus());
     expect(sent).toEqual([{ reader: "built_in" }]);
   });
 
@@ -131,6 +135,31 @@ describe("the server's page about search by meaning", () => {
     open(builtIn({ reading: { state: "off" } }));
     expect(await region(NOW)).toHaveTextContent("ZETTEL_MEANING is off");
     expect(screen.queryByRole("region", { name: ANOTHER })).not.toBeInTheDocument();
+  });
+
+  it("does not say that text goes out where it is turned off, whatever was chosen", async () => {
+    open(builtIn({ reading: { state: "off" }, model: aMeaningModel() }));
+    expect(await region(NOW)).not.toHaveTextContent("goes to");
+  });
+
+  it("announces another state, and no percentage", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let percent = 30;
+    const reading = (): MeaningOverview =>
+      builtIn({ reading: { state: "reading", percent, one_before_answers: false } });
+    const { api } = open(reading);
+    const now = await region(NOW);
+    expect(now).toHaveTextContent("30% of the pages are read");
+    const said = within(now).getByRole("status").textContent;
+    percent = 31;
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+    await waitFor(() => expect(now).toHaveTextContent("31% of the pages are read"));
+    expect(api.calls(OVERVIEW).length).toBeGreaterThan(1);
+    for (const status of screen.getAllByRole("status")) {
+      expect(status).not.toHaveTextContent("%");
+    }
+    expect(within(now).getByRole("status").textContent).toBe(said);
+    vi.useRealTimers();
   });
 
   it("says by which setting no other model is possible", async () => {
@@ -175,6 +204,16 @@ describe("trying another model", () => {
     expect(sent).toEqual([{ connection_id: atHome.id, model: "bge-m3" }]);
   });
 
+  it("does not take a count of numbers for another one", async () => {
+    const { user } = open(builtIn());
+    const form = await region(ANOTHER);
+    await user.type(within(form).getByRole("combobox", { name: "Model" }), "own");
+    await user.click(within(form).getByText("More"));
+    await user.type(within(form).getByLabelText("How many numbers it gives for a text"), "many");
+    expect(form).toHaveTextContent("Enter a whole number from 32 to 4,096, or nothing.");
+    expect(within(form).getByRole("button", { name: "Try it" })).toBeDisabled();
+  });
+
   it("sends the words in front as they are, with the space at their end", async () => {
     const sent: unknown[] = [];
     const { user } = open(builtIn(), {
@@ -186,7 +225,7 @@ describe("trying another model", () => {
     const form = await region(ANOTHER);
     await user.type(within(form).getByRole("combobox", { name: "Model" }), "own");
     await user.click(within(form).getByText("More"));
-    await user.type(within(form).getByLabelText("How many numbers it gives for a text"), "512");
+    await user.type(within(form).getByLabelText("How many numbers it gives for a text"), "1,024");
     await user.type(within(form).getByLabelText("In front of every question"), "query: ");
     await user.type(within(form).getByLabelText("In front of every piece of a page"), "text: ");
     await user.click(within(form).getByRole("button", { name: "Try it" }));
@@ -194,7 +233,7 @@ describe("trying another model", () => {
     expect(sent[0]).toEqual({
       connection_id: atHome.id,
       model: "own",
-      numbers: 512,
+      numbers: 1024,
       before_question: "query: ",
       before_page: "text: ",
     });
@@ -228,7 +267,7 @@ describe("trying another model", () => {
     for (const words of [
       "For 24 of 31 questions it found the page that answers them. The model of this server finds 14.",
       "For 2 of 26 questions that no page answers, it showed one all the same. The model of this server does so for 0.",
-      "In other languages than English it showed a page for 1 of 14 such questions.",
+      "In other languages than English it showed wrong pages for 1 of 14 questions.",
       "To read the pages of this server takes it about 3 hours.",
     ]) {
       expect(result).toHaveTextContent(words);
@@ -242,7 +281,8 @@ describe("trying another model", () => {
     const note = await screen.findByRole("note", {
       name: "It hardly knows other languages than English",
     });
-    expect(note).toHaveTextContent("For 11 of 14 questions in other languages");
+    expect(note).toHaveTextContent("take another model");
+    expect(screen.getByText(/showed wrong pages for 11 of 14 questions/)).toBeVisible();
   });
 
   it("sends no page before somebody has read where the text goes, and said yes", async () => {
@@ -260,7 +300,8 @@ describe("trying another model", () => {
       name: "Send the text of the pages to api.example.org?",
     });
     for (const words of [
-      "the text of every page goes to api.example.org, in every workspace of this server, and so does whatever anybody searches for",
+      "the text of every page goes to api.example.org, in every workspace of this server",
+      "what people say about the pages in comments, and whatever anybody searches for",
       "whoever runs it gets the text",
       "Nobody else is asked",
       "closed to the assistant stay out",
@@ -272,7 +313,11 @@ describe("trying another model", () => {
     expect(sent).toEqual([]);
     await user.click(within(question).getByRole("button", { name: "Send the text there" }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toEqual({ reader: "tried", connection_id: atHome.id, model: "bge-m3" });
+    expect(sent[0]).toEqual({
+      reader: "tried",
+      trial_id: testId("MeaningTrialId", 5),
+      origin: cloud.origin,
+    });
   });
 
   it("does not say of a machine at home that the text stays with somebody", async () => {
@@ -301,6 +346,31 @@ describe("trying another model", () => {
 });
 
 describe("the words", () => {
+  it.each([
+    ["", undefined],
+    [" ", undefined],
+    ["1024", 1024],
+    ["1,024", 1024],
+    ["1.024", 1024],
+    ["1 024", 1024],
+    ["31", null],
+    ["4097", null],
+    ["many", null],
+    [",", null],
+  ])("read %j as %j numbers", (typed, count) => {
+    expect(readNumbers(typed)).toBe(count);
+  });
+
+  it("say of other languages how many wrong pages there were", () => {
+    const words = (wrong_in_others: number) => foundWords({ ...found, wrong_in_others }, found)[2];
+    expect(words(0)).toBe(
+      "In other languages than English it showed no wrong pages (of 14 questions).",
+    );
+    expect(words(11)).toBe(
+      "In other languages than English it showed wrong pages for 11 of 14 questions.",
+    );
+  });
+
   it.each([
     [1, "about a minute"],
     [45, "about 45 minutes"],

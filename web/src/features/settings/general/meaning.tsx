@@ -2,9 +2,39 @@ import { useQuery } from "@tanstack/react-query";
 
 import { hostOf, whose } from "@/api/destination";
 import { meaningQuery } from "@/api/meaning";
-import type { WorkspaceSummary } from "@/api/types";
+import type { MeaningInfo, WorkspaceSummary } from "@/api/types";
 
 import { Section } from "../shared/frame";
+
+type GoesOut = Extract<MeaningInfo, { read_by: `another_computer${string}` }>;
+
+/** A guest is told that it goes out, and not where to. */
+function Where({ meaning }: { meaning: GoesOut }) {
+  if (meaning.read_by === "another_computer_untold") return <>another computer, which reads it</>;
+  const { destination, model } = meaning;
+  return (
+    <>
+      <strong className="font-semibold wrap-anywhere">{hostOf(destination)}</strong>, to the model{" "}
+      {model}
+    </>
+  );
+}
+
+function Words({ meaning }: { meaning: GoesOut }) {
+  return (
+    <div className="grid max-w-[64ch] gap-2 text-sm text-pretty">
+      <p>
+        The text of every page in a space that is open to the assistant goes to{" "}
+        <Where meaning={meaning} />. So does what people say about these pages, and whatever anybody
+        searches for. {meaning.read_by === "another_computer" && whose(meaning.destination)}
+      </p>
+      <p>
+        An admin of this server has chosen that. In a space that is closed to the assistant, search
+        finds words only, and nothing of it is sent: the page Spaces says which those are.
+      </p>
+    </div>
+  );
+}
 
 /**
  * Where the text of the pages goes so that search finds what says the same in other words. An admin of the
@@ -12,30 +42,18 @@ import { Section } from "../shared/frame";
  */
 export function MeaningSection({ workspace }: { workspace: WorkspaceSummary }) {
   const { data: meaning } = useQuery(meaningQuery(workspace.id));
-  if (meaning?.is_on !== true) return null;
-  const { destination, model } = meaning;
+  if (meaning === undefined || meaning.read_by === "nobody") return null;
   return (
     <Section
       title="Search by meaning"
       description="A model reads the pages, so that search also finds those that say the same in other words."
     >
-      {destination === null ? (
+      {meaning.read_by === "this_server" ? (
         <p className="max-w-[64ch] text-sm text-pretty">
           It runs on this server, and nothing leaves it for that.
         </p>
       ) : (
-        <div className="grid max-w-[64ch] gap-2 text-sm text-pretty">
-          <p>
-            The text of every page in a space that is open to the assistant goes to{" "}
-            <strong className="font-semibold wrap-anywhere">{hostOf(destination)}</strong>, to the
-            model {model}, and so does whatever anybody searches for. {whose(destination)}
-          </p>
-          <p>
-            An admin of this server has chosen that. In a space that is closed to the assistant,
-            search finds words only, and nothing of it is sent: the page Spaces says which those
-            are.
-          </p>
-        </div>
+        <Words meaning={meaning} />
       )}
     </Section>
   );

@@ -430,7 +430,7 @@ impl Db {
         .await?;
         store_lists(tx.conn(), id, &wanted, is_same).await?;
         if !is_same {
-            forget_models_of(tx.conn(), id).await?;
+            forget_models_of(&mut tx, id).await?;
         }
         tell_workspaces(&mut tx, id, used).await?;
         let (name, origin) = (wanted.name, wanted.origin);
@@ -470,7 +470,7 @@ impl Db {
             return Err(Refusal::NO_AI_CONNECTION.into());
         }
         let used = uses_of(tx.conn(), id).await?;
-        forget_models_of(tx.conn(), id).await?;
+        forget_models_of(&mut tx, id).await?;
         let deleted = "DELETE FROM ai_connections WHERE id = $1 RETURNING name";
         let name: String = sqlx::query_scalar(deleted)
             .bind(id.0)

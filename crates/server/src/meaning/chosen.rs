@@ -214,3 +214,7 @@ async fn tidy(shared: &Shared, found: &Found) -> Result<(), DbError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "chaos_tests.rs"]
+mod tests;

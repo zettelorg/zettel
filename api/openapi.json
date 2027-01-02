@@ -9088,38 +9088,76 @@
       },
       "MeaningInfo": {
         "description": "Where the text of the pages goes for search by meaning. It is for everybody in a workspace, because it is their text.",
-        "properties": {
-          "destination": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/AiDestination",
-                "description": "Where the text of every page goes that is in a space that is open to the assistant, and whatever anybody searches for.\n`null`: nowhere."
-              },
-              {
-                "type": "null"
+        "oneOf": [
+          {
+            "description": "Search finds words only.",
+            "properties": {
+              "read_by": {
+                "enum": [
+                  "nobody"
+                ],
+                "type": "string"
               }
-            ]
+            },
+            "required": [
+              "read_by"
+            ],
+            "type": "object"
           },
-          "is_on": {
-            "description": "Whether any model reads the pages.",
-            "type": "boolean"
-          },
-          "model": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/AiModelName",
-                "description": "The model there."
-              },
-              {
-                "type": "null"
+          {
+            "description": "A model on this server reads the pages, and nothing leaves it.",
+            "properties": {
+              "read_by": {
+                "enum": [
+                  "this_server"
+                ],
+                "type": "string"
               }
-            ]
+            },
+            "required": [
+              "read_by"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The text of every page that is in a space that is open to the assistant goes there, with what people say about it, and so\ndoes whatever anybody searches for.",
+            "properties": {
+              "destination": {
+                "$ref": "#/components/schemas/AiDestination"
+              },
+              "model": {
+                "$ref": "#/components/schemas/AiModelName"
+              },
+              "read_by": {
+                "enum": [
+                  "another_computer"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "model",
+              "read_by"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The same for a guest, who is not told which one.",
+            "properties": {
+              "read_by": {
+                "enum": [
+                  "another_computer_untold"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "read_by"
+            ],
+            "type": "object"
           }
-        },
-        "required": [
-          "is_on"
-        ],
-        "type": "object"
+        ]
       },
       "MeaningModel": {
         "description": "A model over a connection of the assistant that reads the pages, or that was tried for that.",
@@ -9169,16 +9207,16 @@
         "additionalProperties": false,
         "description": "Which model reads the pages from now on.",
         "properties": {
-          "connection_id": {
-            "$ref": "#/components/schemas/AiConnectionId",
-            "description": "For `tried`, the connection of the model that was tried: if somebody has tried another one since, nothing is chosen."
-          },
-          "model": {
-            "$ref": "#/components/schemas/AiModelName",
-            "description": "For `tried`, the name of that model."
+          "origin": {
+            "$ref": "#/components/schemas/AiAddress",
+            "description": "For `tried`, where the text goes, as it was shown to whoever says yes: `origin` of the destination."
           },
           "reader": {
             "$ref": "#/components/schemas/MeaningReader"
+          },
+          "trial_id": {
+            "$ref": "#/components/schemas/MeaningTrialId",
+            "description": "For `tried`, the trial whose result somebody has seen: if another model was tried since, or the connection was changed,\nnothing is chosen."
           }
         },
         "required": [
@@ -9200,7 +9238,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/MeaningModel",
-                "description": "`null`: the one that comes with the server, with which nothing leaves it."
+                "description": "`null`: the one that comes with the server, with which nothing leaves it, or none where `reading` is `off`."
               },
               {
                 "type": "null"
@@ -9492,6 +9530,9 @@
               "found": {
                 "$ref": "#/components/schemas/MeaningFound"
               },
+              "id": {
+                "$ref": "#/components/schemas/MeaningTrialId"
+              },
               "minutes": {
                 "description": "About how long it takes to read all pages of this server that it may read and has not read yet.",
                 "format": "int32",
@@ -9513,6 +9554,7 @@
               }
             },
             "required": [
+              "id",
               "model",
               "found",
               "built_in_found",
@@ -9549,6 +9591,11 @@
             "type": "object"
           }
         ]
+      },
+      "MeaningTrialId": {
+        "description": "What came of trying a model for search by meaning. The server knows the last one until it starts anew.",
+        "format": "id",
+        "type": "string"
       },
       "MeaningTrialInput": {
         "additionalProperties": false,
@@ -20196,7 +20243,7 @@
         "x-token": "none"
       },
       "put": {
-        "description": "From then on the text of every page in a space that is open to the assistant goes to the address of the connection, and so does\nwhatever anybody searches for. All pages are read anew, and the model before answers meanwhile.\n\n`bad_request`: a field is missing that says which model was tried, or stands beside `built_in`. `conflict`: another model was tried\nsince, or this one is of no use.",
+        "description": "From then on the text of every page in a space that is open to the assistant goes to the address of the connection, and so does\nwhatever anybody searches for. All pages are read anew, and the model before answers meanwhile.\n\n`bad_request`: a field is missing that says which trial it is and where the text goes, or stands beside `built_in`. `conflict`: another\nmodel was tried since, the connection leads somewhere else by now, or this model is of no use.",
         "operationId": "set_meaning_model",
         "parameters": [
           {

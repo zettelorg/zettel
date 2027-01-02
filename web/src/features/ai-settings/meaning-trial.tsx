@@ -2,12 +2,28 @@ import { useState } from "react";
 
 import { messageAt } from "@/api/form-problem";
 import { parseId } from "@/api/boundary";
-import type { AiConnection, MeaningModel, MeaningTrial, MeaningTrialInput } from "@/api/types";
+import type { AiConnection, MeaningTrial, MeaningTrialInput } from "@/api/types";
 import { Confirm, problemIn, Section } from "@/features/settings";
-import { Button, Callout, FormError, Select, Spinner, TextArea, TextField } from "@/ui";
+import {
+  Button,
+  Callout,
+  FormError,
+  Select,
+  Spinner,
+  TextArea,
+  TextField,
+  VisuallyHidden,
+} from "@/ui";
 
 import { foundModels } from "./model-form";
-import { durationWords, failsInOthers, foundWords, saidBy, unfitWords } from "./meaning-words";
+import {
+  durationWords,
+  failsInOthers,
+  foundWords,
+  readNumbers,
+  saidBy,
+  unfitWords,
+} from "./meaning-words";
 import { useChooseModel, useTryModel } from "./use-meaning";
 import { hostOf, whose } from "./words";
 
@@ -26,18 +42,29 @@ function inputOf(entered: Entered): MeaningTrialInput | null {
   const connection = parseId("AiConnectionId", entered.connection);
   const model = entered.model.trim();
   if (connection === null || model === "") return null;
-  const numbers = Number.parseInt(entered.numbers, 10);
+  const numbers = readNumbers(entered.numbers);
+  if (numbers === null) return null;
   return {
     connection_id: connection,
     model,
-    ...(Number.isNaN(numbers) ? {} : { numbers }),
+    ...(numbers === undefined ? {} : { numbers }),
     ...(entered.question === "" ? {} : { before_question: entered.question }),
     ...(entered.page === "" ? {} : { before_page: entered.page }),
   };
 }
 
 /** What only few models need, out of the way of everybody else. */
-function More({ entered, set }: { entered: Entered; set: (changes: Partial<Entered>) => void }) {
+function More({
+  entered,
+  refused,
+  set,
+}: {
+  entered: Entered;
+  /** What the server says about the count of numbers. */
+  refused: string | null | undefined;
+  set: (changes: Partial<Entered>) => void;
+}) {
+  const isNone = readNumbers(entered.numbers) === null;
   return (
     <details className="group">
       <summary className="w-fit cursor-pointer rounded-xs text-sm font-medium text-accent-text">
@@ -51,6 +78,7 @@ function More({ entered, set }: { entered: Entered; set: (changes: Partial<Enter
           inputMode="numeric"
           autoComplete="off"
           description="Leave it empty: then it is as many as the model gives by itself. Few models can be asked for fewer. Fewer numbers take less room, and find a little less."
+          error={isNone ? "Enter a whole number from 32 to 4,096, or nothing." : refused}
         />
         <TextArea
           label="In front of every question"
@@ -127,8 +155,8 @@ function TrialForm({
           <option key={name} value={name} />
         ))}
       </datalist>
-      <More entered={entered} set={set} />
-      <FormError>{messageAt(problem, "form") ?? messageAt(problem, "numbers")}</FormError>
+      <More entered={entered} refused={messageAt(problem, "numbers")} set={set} />
+      <FormError>{messageAt(problem, "form")}</FormError>
       <Button
         type="submit"
         className="justify-self-start"
@@ -141,8 +169,10 @@ function TrialForm({
   );
 }
 
+type FitTrial = Extract<MeaningTrial, { state: "fit" }>;
+
 /** What is asked before the text of all pages goes somewhere. It is said in full, because nobody else is asked. */
-function UseIt({ model, onClose }: { model: MeaningModel; onClose: () => void }) {
+function UseIt({ trial: { id, model }, onClose }: { trial: FitTrial; onClose: () => void }) {
   const choose = useChooseModel();
   const host = hostOf(model.destination);
   return (
@@ -152,8 +182,9 @@ function UseIt({ model, onClose }: { model: MeaningModel; onClose: () => void })
       description={
         <span className="grid gap-2.5">
           <span>
-            From now on the text of every page goes to {host}, in every workspace of this server,
-            and so does whatever anybody searches for. {whose(model.destination)}
+            From now on the text of every page goes to {host}, in every workspace of this server. So
+            does what people say about the pages in comments, and whatever anybody searches for.{" "}
+            {whose(model.destination)}
           </span>
           <span>
             Nobody else is asked. Everybody can read in the settings of their workspace where the
@@ -169,13 +200,13 @@ function UseIt({ model, onClose }: { model: MeaningModel; onClose: () => void })
       }
       confirmLabel="Send the text there"
       change={choose}
-      input={{ reader: "tried", connection_id: model.connection_id, model: model.model }}
+      input={{ reader: "tried", trial_id: id, origin: model.destination.origin }}
       onClose={onClose}
     />
   );
 }
 
-function Fit({ trial }: { trial: Extract<MeaningTrial, { state: "fit" }> }) {
+function Fit({ trial }: { trial: FitTrial }) {
   const [asking, setAsking] = useState(false);
   const { model, found, built_in_found: ofThisServer } = trial;
   return (
@@ -189,9 +220,7 @@ function Fit({ trial }: { trial: Extract<MeaningTrial, { state: "fit" }> }) {
       </ul>
       {failsInOthers(found) && (
         <Callout tone="warn" title="It hardly knows other languages than English">
-          For {found.wrong_in_others} of {found.unanswered_in_others} questions in other languages
-          it showed a page that has nothing to do with them. If people here write in another
-          language, take another model.
+          If people here write in another language, take another model.
         </Callout>
       )}
       {trial.prefixes_unknown && (
@@ -203,7 +232,7 @@ function Fit({ trial }: { trial: Extract<MeaningTrial, { state: "fit" }> }) {
       <Button variant="primary" className="justify-self-start" onClick={() => setAsking(true)}>
         Use this model…
       </Button>
-      {asking && <UseIt model={model} onClose={() => setAsking(false)} />}
+      {asking && <UseIt trial={trial} onClose={() => setAsking(false)} />}
     </div>
   );
 }
@@ -243,6 +272,19 @@ function Result({ trial }: { trial: MeaningTrial }) {
   }
 }
 
+function announced(trial: MeaningTrial): string {
+  switch (trial.state) {
+    case "never":
+      return "";
+    case "running":
+      return `${trial.model} is being tried.`;
+    case "fit":
+      return `${trial.model.model} was tried, and can be used.`;
+    case "unfit":
+      return `${trial.model} was tried, and cannot be used.`;
+  }
+}
+
 /** Trying another model, and what came of it. Nothing of any page is sent before somebody says yes. */
 export function TrialSection({
   connections,
@@ -257,7 +299,11 @@ export function TrialSection({
       description="It gets made-up pages and questions, and nothing of yours. Afterwards you see what it found, and decide."
     >
       <TrialForm connections={connections} running={trial.state === "running"} />
-      <div role="status" className="mt-7 empty:hidden">
+      {/* Once, when it is another one. What is below can change with every look at the server. */}
+      <VisuallyHidden>
+        <span role="status">{announced(trial)}</span>
+      </VisuallyHidden>
+      <div className="mt-7 empty:hidden">
         <Result trial={trial} />
       </div>
     </Section>

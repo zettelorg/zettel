@@ -53,14 +53,18 @@ impl Stage {
     }
 
     pub(super) fn begin(&self, built_in: ModelSource) -> Meaning {
+        Meaning::run(self.shared(built_in))
+    }
+
+    /// A server that does nothing by itself.
+    pub(super) fn shared(&self, built_in: ModelSource) -> Shared {
         let sources = Sources {
             built_in,
             ways: WaysForPages::of(&Config::for_tests()),
             memory: MeaningMemory::Fixed(16 << 20),
             beside: Beside::nothing(),
         };
-        let shared = Shared::new(self.db.clone(), Cpu::default(), sources, (IMPATIENT, false));
-        Meaning::run(shared)
+        Shared::new(self.db.clone(), Cpu::default(), sources, (IMPATIENT, false))
     }
 
     /// A server with this model, which has read all that there is.

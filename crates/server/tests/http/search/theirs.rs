@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use zettel_ai_mock::{KEY, MEANING, Misbehaviour, MockModels};
 use zettel_api::{
     AiConnection, AiPlace, MeaningInfo, MeaningOverview, MeaningReading, MeaningState,
-    MeaningTrial, MeaningUnfit, PageId, SearchHit, SearchResponse,
+    MeaningTrial, MeaningTrialId, MeaningUnfit, PageId, SearchHit, SearchResponse,
 };
 use zettel_db::Db;
 use zettel_embed_mock::MockModel;
@@ -82,8 +82,25 @@ impl Home {
         Ok(self.overview().await?.trial)
     }
 
-    fn tried(&self) -> Value {
-        json!({ "reader": "tried", "connection_id": self.connection.id, "model": MEANING })
+    /// Yes to what this trial has found, as it was shown.
+    fn yes(&self, trial: &MeaningTrial) -> Value {
+        let MeaningTrial::Fit { id, model, .. } = trial else {
+            return Value::Null;
+        };
+        json!({ "reader": "tried", "trial_id": id, "origin": model.destination.origin })
+    }
+
+    /// The marks of the models that have read something.
+    async fn models(&self) -> Result<Vec<Option<String>>> {
+        let marks = "SELECT DISTINCT encode(made_by, 'hex') FROM page_meaning ORDER BY 1";
+        self.library.db.texts(marks, &[]).await
+    }
+
+    async fn until_ready(&self) -> Result<()> {
+        until("it has read everything", async || {
+            Ok(self.overview().await?.reading == MeaningReading::Ready)
+        })
+        .await
     }
 
     async fn info(&self, who: &Actor) -> Result<MeaningInfo> {
@@ -129,18 +146,25 @@ async fn an_admin_of_the_server_tries_a_model_and_has_it_read_the_pages() -> Res
     assert_eq!(before.trial, MeaningTrial::Never);
     let guest = &home.library.world.a.guest;
     let nowhere = home.info(guest).await?;
-    assert!(nowhere.is_on && nowhere.destination.is_none());
+    assert_eq!(nowhere, MeaningInfo::ThisServer);
 
     // Nobody chooses what was not tried.
-    let refused = home.ask(Method::PUT, ADMIN, home.tried()).await?;
+    let there = json!({
+        "reader": "tried", "trial_id": MeaningTrialId::generate(),
+        "origin": home.connection.destination.origin,
+    });
+    let refused = home.ask(Method::PUT, ADMIN, there).await?;
     assert_eq!(refused.status, StatusCode::CONFLICT);
+    let trial = home.try_model().await?;
+    let yes = home.yes(&trial);
     let MeaningTrial::Fit {
         model,
         found,
         built_in_found,
         prefixes_unknown,
         minutes,
-    } = home.try_model().await?
+        ..
+    } = trial
     else {
         anyhow::bail!("it is of no use: {:?}", home.overview().await?);
     };
@@ -151,13 +175,10 @@ async fn an_admin_of_the_server_tries_a_model_and_has_it_read_the_pages() -> Res
     assert!(built_in_found.right > 0 && prefixes_unknown && minutes >= 1);
     assert_eq!(model.destination.place, AiPlace::OwnNetwork);
 
-    let chosen = home.ask(Method::PUT, ADMIN, home.tried()).await?;
+    let chosen = home.ask(Method::PUT, ADMIN, yes).await?;
     let chosen: MeaningOverview = chosen.json()?;
     assert_eq!(chosen.model.as_ref(), Some(&model));
-    until("it has read everything", async || {
-        Ok(home.overview().await?.reading == MeaningReading::Ready)
-    })
-    .await?;
+    home.until_ready().await?;
 
     // What is in a closed space is found by its words alone, also by whoever can open it.
     let answer = home
@@ -171,12 +192,19 @@ async fn an_admin_of_the_server_tries_a_model_and_has_it_read_the_pages() -> Res
         .map(|it| it.body.to_string())
         .collect();
     assert!(sent.contains("The automobile is there.") && !sent.contains(secret));
+    let member = &home.library.world.a.member;
+    let info = home.info(member).await?;
+    let MeaningInfo::AnotherComputer {
+        destination,
+        model: name,
+    } = info
+    else {
+        anyhow::bail!("{info:?}");
+    };
+    assert_eq!((destination, name.as_str()), (model.destination, MEANING));
+    // A guest is told that it goes out, and nothing of the network that it goes to.
     let info = home.info(guest).await?;
-    assert_eq!(info.destination, Some(model.destination));
-    assert_eq!(
-        info.model.map(|it| it.as_str().to_owned()),
-        Some(MEANING.to_owned())
-    );
+    assert_eq!(info, MeaningInfo::AnotherComputerUntold);
 
     // It is away: words are found as ever, and the admin sees why.
     home.provider.misbehave(Misbehaviour::Refuse(429));
@@ -192,7 +220,7 @@ async fn an_admin_of_the_server_tries_a_model_and_has_it_read_the_pages() -> Res
         .await?;
     let back: MeaningOverview = back.json()?;
     assert!(back.model.is_none());
-    assert!(home.info(guest).await?.destination.is_none());
+    assert_eq!(home.info(guest).await?, MeaningInfo::ThisServer);
     home.close().await
 }
 
@@ -210,8 +238,86 @@ async fn a_model_that_is_of_no_use_is_not_chosen() -> Result<()> {
         ),
         "{reason:?}"
     );
-    let refused = home.ask(Method::PUT, ADMIN, home.tried()).await?;
-    assert_eq!(refused.status, StatusCode::CONFLICT);
     assert!(home.overview().await?.model.is_none());
+    home.close().await
+}
+
+/// Two admins: one reads where the text goes and says yes, while the other one has the connection lead somewhere else, and tries
+/// the model of the same name there.
+#[tokio::test]
+async fn a_yes_is_for_the_address_that_was_shown() -> Result<()> {
+    let home = Home::new(Library::new().await?, &config()).await?;
+    let shown = home.try_model().await?;
+    let yes = home.yes(&shown);
+    let other = MockModels::start_without_a_key().await?;
+    let moved = json!({
+        "name": "Models", "provider": "compatible", "address": other.address(),
+        "key": { "change": "none" }, "models": [], "reach": { "to": "made_by_admins" },
+        "person_daily_tokens": 1_000, "workspace_daily_tokens": 1_000,
+    });
+    let at = format!("/api/admin/assistant/connections/{}", home.connection.id.0);
+    let moved = home.ask(Method::PUT, &at, moved).await?;
+    assert_eq!(moved.status, StatusCode::OK);
+    for is_tried_again in [false, true] {
+        if is_tried_again {
+            let again = home.try_model().await?;
+            assert!(matches!(again, MeaningTrial::Fit { .. }), "{again:?}");
+            // The new trial, and the old address.
+            let mut mixed = home.yes(&again);
+            mixed["origin"] = yes["origin"].clone();
+            let refused = home.ask(Method::PUT, ADMIN, mixed).await?;
+            assert_eq!(refused.status, StatusCode::CONFLICT);
+        }
+        let refused = home.ask(Method::PUT, ADMIN, yes.clone()).await?;
+        assert_eq!(refused.status, StatusCode::CONFLICT, "{is_tried_again}");
+        assert!(home.overview().await?.model.is_none());
+    }
+    home.close().await
+}
+
+/// An admin is told that it failed, and it was stored all the same: that happens when the database goes away with the answer to a
+/// `COMMIT`. The server looks at what is stored, and not at what it was told.
+#[tokio::test]
+async fn a_choice_of_which_nobody_knows_whether_it_is_stored_is_looked_at() -> Result<()> {
+    let home = Home::new(Library::new().await?, &config()).await?;
+    let db = &home.library.db;
+    AssistantWorld::open(db, home.library.pages.team.id).await?;
+    for sql in [
+        "CREATE TABLE is_broken (is_it BOOLEAN)",
+        "CREATE FUNCTION fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+           IF EXISTS (SELECT 1 FROM is_broken) THEN RAISE 'as the test wants it' USING ERRCODE = 'P0001'; END IF;
+           RETURN NEW; END $$",
+        "CREATE TRIGGER fail BEFORE INSERT ON instance_audit_log FOR EACH ROW EXECUTE FUNCTION fail()",
+    ] {
+        db.run(sql, &[]).await?;
+    }
+    let connection = format!("/api/admin/assistant/connections/{}", home.connection.id.0);
+    for (method, at, body) in [
+        (Method::PUT, ADMIN, json!({ "reader": "built_in" })),
+        (Method::DELETE, connection.as_str(), Value::Null),
+    ] {
+        until("the model of the server has read everything", async || {
+            Ok(home.models().await?.len() == 1 && home.meaning.is_settled())
+        })
+        .await?;
+        let of_the_server = home.models().await?;
+        let trial = home.try_model().await?;
+        home.ask(Method::PUT, ADMIN, home.yes(&trial)).await?;
+        home.until_ready().await?;
+        until("only the new one is left", async || {
+            let models = home.models().await?;
+            Ok(models.len() == 1 && models != of_the_server)
+        })
+        .await?;
+        db.run("DELETE FROM meaning_models", &[]).await?;
+        db.run("INSERT INTO is_broken VALUES (TRUE)", &[]).await?;
+        let failed = home.ask(method, at, body).await?;
+        assert!(failed.status.is_server_error(), "{failed:?}");
+        db.run("DELETE FROM is_broken", &[]).await?;
+        until("the one of the server reads", async || {
+            Ok(home.models().await? == of_the_server)
+        })
+        .await?;
+    }
     home.close().await
 }

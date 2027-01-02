@@ -35,21 +35,36 @@ describe("the export", () => {
 describe("where the text of the pages goes for search by meaning", () => {
   const MEANING = `GET ${W}/search/meaning` as const;
 
-  it.each<WorkspaceRole>(["owner", "guest"])("is told to a %s", async (role) => {
-    mockApi({
-      "GET /api/session": () => anaAs(role),
+  it("is told with the address, and asked for anew each time", async () => {
+    const api = mockApi({
+      "GET /api/session": () => anaAs("member"),
       [MEANING]: () => ({
-        is_on: true,
+        read_by: "another_computer",
         destination: { origin: "https://api.example.org", place: "outside" },
         model: "bge-m3",
       }),
     });
-    renderApp(path);
+    const app = { user: userEvent.setup(), ...renderApp(path) };
     const section = await screen.findByRole("region", { name: "Search by meaning" });
     expect(section).toHaveTextContent(
-      "goes to api.example.org, to the model bge-m3, and so does whatever anybody searches for. That is outside of this server",
+      "goes to api.example.org, to the model bge-m3. So does what people say about these pages, and whatever anybody searches for. That is outside of this server",
     );
     expect(section).toHaveTextContent("In a space that is closed to the assistant, search finds");
+    const { user, router } = app;
+    await user.click(screen.getByRole("link", { name: "Members" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/members$/));
+    await user.click(screen.getByRole("link", { name: "General" }));
+    await waitFor(() => expect(api.calls(MEANING)).toHaveLength(2));
+  });
+
+  it("is told to a guest without the address", async () => {
+    mockApi({
+      "GET /api/session": () => anaAs("guest"),
+      [MEANING]: () => ({ read_by: "another_computer_untold" }),
+    });
+    renderApp(path);
+    const section = await screen.findByRole("region", { name: "Search by meaning" });
+    expect(section).toHaveTextContent("goes to another computer, which reads it");
   });
 
   it("is nowhere with the model of the server", async () => {
@@ -62,7 +77,7 @@ describe("where the text of the pages goes for search by meaning", () => {
   it("is not spoken of where no model reads", async () => {
     const api = mockApi({
       "GET /api/session": () => anaAs("member"),
-      [MEANING]: () => ({ is_on: false, destination: null, model: null }),
+      [MEANING]: () => ({ read_by: "nobody" }),
     });
     renderApp(path);
     await screen.findByRole("region", { name: "Export" });

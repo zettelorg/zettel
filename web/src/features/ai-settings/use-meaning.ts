@@ -37,8 +37,8 @@ export function useTryModel() {
   });
 }
 
-/** Has the pages read by the model that was tried, or by the one of this server. */
-export function useChooseModel() {
+/** Has the pages read by the model that was tried, or by the one of this server. `chosen` is called before the screen has it. */
+export function useChooseModel(chosen: () => void = () => undefined) {
   const client = useQueryClient();
   return useChange({
     send: (body: MeaningModelInput) => request("PUT /api/admin/meaning", { body }),
@@ -48,7 +48,10 @@ export function useChooseModel() {
         "conflict",
         "Another model was tried since, or the connection was changed. Try this one again.",
       ]),
-    done: (overview) => client.setQueryData(assistantSettingsKeys.meaning, overview),
+    done: (overview) => {
+      chosen();
+      client.setQueryData(assistantSettingsKeys.meaning, overview);
+    },
     settled: (_overview, error) => settle(client, error, assistantSettingsKeys.meaning),
   });
 }

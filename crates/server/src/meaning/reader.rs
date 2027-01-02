@@ -80,6 +80,8 @@ pub(super) enum Reading {
     LeftOut(NoVector),
     /// There were none this time, and the model is there. That can pass.
     Failed,
+    /// It was not asked any more: it had failed at too many before.
+    NotAsked,
 }
 
 impl From<Result<Read, NoVector>> for Reading {

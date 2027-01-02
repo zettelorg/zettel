@@ -44,21 +44,27 @@ export function unfitWords(reason: MeaningUnfit): string {
 
 /** What a model has found, as sentences that somebody can decide by. */
 export function foundWords(found: MeaningFound, ofThisServer: MeaningFound): string[] {
-  const words = [
+  const { wrong_in_others: wrong, unanswered_in_others: all } = found;
+  return [
     `For ${found.right} of ${found.answered} questions it found the page that answers them. The model of this server finds ${ofThisServer.right}.`,
     found.wrong === 0
       ? `For ${found.unanswered} questions that no page answers, it rightly showed nothing.`
       : `For ${found.wrong} of ${found.unanswered} questions that no page answers, it showed one all the same. The model of this server does so for ${ofThisServer.wrong}.`,
-  ];
-  // Of more than a few there is a warning.
-  if (failsInOthers(found)) return words;
-  const { wrong_in_others: wrong, unanswered_in_others: all } = found;
-  return [
-    ...words,
     wrong === 0
-      ? `In other languages than English it rightly showed nothing for ${all} such questions.`
-      : `In other languages than English it showed a page for ${wrong} of ${all} such questions.`,
+      ? `In other languages than English it showed no wrong pages (of ${all} questions).`
+      : `In other languages than English it showed wrong pages for ${wrong} of ${all} questions.`,
   ];
+}
+
+/**
+ * How many numbers somebody wants for a text, as they write it: "1,024" and "1.024" as well. `undefined` for nothing, and `null`
+ * for what no model gives.
+ */
+export function readNumbers(typed: string): number | null | undefined {
+  const digits = typed.replaceAll(/[\s,.'’]/g, "");
+  if (digits === "") return typed.trim() === "" ? undefined : null;
+  const count = /^\d{1,4}$/.test(digits) ? Number(digits) : 0;
+  return count >= 32 && count <= 4096 ? count : null;
 }
 
 /** Whether questions in other languages than English show what has nothing to do with them. */

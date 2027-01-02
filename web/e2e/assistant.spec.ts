@@ -122,7 +122,7 @@ test("a provider is connected, switched on for a workspace, and agreed to", asyn
   const his = await join(page, browser, ben, "member");
   await his.goto("/w/family/settings/assistant");
   const agreement = region(his, "Your agreement");
-  await expect(agreement).toContainText("Until you agree, nothing of yours goes there.");
+  await expect(agreement).toContainText("Until you agree, nothing of yours goes there for that.");
   await agreement.getByRole("button", { name: "I agree" }).click();
   await expect(agreement.getByRole("button", { name: "Take it back" })).toBeVisible();
   await expect(his.getByRole("button", { name: "Close General" })).toBeHidden();

@@ -142,7 +142,9 @@ async fn it_reads_pages_and_questions_each_with_what_stands_in_front() {
     let query = chosen.ask("boiler").await.unwrap();
     let near = |reading: &Reading| match reading {
         Reading::Whole(passage) => query.cosine(passage).unwrap(),
-        other @ (Reading::TooLong | Reading::LeftOut(_) | Reading::Failed) => panic!("{other:?}"),
+        other @ (Reading::TooLong | Reading::LeftOut(_) | Reading::Failed | Reading::NotAsked) => {
+            panic!("{other:?}")
+        }
     };
     assert!(near(&readings[0]) > near(&readings[1]));
     let sample = sample::text("page: ");
@@ -151,13 +153,43 @@ async fn it_reads_pages_and_questions_each_with_what_stands_in_front() {
         "page: A garden".to_owned(),
         sample,
     ];
-    assert_eq!(
-        chosen.sent(),
-        [pages.to_vec(), vec!["question: boiler".to_owned()]]
-    );
+    let question = vec!["question: boiler".to_owned(), pages[2].clone()];
+    assert_eq!(chosen.sent(), [pages.to_vec(), question]);
     assert!(chosen.theirs.is_too_long(&said(&[&"long ".repeat(50)])[0]));
     assert!(!chosen.theirs.is_too_long(&said(&["short"])[0]));
     assert_eq!(chosen.theirs.trouble(), None);
+    chosen.end().await;
+}
+
+/// A question is compared with what is stored, a moment after the model has answered well as at any other time.
+#[tokio::test]
+async fn another_model_answers_no_question() {
+    let chosen = Chosen::new().await;
+    chosen.ask("boiler").await.unwrap();
+    chosen.provider.exchange();
+    let asked = chosen.ask("boiler").await;
+    assert!(
+        matches!(asked, Err(NotUnderstood::Stuck(Stuck::OtherModel))),
+        "{asked:?}"
+    );
+    chosen.end().await;
+}
+
+/// A program that hangs at a title hangs at every piece of its page.
+#[tokio::test]
+async fn a_page_at_which_it_fails_again_and_again_is_left_for_later() {
+    let chosen = Chosen::new().await;
+    chosen.provider.spoil(Some(("boiler", Spoiled::Hangs)));
+    chosen.theirs.look_at().await.unwrap();
+    let before = chosen.sent().len();
+    let texts: Vec<String> = (0..8).map(|n| format!("The boiler {n}")).collect();
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let readings = chosen.read(&texts).await.unwrap();
+    let failed = |it: &&Reading| matches!(it, Reading::Failed);
+    assert_eq!(readings.iter().filter(failed).count(), TOO_MANY);
+    assert!(matches!(readings[TOO_MANY..], [Reading::NotAsked, ..]));
+    // All at once, then whether it is there, and each of three with the same question after it.
+    assert_eq!(chosen.sent().len() - before, 2 + 2 * TOO_MANY);
     chosen.end().await;
 }
 

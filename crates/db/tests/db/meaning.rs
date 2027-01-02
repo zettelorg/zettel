@@ -327,3 +327,40 @@ async fn whatever_the_disk_has_lost_is_named_and_the_others_are_looked_at() -> R
     assert!(read.is_some_and(|read| read.before.is_none() && !read.is_read));
     library.stage.close().await
 }
+
+/// The pages of a model with many numbers are megabytes each dozen. Postgres writes down here how much each statement reads.
+#[tokio::test]
+async fn nobody_reads_the_numbers_of_hundreds_of_pages_at_once() -> Result<()> {
+    let library = Library::new().await?;
+    let (stage, a) = (&library.stage, &library.stage.world.a);
+    Tree::new(&stage.test_db, a)
+        .many(stage.pages.root, 60)
+        .await?;
+    for sql in [
+        // As much as a page has with 64 pieces of 4,096 numbers.
+        "INSERT INTO page_meaning (workspace_id, page_id, search_version, made_by, of_text, of_comments)
+         SELECT workspace_id, id, search_version, decode(repeat('07', 16), 'hex'),
+                decode(repeat('00', 263000), 'hex'), ''::bytea
+           FROM pages WHERE trashed_at IS NULL",
+        "ALTER TABLE page_meaning RENAME TO meaning_behind",
+        "CREATE TABLE read_by (statement TEXT, at TIMESTAMPTZ, bytes BIGINT)",
+        "CREATE FUNCTION noted(bytes BYTEA) RETURNS BYTEA LANGUAGE plpgsql AS $$ BEGIN
+           INSERT INTO read_by VALUES (current_query(), statement_timestamp(), octet_length(bytes)); RETURN bytes; END $$",
+        "CREATE VIEW page_meaning AS SELECT workspace_id, page_id, search_version, made_by,
+                noted(of_text) AS of_text, of_comments FROM meaning_behind",
+    ] {
+        stage.test_db.run(sql, &[]).await?;
+    }
+    let damaged = library.damaged().await?;
+    assert!(damaged.len() > 60, "none of it can be read");
+    // How long a value is Postgres says without reading it.
+    let most = "SELECT max(bytes)::text FROM (
+                  SELECT sum(bytes) AS bytes FROM read_by WHERE statement NOT LIKE '%octet_length%' GROUP BY at) AS each";
+    let most = stage.test_db.texts(most, &[]).await?;
+    let most: usize = most[0].as_ref().context("nothing was read")?.parse()?;
+    assert!(
+        most > 1 << 20 && most <= 4 << 20,
+        "{most} bytes in one statement"
+    );
+    library.stage.close().await
+}

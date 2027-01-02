@@ -8,7 +8,8 @@ use utoipa::ToSchema;
 use crate::blocks::small_number;
 use crate::text::wire_text;
 use crate::{
-    AiConnectionId, AiConnectionName, AiDestination, AiFailure, AiModelName, Timestamp, WrongField,
+    AiAddress, AiConnectionId, AiConnectionName, AiDestination, AiFailure, AiModelName,
+    MeaningTrialId, Timestamp, WrongField,
 };
 
 small_number! {
@@ -109,6 +110,7 @@ pub enum MeaningTrial {
     },
     /// It can be chosen.
     Fit {
+        id: MeaningTrialId,
         model: MeaningModel,
         found: MeaningFound,
         /// The same of the model that comes with the server, to compare the two.
@@ -159,7 +161,7 @@ pub enum MeaningUnfit {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct MeaningOverview {
     pub reading: MeaningReading,
-    /// `null`: the one that comes with the server, with which nothing leaves it.
+    /// `null`: the one that comes with the server, with which nothing leaves it, or none where `reading` is `off`.
     pub model: Option<MeaningModel>,
     /// Why it does not answer at the moment. `null` if it does, as far as anybody knows.
     pub trouble: Option<MeaningTrouble>,
@@ -204,16 +206,17 @@ pub enum MeaningReader {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct MeaningModelInput {
     pub reader: MeaningReader,
-    /// For `tried`, the connection of the model that was tried: if somebody has tried another one since, nothing is chosen.
+    /// For `tried`, the trial whose result somebody has seen: if another model was tried since, or the connection was changed,
+    /// nothing is chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
-    pub connection_id: Option<AiConnectionId>,
-    /// For `tried`, the name of that model.
+    pub trial_id: Option<MeaningTrialId>,
+    /// For `tried`, where the text goes, as it was shown to whoever says yes: `origin` of the destination.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
-    pub model: Option<AiModelName>,
+    pub origin: Option<AiAddress>,
 }
 
 /// What [`MeaningModelInput`] means.
@@ -221,8 +224,8 @@ pub struct MeaningModelInput {
 pub enum MeaningChoice {
     BuiltIn,
     Tried {
-        connection_id: AiConnectionId,
-        model: AiModelName,
+        trial_id: MeaningTrialId,
+        origin: AiAddress,
     },
 }
 
@@ -231,26 +234,24 @@ impl TryFrom<MeaningModelInput> for MeaningChoice {
 
     fn try_from(input: MeaningModelInput) -> Result<Self, WrongField> {
         let wrong = |field, message| Err(WrongField { field, message });
-        match (input.reader, input.connection_id, input.model) {
+        match (input.reader, input.trial_id, input.origin) {
             (MeaningReader::BuiltIn, None, None) => Ok(Self::BuiltIn),
             (MeaningReader::BuiltIn, Some(_), _) => wrong(
-                "connection_id",
-                "leave it out: the model that comes with the server has no connection",
+                "trial_id",
+                "leave it out: nobody has to try the model that comes with the server",
             ),
             (MeaningReader::BuiltIn, None, Some(_)) => wrong(
-                "model",
-                "leave it out: there is one model that comes with the server",
+                "origin",
+                "leave it out: with the model that comes with the server nothing goes anywhere",
             ),
-            (MeaningReader::Tried, Some(connection_id), Some(model)) => Ok(Self::Tried {
-                connection_id,
-                model,
-            }),
-            (MeaningReader::Tried, None, _) => wrong(
-                "connection_id",
-                "say the connection of the model that was tried",
-            ),
+            (MeaningReader::Tried, Some(trial_id), Some(origin)) => {
+                Ok(Self::Tried { trial_id, origin })
+            }
+            (MeaningReader::Tried, None, _) => {
+                wrong("trial_id", "say which trial has found the model")
+            }
             (MeaningReader::Tried, Some(_), None) => {
-                wrong("model", "say the name of the model that was tried")
+                wrong("origin", "say where the text goes, as the trial has it")
             }
         }
     }
@@ -258,14 +259,20 @@ impl TryFrom<MeaningModelInput> for MeaningChoice {
 
 /// Where the text of the pages goes for search by meaning. It is for everybody in a workspace, because it is their text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct MeaningInfo {
-    /// Whether any model reads the pages.
-    pub is_on: bool,
-    /// Where the text of every page goes that is in a space that is open to the assistant, and whatever anybody searches for.
-    /// `null`: nowhere.
-    pub destination: Option<AiDestination>,
-    /// The model there.
-    pub model: Option<AiModelName>,
+#[serde(tag = "read_by", rename_all = "snake_case")]
+pub enum MeaningInfo {
+    /// Search finds words only.
+    Nobody,
+    /// A model on this server reads the pages, and nothing leaves it.
+    ThisServer,
+    /// The text of every page that is in a space that is open to the assistant goes there, with what people say about it, and so
+    /// does whatever anybody searches for.
+    AnotherComputer {
+        destination: AiDestination,
+        model: AiModelName,
+    },
+    /// The same for a guest, who is not told which one.
+    AnotherComputerUntold,
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
@@ -283,31 +290,25 @@ mod tests {
 
     #[test]
     fn whoever_chooses_says_what_they_have_seen() {
-        let id = AiConnectionId(uuid::Uuid::nil());
+        let trial_id = MeaningTrialId::generate();
         let read = |body: Value| {
             let input: MeaningModelInput = serde_json::from_value(body).unwrap();
             MeaningChoice::try_from(input).map_err(|wrong| wrong.field)
         };
-        assert_eq!(
-            read(json!({ "reader": "built_in" })),
-            Ok(MeaningChoice::BuiltIn)
-        );
-        let tried = json!({ "reader": "tried", "connection_id": id, "model": "one" });
-        let model = AiModelName::try_from("one".to_owned()).unwrap();
-        let connection_id = id;
-        let chosen = MeaningChoice::Tried {
-            connection_id,
-            model,
-        };
-        assert_eq!(read(tried), Ok(chosen));
+        let built_in = read(json!({ "reader": "built_in" }));
+        assert_eq!(built_in, Ok(MeaningChoice::BuiltIn));
+        let there = "http://192.168.1.20:11434";
+        let tried = read(json!({ "reader": "tried", "trial_id": trial_id, "origin": there }));
+        let origin = AiAddress::try_from(there.to_owned()).unwrap();
+        assert_eq!(tried, Ok(MeaningChoice::Tried { trial_id, origin }));
         for (wrong, field) in [
-            (json!({ "reader": "tried" }), "connection_id"),
-            (json!({ "reader": "tried", "connection_id": id }), "model"),
+            (json!({ "reader": "tried" }), "trial_id"),
+            (json!({ "reader": "tried", "trial_id": trial_id }), "origin"),
             (
-                json!({ "reader": "built_in", "connection_id": id }),
-                "connection_id",
+                json!({ "reader": "built_in", "trial_id": trial_id }),
+                "trial_id",
             ),
-            (json!({ "reader": "built_in", "model": "one" }), "model"),
+            (json!({ "reader": "built_in", "origin": there }), "origin"),
         ] {
             assert_eq!(read(wrong), Err(field));
         }

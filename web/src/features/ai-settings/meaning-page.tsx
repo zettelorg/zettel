@@ -1,10 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 
 import type { MeaningModel, MeaningOverview, MeaningTrouble } from "@/api/types";
 import { AdminFrame } from "@/features/admin";
 import { Confirm, LoadFailure, Section, SettingsPage, When } from "@/features/settings";
-import { Button, Callout, Skeleton } from "@/ui";
+import { Button, Callout, Skeleton, VisuallyHidden } from "@/ui";
 
 import { TrialSection } from "./meaning-trial";
 import { problemWords, saidBy } from "./meaning-words";
@@ -49,54 +49,86 @@ function Trouble({ trouble }: { trouble: MeaningTrouble }) {
   );
 }
 
-/** A model of somebody else, where the text goes, and the way back. */
+/** What is announced: another state, and never another percentage. */
+function announced({ reading }: MeaningOverview): string {
+  switch (reading.state) {
+    case "off":
+    case "no_model":
+      return "No model reads the pages.";
+    case "beginning":
+      return "The model is being opened.";
+    case "reading":
+      return "The model is reading the pages.";
+    case "ready":
+      return "The model has read all pages.";
+  }
+}
+
+/** Where the text goes with a model of somebody else. */
 function Theirs({ model }: { model: MeaningModel }) {
-  const [asking, setAsking] = useState(false);
-  const choose = useChooseModel();
-  const host = hostOf(model.destination);
   return (
     <>
       <p className="mt-1.5 max-w-[64ch] text-sm text-pretty">
         The text of every page in a space that is open to the assistant goes to{" "}
-        <strong className="font-semibold wrap-anywhere">{host}</strong>, and so does whatever
-        anybody searches for. {whose(model.destination)}
+        <strong className="font-semibold wrap-anywhere">{hostOf(model.destination)}</strong>. So
+        does what people say about these pages in comments, and whatever anybody searches for.{" "}
+        {whose(model.destination)}
       </p>
       {model.english_alone && (
         <p className="mt-1.5 max-w-[64ch] text-sm text-pretty">
           It hardly knows other languages than English.
         </p>
       )}
-      <Button className="mt-4" onClick={() => setAsking(true)}>
-        Use the model of this server…
-      </Button>
-      {asking && (
-        <Confirm
-          tone="default"
-          title="Use the model of this server again?"
-          description={`Nothing goes to ${host} any more, from this moment on. What was sent stays there. The model of this server reads all pages anew, and until it is done search may miss pages that say the same in other words.`}
-          confirmLabel="Use the model of this server"
-          change={choose}
-          input={{ reader: "built_in" }}
-          onClose={() => setAsking(false)}
-        />
-      )}
     </>
+  );
+}
+
+/** The way back. The button that opens the question goes with the model, so the focus goes to `home` then. */
+function Back({
+  host,
+  home,
+  onClose,
+}: {
+  host: string;
+  home: RefObject<HTMLElement | null>;
+  onClose: () => void;
+}) {
+  const isBack = useRef(false);
+  const choose = useChooseModel(() => {
+    isBack.current = true;
+  });
+  return (
+    <Confirm
+      tone="default"
+      title="Use the model of this server again?"
+      description={`Nothing goes to ${host} any more, from this moment on. What was sent stays there. The model of this server reads all pages anew, and until it is done search may miss pages that say the same in other words.`}
+      confirmLabel="Use the model of this server"
+      change={choose}
+      input={{ reader: "built_in" }}
+      onClose={onClose}
+      finalFocus={() => (isBack.current ? home.current : true)}
+    />
   );
 }
 
 function Now({ overview }: { overview: MeaningOverview }) {
   const { model, reading, trouble } = overview;
   const isOn = reading.state !== "off" && (model !== null || reading.state !== "no_model");
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const name = useRef<HTMLParagraphElement>(null);
   return (
     <Section title="Which model reads the pages">
+      <VisuallyHidden>
+        <span role="status">{announced(overview)}</span>
+      </VisuallyHidden>
       {isOn && (
-        <p className="text-base font-medium wrap-anywhere">
+        <p ref={name} tabIndex={-1} className="text-base font-medium wrap-anywhere">
           {model === null
             ? "The model of this server"
             : `${model.model}, over ${model.connection_name}`}
         </p>
       )}
-      <p className="mt-1 max-w-[64ch] text-sm text-pretty text-ink-muted" role="status">
+      <p className="mt-1 max-w-[64ch] text-sm text-pretty text-ink-muted">
         {readingWords(overview)}
       </p>
       {isOn && model === null && (
@@ -105,7 +137,15 @@ function Now({ overview }: { overview: MeaningOverview }) {
         </p>
       )}
       {trouble !== null && <Trouble trouble={trouble} />}
-      {model !== null && <Theirs model={model} />}
+      {isOn && model !== null && (
+        <>
+          <Theirs model={model} />
+          <Button className="mt-4" onClick={() => setLeaving(hostOf(model.destination))}>
+            Use the model of this server…
+          </Button>
+        </>
+      )}
+      {leaving !== null && <Back host={leaving} home={name} onClose={() => setLeaving(null)} />}
     </Section>
   );
 }

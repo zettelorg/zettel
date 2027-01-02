@@ -52,6 +52,16 @@ fn trouble(meaning: &Meaning) -> Option<(time::OffsetDateTime, Stuck)> {
     }
 }
 
+pub(super) async fn root(stage: &Stage) -> Result<InstanceAdmin> {
+    let secret = SessionSecret::parse(&stage.world.instance_admin.session_token);
+    let secret = SecretHash::of(&secret.context("not a secret")?);
+    let root = stage
+        .db
+        .principal_by_session(&secret, ClientInfo::default());
+    let root = root.await?.and_then(|it| it.instance_admin());
+    root.context("no admin of the server")
+}
+
 struct Home {
     stage: Stage,
     provider: MockModels,
@@ -63,13 +73,7 @@ impl Home {
     async fn new() -> Result<Self> {
         let stage = Stage::new().await?;
         let provider = MockModels::start_without_a_key().await?;
-        let secret = SessionSecret::parse(&stage.world.instance_admin.session_token);
-        let secret = SecretHash::of(&secret.context("not a secret")?);
-        let root = stage
-            .db
-            .principal_by_session(&secret, ClientInfo::default());
-        let root = root.await?.and_then(|it| it.instance_admin());
-        let root = root.context("no admin of the server")?;
+        let root = root(&stage).await?;
         let wanted = self::connection(&provider);
         let id = AiConnectionId::generate();
         let wanted = WantedConnection {
@@ -406,6 +410,25 @@ async fn one_piece_keeps_neither_its_page_nor_any_other_from_being_read() -> Res
         Ok(home.stage.counts_by(&meaning, page).await?.0 == 3)
     })
     .await?;
+    home.stage.end(meaning).await
+}
+
+/// A program hangs at a title, and with it at every piece of a long page. All others are read, and in the end this one is as well.
+#[tokio::test]
+async fn a_page_at_which_the_model_always_fails_is_tried_a_few_times_only() -> Result<()> {
+    let home = Home::new().await?;
+    let page = home.stage.pages.child;
+    let lines = (0..40).map(|n| paragraph(&format!("Line {n} {}", "and more ".repeat(100))));
+    let bodies = Bodies::new(&home.stage.test_db, &home.stage.world.a).await?;
+    bodies.write(page, &lines.collect::<Vec<_>>()).await?;
+    home.provider.spoil(Some(("Budget", Spoiled::Null)));
+    let meaning = home.stage.begin(ModelSource::Nowhere);
+    home.choose(&meaning).await?;
+    home.until_it_alone_is_left().await?;
+    assert_eq!(home.stage.counts_by(&meaning, page).await?, (0, 0));
+    let sent = home.sent();
+    let of_it = sent.iter().filter(|it| it.contains("and more")).count();
+    assert!(of_it < 60, "{of_it} texts for a page of forty");
     home.stage.end(meaning).await
 }
 

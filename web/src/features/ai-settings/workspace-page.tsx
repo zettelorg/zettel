@@ -32,8 +32,9 @@ function Own({ isAdmin }: { isAdmin: boolean }) {
       return isAdmin ? null : (
         <Section title="In this workspace">
           <p className="max-w-[64ch] text-base text-pretty">
-            The assistant is off, and nothing of {name} goes to a language model. An admin or an
-            owner of {name} can switch it on.
+            The assistant is off, and nothing of {name} goes to a language model for it. An admin or
+            an owner of {name} can switch it on. Whether a model reads the pages for search, and
+            where, is said under General.
           </p>
         </Section>
       );

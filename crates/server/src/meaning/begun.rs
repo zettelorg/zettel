@@ -11,6 +11,11 @@ use zettel_meaning::{PassageVector, Said};
 /// So often a model may fail at a piece, each time with a while between two of them: what a proxy or a program that starts says for
 /// a minute has passed then.
 const TRIES: u32 = 4;
+/// When a model has failed at so many pieces of a page in one try, the rest of the page waits for the next one: a program can hang at
+/// each of them, for a title that they all have, and every other page would wait meanwhile.
+pub(super) const TOO_MANY: usize = 3;
+/// After so many tries that ended like that the page is read without whatever there is nothing of.
+const TRIES_OF_A_PAGE: u32 = 3;
 /// What was computed is kept for so many pages, and that a model has failed for more.
 const COMPUTED: usize = 8;
 const MOST: usize = 1_000;
@@ -19,6 +24,8 @@ const MOST: usize = 1_000;
 struct Page {
     computed: HashMap<Said, PassageVector>,
     failed: HashMap<Said, u32>,
+    /// How many tries had to be broken off.
+    broken_off: u32,
 }
 
 #[derive(Debug, Default)]
@@ -40,8 +47,9 @@ impl Unfinished {
         if let Some(vector) = page.computed.get(said) {
             return Some(Begun::Computed(vector));
         }
-        let failed = page.failed.get(said)?;
-        (*failed >= TRIES).then_some(Begun::GivenUp)
+        let failed = page.failed.get(said).copied().unwrap_or_default();
+        let is_given_up = failed >= TRIES || page.broken_off >= TRIES_OF_A_PAGE;
+        is_given_up.then_some(Begun::GivenUp)
     }
 
     pub(super) fn computed(&mut self, page: PageId, said: Said, vector: PassageVector) {
@@ -60,6 +68,17 @@ impl Unfinished {
         let is_given_up = *times >= TRIES;
         if is_given_up {
             tracing::warn!(page = %page.0, "a model has failed at a piece of a page each time, and the page is read without it");
+        }
+        !is_given_up
+    }
+
+    /// The model has failed at [`TOO_MANY`] pieces. Says whether the page is to be tried again.
+    pub(super) fn break_off(&mut self, page: PageId) -> bool {
+        let known = self.page(page);
+        known.broken_off += 1;
+        let is_given_up = known.broken_off >= TRIES_OF_A_PAGE;
+        if is_given_up {
+            tracing::warn!(page = %page.0, "a model has failed at many pieces of a page each time, and the page is read without them");
         }
         !is_given_up
     }
@@ -104,6 +123,15 @@ mod tests {
             Some(Begun::Computed(&vector))
         );
         assert_eq!(begun.known(PageId::generate(), &said("good")), None);
+
+        // One at which the model fails from the beginning to the end is not tried piece by piece.
+        let bad = PageId::generate();
+        for _ in 1..TRIES_OF_A_PAGE {
+            assert!(begun.break_off(bad));
+            assert_eq!(begun.known(bad, &said("never tried")), None);
+        }
+        assert!(!begun.break_off(bad));
+        assert_eq!(begun.known(bad, &said("never tried")), Some(Begun::GivenUp));
 
         // Of many pages the vectors go, and not what was found out about the bad ones.
         for _ in 0..COMPUTED {

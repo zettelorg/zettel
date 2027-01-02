@@ -196,7 +196,7 @@ const byDefault: MockHandlers = {
     named: { people: [], pages: [] },
   }),
   [`GET ${WORKSPACE}/members`]: () => listOf([]),
-  [`GET ${WORKSPACE}/search/meaning`]: () => ({ is_on: true, destination: null, model: null }),
+  [`GET ${WORKSPACE}/search/meaning`]: () => ({ read_by: "this_server" }),
   [`GET ${WORKSPACE}/notifications/count`]: () => ({ count: "exactly", unread: 0 }),
 };
 

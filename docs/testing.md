@@ -203,7 +203,7 @@ The first three columns are of 100 questions about other made-up pages, with wha
 On 128 questions of an older set they found 83 to 113, and the model of the server 108. For 30 new questions without an answer they showed a page 1 to 8 times, and that one 4 times.
 
 `test:meaning` holds the numbers of this rule to the real model. Everything else about a model of somebody else is tested with `crates/ai-mock`, whose model knows which words go together: it can be exchanged, cut texts off, hang at one of them or be away.
-What is stored of several models is tried with random choices, kills and failures in `crates/db/tests/db/assistant/page_readers.rs`.
+What is stored of several models is tried with random choices and kills in `crates/server/src/meaning/chaos_tests.rs`.
 
 `scripts/dev/meaning-reference.py` writes those numbers again, for another revision of the model or with a text more. Its first lines say how to start it.
 

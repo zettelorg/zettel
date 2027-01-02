@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import type { AiStanding, Space, WorkspaceRole } from "@/api/types";
+import type { AiStanding, MeaningInfo, Space, WorkspaceRole } from "@/api/types";
 import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
 import { listOf } from "@/test/lists";
@@ -114,7 +114,7 @@ describe("the assistant of a workspace", () => {
       },
     });
     const agreement = await screen.findByRole("region", { name: "Your agreement" });
-    expect(agreement).toHaveTextContent("Until you agree, nothing of yours goes there.");
+    expect(agreement).toHaveTextContent("Until you agree, nothing of yours goes there for that.");
     expect(screen.queryByRole("region", { name: "In this workspace" })).not.toBeInTheDocument();
     await user.click(within(agreement).getByRole("button", { name: "I agree" }));
     expect(await within(agreement).findByRole("button", { name: "Take it back" })).toBeVisible();
@@ -199,7 +199,7 @@ describe("the spaces it may read", () => {
     const { user } = open("member", {
       [SPACES]: () => listOf([mine, team]),
       "GET /api/workspaces/{workspace_id}/search/meaning": () => ({
-        is_on: true,
+        read_by: "another_computer",
         destination: cloud,
         model: "bge-m3",
       }),
@@ -211,6 +211,23 @@ describe("the spaces it may read", () => {
     await user.click(screen.getByRole("button", { name: "Open Ana" }));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(
       "The text of all its pages also goes to api.example.org at once",
+    );
+  });
+
+  it("says at once when the pages go to another place for search", async () => {
+    const sockets = mockSockets();
+    let meaning: MeaningInfo = { read_by: "this_server" };
+    open("member", {
+      [SPACES]: () => listOf([mine]),
+      "GET /api/workspaces/{workspace_id}/search/meaning": () => meaning,
+    });
+    expect(await row("Ana")).not.toHaveTextContent("words only");
+    meaning = { read_by: "another_computer", destination: cloud, model: "bge-m3" };
+    for (const socket of workspaceSockets(sockets)) {
+      act(() => socket.deliver({ type: "workspace_changed" }));
+    }
+    await waitFor(async () =>
+      expect(await row("Ana")).toHaveTextContent("Search finds words only"),
     );
   });
 

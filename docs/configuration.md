@@ -1176,8 +1176,8 @@ with a graphics card it is quicker than the small one here. It is set up on a pa
 5. Press _Use this model…_. You are asked once more, with the address in the question.
 
 **From then on the text of every page goes to that address**, in every workspace, and so does whatever anybody searches for. Nobody else is asked: whoever runs the server decides it alone, for a machine at home as for a provider.
-What is never sent: the pages of spaces that are [closed to the assistant](assistant.md#switch-it-on-in-a-workspace), which are all private spaces that their owner has not opened. In those search finds words only, and the list of spaces says so.
-What people say about a page goes along with it, and no name of anybody that is not in the text.
+What is never sent: the pages of spaces that are [closed to the assistant](assistant.md#switch-it-on-in-a-workspace), which are all private spaces that their owner has not opened. In those search finds words only, and the list of spaces says so. Guests are told that the text goes to another computer, and not to which.
+What people say about a page in comments goes along with it, and no name of anybody that is not in the text.
 
 **While it reads all pages for the first time** the model before it goes on answering, workspace by workspace, until the new one has read all of one. That one knows the pages as they were when you chose the other, and search says that it is not ready yet.
 You can go back to the small one at any time. Then nothing goes to the address from that moment on, what was sent stays there, and the small one reads all pages anew. The same happens by itself if you delete the connection or give it another address.

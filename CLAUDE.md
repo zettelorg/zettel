@@ -85,7 +85,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `search::touch_search`, or `read_again_of_tag` for what very many pages have: that only writes down which ones (`search_again`), and the server has them read
   again later, a thousand at a time (`crates/server/src/search/again.rs`).
   `meaning/` has the numbers of pages for search by meaning, and knows no rights: ask it for pages that somebody can read. What models there are, which one answers in a workspace and when its numbers may go is
-  `Standing` (`meaning/standing.rs`) and nothing else, which `assistant/page_readers.rs` of the tests holds with random choices. `Db::may_go` is asked before each request to a model of somebody else.
+  `Standing` (`meaning/standing.rs`) and nothing else, which `crates/server/src/meaning/chaos_tests.rs` holds with random choices. `Db::may_go` is asked before each request to a model of somebody else.
   `properties/`, `rows/` and `databases/` are for what pages have values of (`docs/databases.md` says it for people). `KnownProperties` (`properties/known.rs`) is the
   one place that says which properties somebody knows and which one a name means, and `change_values` the one that writes a value, but for tags: it takes a `Cell`, typed by the kind of the
   property. A filter is a `Test` (`databases/row_test.rs`), whose comparison goes with its operand, and a setup that was stored is read as `Resolved`, without whatever is gone or hidden. Which rows

@@ -5,17 +5,4 @@ import type { AiModelName } from "./AiModelName";
 /**
  * Where the text of the pages goes for search by meaning. It is for everybody in a workspace, because it is their text.
  */
-export type MeaningInfo = { 
-/**
- * Whether any model reads the pages.
- */
-is_on: boolean, 
-/**
- * Where the text of every page goes that is in a space that is open to the assistant, and whatever anybody searches for.
- * `null`: nowhere.
- */
-destination: AiDestination | null, 
-/**
- * The model there.
- */
-model: AiModelName | null, };
+export type MeaningInfo = { "read_by": "nobody" } | { "read_by": "this_server" } | { "read_by": "another_computer", destination: AiDestination, model: AiModelName, } | { "read_by": "another_computer_untold" };

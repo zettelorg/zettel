@@ -5,9 +5,11 @@
 //! it again to the next one.
 
 use anyhow::{Context as _, Result, ensure};
-use serde_json::{Value, json};
+use serde_json::json;
 use zettel_ai_mock::{MEANING, Misbehaviour, MockModels};
-use zettel_api::{AiConnection, MeaningOverview, MeaningReading, MeaningTrial, SearchResponse};
+use zettel_api::{
+    AiConnection, MeaningOverview, MeaningReading, MeaningState, MeaningTrial, SearchResponse,
+};
 use zettel_e2e::{Member, Person, Stage, until};
 use zettel_test_support::TestDb;
 
@@ -44,14 +46,8 @@ async fn choose(root: &Person, provider: &MockModels) -> Result<AiConnection> {
     });
     let added = root.call("add_assistant_connection", &[]).body(&wanted);
     let added: AiConnection = added.get().await?;
-    let of = |more: Value| {
-        let mut body = json!({ "connection_id": added.id, "model": MEANING });
-        if let (Some(body), Some(more)) = (body.as_object_mut(), more.as_object()) {
-            body.extend(more.clone());
-        }
-        body
-    };
-    let begun = root.call("start_meaning_trial", &[]).body(&of(json!({})));
+    let wanted = json!({ "connection_id": added.id, "model": MEANING });
+    let begun = root.call("start_meaning_trial", &[]).body(&wanted);
     begun.get::<MeaningOverview>().await?;
     until("the model was tried", async || {
         let trial = overview(root).await?.trial;
@@ -59,8 +55,10 @@ async fn choose(root: &Person, provider: &MockModels) -> Result<AiConnection> {
     })
     .await?;
     let trial = overview(root).await?.trial;
-    ensure!(matches!(trial, MeaningTrial::Fit { .. }), "{trial:?}");
-    let chosen = of(json!({ "reader": "tried" }));
+    let MeaningTrial::Fit { id, model, .. } = trial else {
+        anyhow::bail!("{trial:?}");
+    };
+    let chosen = json!({ "reader": "tried", "trial_id": id, "origin": model.destination.origin });
     let chosen = root.call("set_meaning_model", &[]).body(&chosen);
     chosen.get::<MeaningOverview>().await?;
     Ok(added)
@@ -141,11 +139,30 @@ async fn a_model_of_ones_own_reads_all_pages_whatever_happens_to_the_server() ->
     let gone = root.call("delete_assistant_connection", &[&connection.id]);
     gone.done().await?;
     let asked = provider.got().len();
-    finds(&owner, "Budget").await?;
     until("the one of the server has read everything", async || {
         Ok(read(&stage.db).await? == before)
     })
     .await?;
+    // There is much to read and somebody who searches, also for a server that starts anew: and all of it is for the one here.
+    stage.server.kill().await?;
+    add_pages(&stage, 2, 50).await?;
+    stage.server = settings.start().await?;
+    until("the new pages are read", async || {
+        Ok(read(&stage.db).await? == [all + 50])
+    })
+    .await?;
+    let owner = stage.member(&stage.world.a.owner)?;
+    until("a question was understood", async || {
+        let found = finds(&owner, "what does the budget say").await?;
+        Ok(found.meaning == MeaningState::Ready)
+    })
+    .await?;
+    let root = Person::signed_in(stage.server.url(), &stage.world.instance_admin)?;
+    let now = overview(&root).await?;
+    ensure!(
+        now.model.is_none() && now.reading == MeaningReading::Ready,
+        "{now:?}"
+    );
     ensure!(provider.got().len() == asked, "something was sent there");
     stage.end().await
 }

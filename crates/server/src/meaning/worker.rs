@@ -14,7 +14,7 @@ use zettel_meaning::{
     CutPage, CutPiece, Kind, MadeBy, PagePassages, PassageVector, Passages, Said, cut_page,
 };
 
-use super::begun::{Begun, Unfinished};
+use super::begun::{Begun, TOO_MANY, Unfinished};
 use super::queue::{PATIENCE, Step};
 use super::reader::{Reader, Reading, Trouble};
 use super::{Shared, now};
@@ -27,7 +27,7 @@ type Placed = Vec<(usize, Said)>;
 enum Judged {
     Done,
     /// The page is tried again later for it.
-    Again,
+    Failed,
     TooLong((usize, Said)),
 }
 
@@ -317,31 +317,41 @@ impl Worker<'_> {
     ) -> Result<Vec<Vec<PassageVector>>, Trouble> {
         let mut vectors = vec![Vec::new(); said.len()];
         let mut left: VecDeque<(usize, Said)> = said.into_iter().enumerate().collect();
-        let mut has_failed = false;
+        let mut failed = 0;
         while !left.is_empty() {
             let (some, mut too_long) = self.next_ones(of.1, &mut left, &mut vectors);
             let (places, some): (Vec<usize>, Vec<Said>) = some.into_iter().unzip();
-            let readings = if some.is_empty() {
-                Vec::new()
-            } else {
-                self.reader.read(of, &some).await?
-            };
+            let readings = self.ask(of, &some).await?;
             for ((place, said), reading) in places.into_iter().zip(some).zip(readings) {
                 match self.judge(of.1, (place, said), reading, &mut vectors) {
                     Judged::Done => {}
-                    Judged::Again => has_failed = true,
+                    Judged::Failed => failed += 1,
                     Judged::TooLong(placed) => too_long.push(placed),
                 }
+            }
+            if failed >= TOO_MANY {
+                if self.begun.break_off(of.1) {
+                    return Err(Trouble::Piece);
+                }
+                // Whatever is left of it is given up.
+                failed = 0;
             }
             for (place, said) in too_long.into_iter().rev() {
                 let parts = said.divided().into_iter().flatten();
                 parts.rev().for_each(|part| left.push_front((place, part)));
             }
         }
-        if has_failed {
+        if failed > 0 {
             return Err(Trouble::Piece);
         }
         Ok(vectors)
+    }
+
+    async fn ask(&self, of: (WorkspaceId, PageId), some: &[Said]) -> Result<Vec<Reading>, Trouble> {
+        if some.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.reader.read(of, some).await
     }
 
     /// Puts what came of a piece in its place.
@@ -363,8 +373,8 @@ impl Worker<'_> {
             Reading::LeftOut(error) => {
                 tracing::warn!(%error, "a piece of a page is left out of search by meaning");
             }
-            Reading::Failed if self.begun.failed(page, said) => return Judged::Again,
-            Reading::Failed => {}
+            Reading::Failed if self.begun.failed(page, said) => return Judged::Failed,
+            Reading::Failed | Reading::NotAsked => {}
         }
         Judged::Done
     }

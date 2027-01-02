@@ -10,7 +10,7 @@ use crate::assistant::{StoredConnection, connection_of};
 use crate::codec::decode;
 use crate::principal::still_admin;
 use crate::write::{WriteTx, retry};
-use crate::{Actor, Db, DbError, InstanceAdmin, InstanceAudit, Refusal};
+use crate::{Actor, Db, DbError, InstanceAdmin, InstanceAudit, Refusal, WorkspaceSignal};
 
 /// How a model is asked, and what was found out about it.
 #[derive(Debug, Clone, PartialEq)]
@@ -216,16 +216,30 @@ async fn begin(tx: &mut WriteTx, admin: &InstanceAdmin) -> Result<(), DbError> {
 /// text of pages may. If the model that reads is there, the one that comes with the server reads again, and not another one
 /// that an admin has given up.
 pub(crate) async fn forget_models_of(
-    conn: &mut PgConnection,
+    tx: &mut WriteTx,
     connection: AiConnectionId,
 ) -> Result<(), DbError> {
-    sqlx::query(
+    let gone = sqlx::query(
         "DELETE FROM meaning_models WHERE connection_id = $1
              OR $1 = (SELECT connection_id FROM meaning_models ORDER BY chosen DESC LIMIT 1)",
     )
     .bind(connection.0)
-    .execute(conn)
+    .execute(tx.conn())
     .await?;
+    if gone.rows_affected() > 0 {
+        tell_everybody(tx).await?;
+    }
+    Ok(())
+}
+
+/// Where the text of the pages goes is another place now, and every workspace is told: somebody may be reading it at this moment.
+async fn tell_everybody(tx: &mut WriteTx) -> Result<(), DbError> {
+    let all: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM workspaces WHERE deleted_at IS NULL")
+        .fetch_all(tx.conn())
+        .await?;
+    for workspace in all {
+        tx.signal_in(WorkspaceId(workspace), WorkspaceSignal::WorkspaceChanged);
+    }
     Ok(())
 }
 
@@ -329,6 +343,7 @@ impl Db {
             .record(tx.conn(), Actor::Account(admin.user_id()))
             .await?;
         let now = readers(tx.conn()).await?;
+        tell_everybody(&mut tx).await?;
         tx.commit().await?;
         Ok(now)
     }

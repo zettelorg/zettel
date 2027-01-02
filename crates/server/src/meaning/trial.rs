@@ -16,7 +16,7 @@ use tokio::time::{Instant, sleep};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use zettel_ai::{Endpoint, Trouble as Why};
-use zettel_api::{AiConnectionId, AiModelName};
+use zettel_api::{AiConnectionId, AiModelName, MeaningTrialId};
 use zettel_db::assistant::StoredConnection;
 use zettel_db::meaning::{PageReader, PageReaders, TriedModel};
 use zettel_db::{DbError, in_time};
@@ -103,6 +103,7 @@ pub enum Trial {
 /// What came of it.
 #[derive(Debug)]
 pub struct Outcome {
+    pub id: MeaningTrialId,
     /// As it was when the trial was asked for.
     pub connection: StoredConnection,
     pub wish: Wish,
@@ -202,6 +203,7 @@ impl Meaning {
             };
             let (connection, wish) = (connection.clone(), wish.clone());
             let outcome = Outcome {
+                id: MeaningTrialId::generate(),
                 connection,
                 wish,
                 result,

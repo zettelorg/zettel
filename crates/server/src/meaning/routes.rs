@@ -12,6 +12,7 @@ use zettel_api::{
     AiProvider, ApiErrorCode, MeaningChoice, MeaningFound, MeaningInfo, MeaningModel,
     MeaningModelInput, MeaningNumbers, MeaningOverview, MeaningPrefix, MeaningProblem,
     MeaningReading, MeaningTrial, MeaningTrialInput, MeaningTrouble, MeaningUnfit, WorkspaceId,
+    WorkspaceRole,
 };
 use zettel_db::assistant::StoredConnection;
 use zettel_db::meaning::{PageReader, PageReaders, ReadSpaces, TriedModel};
@@ -131,8 +132,8 @@ pub(crate) async fn start_meaning_trial(
 /// From then on the text of every page in a space that is open to the assistant goes to the address of the connection, and so does
 /// whatever anybody searches for. All pages are read anew, and the model before answers meanwhile.
 ///
-/// `bad_request`: a field is missing that says which model was tried, or stands beside `built_in`. `conflict`: another model was tried
-/// since, or this one is of no use.
+/// `bad_request`: a field is missing that says which trial it is and where the text goes, or stands beside `built_in`. `conflict`: another
+/// model was tried since, the connection leads somewhere else by now, or this model is of no use.
 #[utoipa::path(
     put,
     path = "/api/admin/meaning",
@@ -154,17 +155,13 @@ pub(crate) async fn set_meaning_model(
     AsInstanceAdmin(admin): AsInstanceAdmin,
     Body(input): Body<MeaningModelInput>,
 ) -> Result<Json<MeaningOverview>, AppError> {
-    let trial = state.meaning().map(Meaning::trial);
     let outcome = match MeaningChoice::try_from(input)? {
         MeaningChoice::BuiltIn => None,
-        MeaningChoice::Tried {
-            connection_id,
-            model,
-        } => {
+        MeaningChoice::Tried { trial_id, origin } => {
             on(&state)?;
-            match trial.ok_or(TURNED_OFF)? {
+            match state.meaning().ok_or(TURNED_OFF)?.trial() {
                 Trial::Done(outcome)
-                    if outcome.connection.id == connection_id && outcome.wish.model == model =>
+                    if outcome.id == trial_id && outcome.connection.origin == origin =>
                 {
                     Some(outcome)
                 }
@@ -179,12 +176,18 @@ pub(crate) async fn set_meaning_model(
             Some((&outcome.connection, &fit.tried))
         }
     };
+    // Before anything is stored: an answer that looks afterwards fails if the database goes away then.
+    let trial = match state.meaning() {
+        Some(meaning) => trial(state.db(), meaning).await?,
+        None => MeaningTrial::Never,
+    };
     let readers = state.db().choose_page_reader(&admin, chosen).await;
     // Also if nobody knows whether it was stored: what is read next says it.
     if let Some(meaning) = state.meaning() {
         meaning.choose_again();
     }
-    Ok(Json(overview(&state, &readers?).await?))
+    let reading = MeaningReading::Beginning;
+    Ok(Json(said(&state, &readers?, reading, trial)?))
 }
 
 /// Says where the text of the pages goes for search by meaning.
@@ -208,25 +211,25 @@ pub(crate) async fn get_meaning_info(
     Scoped(scope, _): Scoped<AnyMemberSession>,
 ) -> Result<Json<MeaningInfo>, AppError> {
     let Some(meaning) = state.meaning() else {
-        return Ok(Json(MeaningInfo {
-            is_on: false,
-            destination: None,
-            model: None,
-        }));
+        return Ok(Json(MeaningInfo::Nobody));
     };
     meaning.wake(scope.workspace_id());
     let readers = state.db().page_readers().await?;
-    let (destination, model) = match chosen(&state, &readers) {
-        None => (None, None),
-        Some((connection, tried)) => (
-            Some(destination(connection.origin.clone())),
-            Some(tried.model.clone()),
-        ),
+    let Some((connection, tried)) = chosen(&state, &readers) else {
+        return Ok(Json(if meaning.is_off() {
+            MeaningInfo::Nobody
+        } else {
+            MeaningInfo::ThisServer
+        }));
     };
-    Ok(Json(MeaningInfo {
-        is_on: !meaning.is_off() || model.is_some(),
-        destination,
-        model,
+    // As with the assistant, a guest learns that their text goes out, and nothing of the network of the server.
+    Ok(Json(if scope.shown_role() == WorkspaceRole::Guest {
+        MeaningInfo::AnotherComputerUntold
+    } else {
+        MeaningInfo::AnotherComputer {
+            destination: destination(connection.origin.clone()),
+            model: tried.model.clone(),
+        }
     }))
 }
 
@@ -262,27 +265,41 @@ fn unreadable(what: &dyn std::fmt::Display) -> AppError {
 }
 
 async fn overview(state: &AppState, readers: &PageReaders) -> Result<MeaningOverview, AppError> {
-    let others_allowed = state.config().ai == Ai::On;
-    let model = match chosen(state, readers) {
-        None => None,
-        Some((connection, tried)) => Some(shown(connection, tried)?),
-    };
     let Some(meaning) = state.meaning() else {
-        return Ok(MeaningOverview {
-            reading: MeaningReading::Off,
-            model,
-            trouble: None,
-            others_allowed,
-            trial: MeaningTrial::Never,
-        });
+        return said(state, readers, MeaningReading::Off, MeaningTrial::Never);
     };
     let (reading, trial) = tokio::try_join!(
         reading(state.db(), meaning, readers),
         trial(state.db(), meaning)
     )?;
+    said(state, readers, reading, trial)
+}
+
+/// It asks the database nothing.
+fn said(
+    state: &AppState,
+    readers: &PageReaders,
+    reading: MeaningReading,
+    trial: MeaningTrial,
+) -> Result<MeaningOverview, AppError> {
+    let others_allowed = state.config().ai == Ai::On;
+    let Some(meaning) = state.meaning() else {
+        // Nothing is read, and nothing goes anywhere, whatever was chosen.
+        return Ok(MeaningOverview {
+            reading: MeaningReading::Off,
+            model: None,
+            trouble: None,
+            others_allowed,
+            trial,
+        });
+    };
+    let model = match chosen(state, readers) {
+        None => None,
+        Some((connection, tried)) => Some(shown(connection, tried)?),
+    };
     let trouble = match meaning.shared.readers.now() {
-        Some(Reader::Theirs(theirs)) => theirs.trouble(),
-        Some(Reader::Here(_)) | None => None,
+        Some(Reader::Theirs(theirs)) if model.is_some() => theirs.trouble(),
+        Some(Reader::Theirs(_) | Reader::Here(_)) | None => None,
     };
     Ok(MeaningOverview {
         reading,
@@ -348,6 +365,7 @@ async fn trial(db: &Db, meaning: &Meaning) -> Result<MeaningTrial, AppError> {
     let of = (fit.tried.made_by(), ReadSpaces::OpenToAi);
     let (read, all) = db.pages_with_meaning(of).await?;
     Ok(MeaningTrial::Fit {
+        id: outcome.id,
         model: shown(&outcome.connection, &fit.tried)?,
         found: found((fit.right, fit.wrong, fit.wrong_elsewhere)),
         built_in_found: {

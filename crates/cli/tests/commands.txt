@@ -17,7 +17,7 @@ admin preview-sso-rules --edit <add|change|remove> [--effect <add|follow>] [--ro
 admin preview-use
 admin remove-scim-access
 admin scim-settings
-admin set-meaning-model [--connection-id <CONNECTION>] [--model <MODEL>] --reader <built_in|tried>
+admin set-meaning-model [--origin <ORIGIN>] --reader <built_in|tried> [--trial-id <TRIAL>]
 admin sso-overview
 admin start-assistant-check <CONNECTION> (--model <MODEL> | --no-model)
 admin start-meaning-trial [--before-page <BEFORE_PAGE>] [--before-question <BEFORE_QUESTION>] --connection-id <CONNECTION> --model <MODEL> [--numbers <NUMBERS>]

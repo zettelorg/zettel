@@ -80,6 +80,7 @@ export type { MeaningProblem } from "../generated/MeaningProblem";
 export type { MeaningReader } from "../generated/MeaningReader";
 export type { MeaningReading } from "../generated/MeaningReading";
 export type { MeaningTrial } from "../generated/MeaningTrial";
+export type { MeaningTrialId } from "../generated/MeaningTrialId";
 export type { MeaningTrialInput } from "../generated/MeaningTrialInput";
 export type { MeaningTrouble } from "../generated/MeaningTrouble";
 export type { MeaningUnfit } from "../generated/MeaningUnfit";

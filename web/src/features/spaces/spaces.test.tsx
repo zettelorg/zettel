@@ -39,7 +39,7 @@ describe("the list of spaces", () => {
     const { api } = serveSpaces("owner", [general, { ...ops, assistant: "closed" }]);
     api.mock({
       [`GET ${W}/search/meaning`]: () => ({
-        is_on: true,
+        read_by: "another_computer",
         destination: { origin: "http://192.168.1.20:11434", place: "own_network" },
         model: "bge-m3",
       }),

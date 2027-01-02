@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Layers, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { meaningQuery } from "@/api/meaning";
+import { goesOut, meaningQuery } from "@/api/meaning";
 import { makesSpaces, spaceMeans, whoMakesSpaces } from "@/api/spaces";
 import type { Space, SpaceId, UserId, WorkspaceRole } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
@@ -94,10 +94,9 @@ function useAboutSpace(): (space: Space) => string {
   const me = useMe();
   const { id, role } = useWorkspace();
   const { data: meaning } = useQuery(meaningQuery(id));
-  const goesOut = meaning?.destination != null;
   return (space) => {
     const kind = kindOf(space, me.user_id, role);
-    if (!goesOut || space.assistant === "open") return kind;
+    if (!goesOut(meaning) || space.assistant === "open") return kind;
     return `${kind.replace(/\.?$/, ".")} It is closed to the assistant, so search finds words only in it.`;
   };
 }

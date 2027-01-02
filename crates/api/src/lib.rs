@@ -207,9 +207,9 @@ pub use id_text::{ID_FORMAT, IdText, is_stored_id};
 pub use ids::{
     AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AppSignInId,
     AuditEntryId, CommentId, ConnectionId, FileId, GroupId, ImportId, InviteId, LinkPreviewId,
-    NotificationId, OptionId, PageId, PropertyId, PublicLinkId, SessionId, SpaceId, SsoRuleId,
-    TagId, TextHelpId, ThreadId, TokenActivityId, UserId, VersionId, ViewId, ViewVersion,
-    WorkspaceId,
+    MeaningTrialId, NotificationId, OptionId, PageId, PropertyId, PublicLinkId, SessionId, SpaceId,
+    SsoRuleId, TagId, TextHelpId, ThreadId, TokenActivityId, UserId, VersionId, ViewId,
+    ViewVersion, WorkspaceId,
 };
 pub use import::{
     EarlierFolder, EarlierFolderChoice, Import, ImportFile, ImportItem, ImportItemFilter,

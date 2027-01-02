@@ -3,12 +3,13 @@ import type { AiConnectionId } from "./AiConnectionId";
 import type { AiModelName } from "./AiModelName";
 import type { MeaningFound } from "./MeaningFound";
 import type { MeaningModel } from "./MeaningModel";
+import type { MeaningTrialId } from "./MeaningTrialId";
 import type { MeaningUnfit } from "./MeaningUnfit";
 
 /**
  * What came of trying a model. The server forgets it when it starts anew.
  */
-export type MeaningTrial = { "state": "never" } | { "state": "running", connection_id: AiConnectionId, model: AiModelName, } | { "state": "fit", model: MeaningModel, found: MeaningFound, 
+export type MeaningTrial = { "state": "never" } | { "state": "running", connection_id: AiConnectionId, model: AiModelName, } | { "state": "fit", id: MeaningTrialId, model: MeaningModel, found: MeaningFound, 
 /**
  * The same of the model that comes with the server, to compare the two.
  */
