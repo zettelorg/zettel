@@ -4,7 +4,7 @@ use anyhow::Result;
 use serde_json::{Value, json};
 use zettel_import::{Block, ConvertedNote, LinkTarget, UnresolvedReason, Warning};
 
-use crate::support::{counted, export, id, note, target, warnings};
+use crate::support::{all, counted, export, id, note, target, warnings};
 
 /// What the app draws as well, in `web/tooling/relation-map.test.ts`.
 const DRAWN: &str = include_str!("relation-map.mmd");
@@ -257,5 +257,65 @@ fn hostile_relations_take_no_more_than_their_share() -> Result<()> {
     assert!(made.held_bytes() < 1 << 20, "{}", made.held_bytes());
     let blocks = made.convert(&id("map")?)?.document.blocks;
     assert_eq!(list(&blocks).len(), 2);
+    Ok(())
+}
+
+/// Trilium gives an empty note no file if there are notes below it. What the plan takes for a page is one.
+#[test]
+fn a_map_without_a_file_is_an_empty_page() -> Result<()> {
+    let mut without = note("map", "Map", "relationMap", "application/json", "map.json");
+    without["dataFileName"] = Value::Null;
+    without["dirFileName"] = json!("Map");
+    without["children"] = json!([note("below", "Below", "text", "text/html", "below.html")]);
+    let gone = note(
+        "gone",
+        "Gone",
+        "relationMap",
+        "application/json",
+        "gone.json",
+    );
+    let files: [(&str, &[u8]); 1] = [("Map/below.html", b"<p>a</p>")];
+    let mut export = export(&json!([without, gone]), &files)?;
+    // It insists that the plan and the conversion agree.
+    let outcomes = all(&mut export)?;
+    let of = |wanted: &str| {
+        let mut outcomes = outcomes.iter();
+        let found = outcomes.find(|(id, _)| id.as_str() == wanted);
+        found
+            .and_then(|(_, outcome)| outcome.as_ref().ok())
+            .cloned()
+    };
+    let (map, gone) = (of("map").unwrap(), of("gone").unwrap());
+    assert!(
+        map.document.blocks.is_empty() && map.warnings.is_empty(),
+        "{map:?}"
+    );
+    assert!(gone.document.blocks.is_empty());
+    assert!(
+        matches!(warnings(&gone)[..], [Warning::MissingFile { .. }]),
+        "{gone:?}"
+    );
+    Ok(())
+}
+
+/// Of a small map whose notes say very much of each other nothing is written that is not shown.
+#[test]
+fn a_diagram_that_is_too_large_is_not_made() -> Result<()> {
+    let name = "#".repeat(80);
+    let ids: Vec<String> = (0..150).map(|at| format!("note{at}")).collect();
+    let notes = ids.iter().map(|id| {
+        let mut one = note(id, id, "text", "", &format!("{id}.html"));
+        one["attributes"] = ids.iter().map(|to| relation(&name, to)).collect();
+        one
+    });
+    let map = note("map", "Map", "relationMap", "application/json", "map.json");
+    let tree: Value = notes.chain([map]).collect();
+    let on_it: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let content = on(&on_it);
+    let mut export = export(&tree, &[("map.json", content.as_bytes())])?;
+    let map = id("map")?;
+    let (made, bytes) = counted(|| export.convert(&map))?;
+    assert_eq!(list(&made?.document.blocks).len(), 150);
+    assert!(bytes < 4 << 20, "{bytes}");
     Ok(())
 }
