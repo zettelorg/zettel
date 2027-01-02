@@ -268,6 +268,16 @@ pub(super) fn best(now: &Marks, before: &Marks) -> Marks {
     marks.collect()
 }
 
+/// The kinds of which less is found than before, or that are gone. With other queries a kind is another measure, which has to be
+/// written down and is not worse.
+pub(super) fn worse<'a>(now: &Marks, before: &'a Marks) -> Vec<&'a str> {
+    let worse = before.iter().filter(|(kind, before)| {
+        now.get(*kind)
+            .is_none_or(|now| now.queries == before.queries && now.is_worse_than(before))
+    });
+    worse.map(|(kind, _)| kind.as_str()).collect()
+}
+
 #[test]
 fn what_is_shown_is_chosen_as_the_server_does() {
     let similar = include_str!("../../../server/src/search/similar.rs");
@@ -298,13 +308,11 @@ fn no_kind_of_search_finds_less_than_before() {
     }
     let before = written(&std::fs::read_to_string(SHEET).unwrap_or_default());
     let now = sheet(&marks);
-    for (kind, before) in &before {
-        let is_worse = marks.get(kind).is_none_or(|now| now.is_worse_than(before));
-        assert!(
-            !is_worse,
-            "{kind}: less is found than {before:?}. Now:\n{now}"
-        );
-    }
+    let worse = worse(&marks, &before);
+    assert!(
+        worse.is_empty(),
+        "less is found than before: {worse:?}. Now:\n{now}"
+    );
     let best = best(&marks, &before);
     if std::env::var_os("ZETTEL_ACCEPT").is_some() {
         std::fs::write(SHEET, sheet(&best)).unwrap();

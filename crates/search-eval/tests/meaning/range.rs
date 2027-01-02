@@ -5,7 +5,7 @@ use std::ops::Not;
 use zettel_api::SearchResponse;
 use zettel_meaning::ruler;
 
-use super::searches::{Mark, Marks, best};
+use super::searches::{Mark, Marks, best, worse};
 
 /// How far the nearness of a page can be from what another processor says.
 ///
@@ -155,17 +155,31 @@ fn only_a_clear_change_is_one() {
     assert!(mark(14, 16).is_worse_than(&fewer_words));
 }
 
+/// One kind, with its queries, what words find of them, and the range.
+fn marks([queries, by_words, surely, at_most]: [u32; 4]) -> Marks {
+    let mark = Mark {
+        queries,
+        by_words,
+        surely,
+        at_most,
+    };
+    Marks::from([("question".to_owned(), mark)])
+}
+
+#[test]
+fn a_kind_is_worse_with_the_same_queries_or_when_it_is_gone() {
+    let before = marks([50, 50, 50, 50]);
+    let is_worse = |now: &Marks| worse(now, &before) == ["question"];
+    assert!(is_worse(&marks([50, 49, 50, 50])));
+    assert!(is_worse(&marks([50, 50, 48, 49])));
+    assert!(is_worse(&Marks::new()));
+    assert!(!is_worse(&marks([50, 50, 49, 50])));
+    // All of fewer queries: that is to be written down, and no reason to stop before.
+    assert!(!is_worse(&marks([45, 45, 45, 45])));
+}
+
 #[test]
 fn what_is_written_down_gets_lower_in_nothing() {
-    let marks = |[queries, by_words, surely, at_most]: [u32; 4]| {
-        let mark = Mark {
-            queries,
-            by_words,
-            surely,
-            at_most,
-        };
-        Marks::from([("question".to_owned(), mark)])
-    };
     let before = [25, 1, 14, 16];
     for (now, written) in [
         // More by words, and a range that is lower, wider or higher, and nearly the same.
