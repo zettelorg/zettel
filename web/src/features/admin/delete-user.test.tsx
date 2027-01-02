@@ -39,6 +39,7 @@ describe("deleting the account of somebody else", () => {
     renderApp(path);
     const dialog = await ask(user, "Ben");
     expect(dialog).toHaveTextContent("If you may want it back, disable it instead.");
+    expect(dialog).toHaveTextContent("Those that they shared with somebody stay.");
     expect(await within(dialog).findByText("Garden")).toBeInTheDocument();
     await user.click(press(dialog));
     await waitFor(() => expect(screen.queryByRole("row", { name: /^Ben/ })).toBeNull());

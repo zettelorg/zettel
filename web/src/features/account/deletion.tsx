@@ -1,10 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { errorCode } from "@/api/errors";
 import { messageAt } from "@/api/form-problem";
 import type { LeftWorkspace, WorkspaceAfter } from "@/api/types";
-import { useMe, WorkspaceScope } from "@/app/session";
+import { mayDeleteAccount, useMe, WorkspaceScope } from "@/app/session";
 import { ExportLinks } from "@/features/export";
 import { FormDialog, LoadFailure, problemIn, Section } from "@/features/settings";
 import { Button, Spinner } from "@/ui";
@@ -58,6 +58,18 @@ function DeleteDialog({ onClose }: { onClose: () => void }) {
   const deletion = useOwnDeletion();
   const remove = useDeleteMe();
   const workspaces = deletion.data?.workspaces;
+  const asked = useRef(false);
+  const [stayed, setStayed] = useState(0);
+  // First of all: once the account is gone nothing that is unsaved in any tab can be saved.
+  const submit = async () => {
+    if (asked.current) return;
+    asked.current = true;
+    const goesOn = await mayDeleteAccount().finally(() => {
+      asked.current = false;
+    });
+    if (goesOn) remove.mutate(undefined);
+    else setStayed((times) => times + 1);
+  };
   return (
     <FormDialog
       tone="danger"
@@ -67,8 +79,9 @@ function DeleteDialog({ onClose }: { onClose: () => void }) {
       pending={remove.isPending}
       ready={workspaces?.every(({ after }) => after !== "needs_owner") ?? false}
       error={failure(remove.error, remove.lost)}
-      onSubmit={() => remove.mutate(undefined)}
+      onSubmit={() => void submit()}
       onClose={onClose}
+      dropped={stayed}
     >
       {deletion.isPending && <Spinner label="Loading your workspaces" />}
       {deletion.isError && workspaces === undefined && (

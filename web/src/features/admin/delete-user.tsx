@@ -76,7 +76,7 @@ export function DeleteUserDialog({ user, onClose }: DeleteUserDialogProps) {
     <FormDialog
       tone="danger"
       title={`Delete the account of ${name}?`}
-      description={`This cannot be undone.${instead} ${name} is signed out everywhere at once, and their name and email address are erased. What they wrote in shared spaces stays, and is by “Deleted person” from then on. Their private pages go to the trash, and are gone for good after 30 days. They cannot save them any more: ask them to make an export first.`}
+      description={`This cannot be undone.${instead} ${name} is signed out everywhere at once, and their name and email address are erased. What they wrote in shared spaces stays, and is by “Deleted person” from then on. Their private pages go to the trash, and are gone for good after 30 days. Those that they shared with somebody stay. They cannot save their pages any more: ask them to make an export first.`}
       submitLabel="Delete account"
       pending={remove.isPending}
       ready={workspaces?.every(({ after }) => after !== "needs_owner") ?? false}

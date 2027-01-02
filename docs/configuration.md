@@ -1340,6 +1340,7 @@ address can have a new account.
 | Pages in spaces that others can open, with their history and comments   | They stay, by "Deleted person"                                                                                                                    |
 | Private pages                                                           | They are in the trash, and gone for good after 30 days                                                                                            |
 | Private pages that they shared with somebody, and the pages above those | They stay. An admin of the workspace takes them over under **Settings → Pages without an owner**                                                  |
+| What was kept of the exports that they have imported                    | It goes, as with **Delete** in the list of imports. The pages that were made stay, and an import that is still running ends                       |
 | A workspace that nobody else is in                                      | Nobody can open it, and it is gone for good after 30 days. A server admin can delete it before, under **Workspaces**                              |
 | A workspace that others are in, without another owner                   | The account cannot be deleted. Somebody else has to be made an owner first: by them, or by an admin of the workspace once the account is disabled |
 
