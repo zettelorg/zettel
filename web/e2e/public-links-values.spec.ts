@@ -104,6 +104,8 @@ test("2. a visitor reads the views, and what a row has", async ({ browser }) => 
   // Nobody is asked anything by any other way, and no answer has the address of a person in it.
   expect(asked.filter((url) => new URL(url).pathname.startsWith("/api/workspaces"))).toEqual([]);
   await expect(page.locator("body")).not.toContainText(ana.email);
+  // Nor do they load the two files that only the screens of members need.
+  expect(asked.filter((url) => /\/assets\/(?:small|forms)-/.test(url))).toEqual([]);
   await page.context().close();
 });
 

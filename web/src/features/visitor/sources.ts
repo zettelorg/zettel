@@ -1,3 +1,5 @@
+import { FileText, Table2 } from "lucide-react";
+
 import { routeUrl } from "@/api/route";
 import type { FileId, PublicBlock, PublicLinkSecret, PublicPage } from "@/api/types";
 import type { BlockSources, Playing } from "@/features/blocks";
@@ -30,9 +32,14 @@ export function sourcesOf(
   return {
     page: (id) => {
       const found = linked.get(id);
-      return found === undefined
-        ? null
-        : { title: found.title, icon: found.icon, href: hrefOf(secret, id) };
+      if (found === undefined) return null;
+      const { title, icon, kind } = found;
+      return {
+        title,
+        icon,
+        sign: kind === "database" ? Table2 : FileText,
+        href: hrefOf(secret, id),
+      };
     },
     // A visitor is told of no account.
     person: () => null,

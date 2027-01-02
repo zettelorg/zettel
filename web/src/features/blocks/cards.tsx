@@ -1,11 +1,10 @@
-import { EyeOff } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef } from "react";
 
 import { type Embed, embedOf } from "@/api/embed-of";
 import { SITES } from "@/lib/embeds/sites";
 import { focusStill } from "@/lib/focus";
 import { useStore } from "@/lib/store";
-import { Button, Icon } from "@/ui";
+import { Button } from "@/ui";
 import { addressShown, LinkCard } from "@/ui/LinkCard";
 import { SHAPES, WHAT } from "@/ui/shown/embed/frame";
 import { PlayerRoom, SIGNS } from "@/ui/shown/embed/Player";
@@ -84,12 +83,7 @@ function Played({ content, sources, embed, playing }: PlayedProps) {
     <div ref={box} tabIndex={-1} className="rb-code blk-embed-read">
       <Head icon={SIGNS[shape]} label={SITES[embed.kind].name} status={addressShown(href)}>
         {player === "shown" && (
-          <Button
-            size="sm"
-            variant="ghost"
-            iconStart={<Icon icon={EyeOff} size="sm" />}
-            onClick={() => setPlayer("card")}
-          >
+          <Button size="sm" variant="ghost" onClick={() => setPlayer("card")}>
             {`Stop showing the ${WHAT[shape]}`}
           </Button>
         )}

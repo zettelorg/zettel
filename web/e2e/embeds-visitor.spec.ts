@@ -32,7 +32,7 @@ test("a visitor has the card that the server had already, a player after a press
     await page.goto("/w/family/settings/links");
     await expect(page.getByRole("heading", { name: "Public links" })).toBeVisible();
 
-    const { page: theirs } = await visitor(browser);
+    const { page: theirs, asked } = await visitor(browser);
     const others = await Others.of(theirs.context());
     await theirs.goto(made.address);
     const text = theirs.getByRole("main");
@@ -67,6 +67,7 @@ test("a visitor has the card that the server had already, a player after a press
     await expect(frame).toHaveCount(1);
     await expect.poll(async () => (await others.news(theirs)).others.length).toBeGreaterThan(0);
     await text.getByRole("button", { name: "Stop showing the video" }).click();
+    expect(asked.filter((url) => /\/assets\/(?:small|forms)-/.test(url))).toEqual([]);
     await expect(frame).toHaveCount(0);
     await theirs.context().close();
   } finally {

@@ -17,7 +17,7 @@ describe("the columns and values of databases behind a link", () => {
     const values = () => within(form).queryByRole("switch", { name: "Show columns and values" });
     expect(values()).not.toBeChecked();
     expect(form).toHaveTextContent(
-      "The columns and values of every database that the link shows become public, also those that are added later.",
+      "Every column and value of the databases that the link shows becomes public, also hidden columns and those added later.",
     );
     const pages = within(form).getByRole("combobox", { name: "Shows" });
     await user.click(pages);

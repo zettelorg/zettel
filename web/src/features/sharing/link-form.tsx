@@ -135,7 +135,7 @@ export function LinkForm({
       {shows !== "page" && (
         <Switch
           label="Show columns and values"
-          description="The columns and values of every database that the link shows become public, also those that are added later."
+          description="Every column and value of the databases that the link shows becomes public, also hidden columns and those added later."
           checked={shows === "page_below_and_values"}
           onCheckedChange={(on) =>
             form.change({ shows: on ? "page_below_and_values" : "page_and_below" })
