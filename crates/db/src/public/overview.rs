@@ -5,13 +5,13 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     NoNext, PageId, PagePublicLinks, PartOf, PublicAbove, PublicLink, PublicLinkAddress,
-    PublicLinkEnding, PublicLinkId, PublicLinkPage, PublicLinkSettings, PublicLinkStanding,
-    WorkspacePublicLink, WorkspacePublicLinks, WorkspaceRole,
+    PublicLinkId, PublicLinkPage, PublicLinkSettings, PublicLinkStanding, WorkspacePublicLink,
+    WorkspacePublicLinks, WorkspaceRole,
 };
 
 use super::manage::manages;
 use super::{not_over, shows_page_cte};
-use crate::access::{as_reader, readable_cte, readable_level};
+use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::{person, read_all};
 use crate::tree::part;
@@ -111,10 +111,9 @@ struct ListedRow {
     #[sqlx(flatten)]
     link: LinkRow,
     page_id: Uuid,
-    /// `None` for a page that the reader may not open, and so is `level`.
+    /// `None` for a page that the reader may not open.
     title: Option<String>,
     icon: Option<String>,
-    level: Option<i16>,
 }
 
 impl ListedRow {
@@ -123,18 +122,13 @@ impl ListedRow {
     fn read(self) -> Result<WorkspacePublicLink, DbError> {
         let row = self;
         let mut link = row.link.read()?;
-        let page = match (row.title, row.level) {
-            (Some(title), Some(level)) => PublicLinkPage::Page {
+        let page = match row.title {
+            Some(title) => PublicLinkPage::Page {
                 page_id: PageId(row.page_id),
                 title: decode(title)?,
                 icon: row.icon.map(decode).transpose()?,
-                ending: if manages(decode(level)?) {
-                    PublicLinkEnding::Allowed
-                } else {
-                    PublicLinkEnding::TakesFullAccess
-                },
             },
-            (None, _) | (_, None) => {
+            None => {
                 link.settings.name = None;
                 PublicLinkPage::HiddenPage
             }
@@ -211,10 +205,7 @@ impl Db {
             link_columns!(),
             ", l.page_id,
                CASE WHEN p.access_list_id IN (SELECT id FROM readable) THEN p.title END AS title,
-               CASE WHEN p.access_list_id IN (SELECT id FROM readable) THEN p.icon END AS icon,
-               CASE WHEN p.access_list_id IN (SELECT id FROM readable) THEN ",
-            readable_level!("p.access_list_id"),
-            " END AS level
+               CASE WHEN p.access_list_id IN (SELECT id FROM readable) THEN p.icon END AS icon
                FROM public_links l JOIN pages p ON p.workspace_id = $1 AND p.id = l.page_id ",
             link_people!(),
             "WHERE l.workspace_id = $1 AND l.id < $5 AND ",

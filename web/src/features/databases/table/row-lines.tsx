@@ -1,7 +1,7 @@
 import { ChevronRight, Plus } from "lucide-react";
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-import type { GroupKey, Property, RowsGroup } from "@/api/types";
+import type { GroupKey, PageId, Property, RowsGroup } from "@/api/types";
 import { type Onward, readTitle, TextEditor, TickMark, ValueView } from "@/features/properties";
 import { Avatar, Icon, IconButton } from "@/ui";
 
@@ -31,11 +31,28 @@ interface LineProps {
 function Frame({
   index,
   style,
+  lineKey,
   children,
   isQuiet,
-}: Pick<LineProps, "index" | "style"> & { children: ReactNode; isQuiet?: boolean }) {
+  row,
+}: Pick<LineProps, "index" | "style"> & {
+  lineKey: string;
+  children: ReactNode;
+  isQuiet?: boolean;
+  row?: PageId;
+}) {
+  const { drag, editable } = useTable();
+  const { attachLine, mark, dragged } = drag;
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(
+    () => (editable && box.current !== null ? attachLine(box.current, lineKey) : undefined),
+    [editable, attachLine, lineKey],
+  );
   return (
     <div
+      ref={box}
+      data-drop={mark?.key === lineKey ? mark.edge : undefined}
+      data-dragged={(row !== undefined && dragged?.id === row) || undefined}
       role="row"
       // The header is the first row of the grid.
       aria-rowindex={index + 2}
@@ -56,7 +73,7 @@ function RowLine({
 }: LineProps & { line: Extract<Line, { is: "row" }> }) {
   const { columns } = useTable();
   return (
-    <Frame index={index} style={style}>
+    <Frame index={index} style={style} lineKey={line.key} row={line.id}>
       {columns.map((column, at) => (
         <CellBox
           key={column.id}
@@ -110,7 +127,7 @@ function GroupLine({
   const { groupedBy, columns, editable, onFold, onNew } = useTable();
   const { group, isFolded, set } = line;
   return (
-    <Frame index={index} style={style} isQuiet>
+    <Frame index={index} style={style} lineKey={line.key} isQuiet>
       <div
         role="gridcell"
         aria-colindex={1}
@@ -147,10 +164,10 @@ function GroupLine({
 }
 
 /** A row that is there and is still on its way. */
-function MissingLine({ index, style, state }: LineProps) {
+function MissingLine({ line, index, style, state }: LineProps & { line: Line }) {
   const { columns } = useTable();
   return (
-    <Frame index={index} style={style} isQuiet>
+    <Frame index={index} style={style} lineKey={line.key} isQuiet>
       <div
         role="gridcell"
         aria-colindex={1}
@@ -187,7 +204,7 @@ function NewLine({ set, index, style, state, isFirst }: NewLineProps) {
   };
   const typed = useRef("");
   return (
-    <Frame index={index} style={style}>
+    <Frame index={index} style={style} lineKey={place.line}>
       <div
         role="gridcell"
         aria-colindex={1}
@@ -247,7 +264,7 @@ export function LineOf({ line, isEmpty, ...props }: LineProps & { line: Line; is
     case "row":
       return <RowLine line={line} {...props} />;
     case "missing":
-      return <MissingLine {...props} />;
+      return <MissingLine line={line} {...props} />;
     case "new":
       return <NewLine set={line.set} isFirst={isEmpty} {...props} />;
   }

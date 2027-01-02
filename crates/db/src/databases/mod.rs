@@ -26,4 +26,4 @@ pub use inspect::{DamagedDatabase, InspectedDatabases};
 pub(crate) use make::{FIRST_VIEW, insert_view};
 pub(crate) use read::Structure;
 pub(crate) use row_test::{Operand, Subject, Test, Tests, Things, goes_together};
-pub(crate) use setup::{Reading, Resolved, Resolver};
+pub(crate) use setup::{Reading, Resolved, Resolver, Wide};

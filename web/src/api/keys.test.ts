@@ -17,7 +17,7 @@ it("puts every key of a workspace below that workspace's own", () => {
   const { pageText, versions, versionChanges, ...rest } = ofPages;
   const { adminUsers, adminWorkspaces, adminAudit, adminSso, adminSsoRules, ...andMore } = rest;
   const { adminScim, ...forAll } = andMore;
-  const { session, info, devices, invitePreview, ...others } = forAll;
+  const { session, info, devices, invitePreview, ownDeletion, userDeletion, ...others } = forAll;
   const { signInMethods, accountSignIn, pendingConnection, appQuestion, ...inOne } = others;
   const { pageTags, taggedPages, import: anImport, importItems, ...withValues } = inOne;
   const { pageProperties, database, rows, ...ofWorkspace } = withValues;
@@ -54,6 +54,7 @@ it("puts every key of a workspace below that workspace's own", () => {
   ];
   const signIn = [
     ...[session, info, devices, signInMethods],
+    ...[ownDeletion, userDeletion(testId("UserId", 7))],
     ...[accountSignIn, pendingConnection, appQuestion, invitePreview],
   ];
   const all = [...signIn, ...admin, workspace(w), ...below];

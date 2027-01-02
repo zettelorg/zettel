@@ -1,5 +1,7 @@
 //! Databases: which pages are one, what they are made of, and what the tree leaves out because of them.
 
+use std::collections::BTreeSet;
+
 use anyhow::{Context as _, Result, ensure};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -94,6 +96,26 @@ impl Stored {
                 known.ids.extend(ids_in(about));
                 known.marks.extend(marks(about));
             }
+        }
+        known
+    }
+
+    /// Those of `pages` that are one.
+    pub(super) fn among(&self, pages: &BTreeSet<Uuid>) -> BTreeSet<Uuid> {
+        let here = self.pages.iter().filter(|page| pages.contains(page));
+        here.copied().collect()
+    }
+
+    /// What somebody with a public link may know of the views of these databases: what each is called, and nothing of what it asks.
+    pub(super) fn for_visitors(&self, databases: &BTreeSet<Uuid>) -> Known {
+        let mut known = Known::default();
+        for (_, view, about) in self
+            .about_views
+            .iter()
+            .filter(|it| databases.contains(&it.0))
+        {
+            known.ids.insert(*view);
+            known.marks.extend(marks(about));
         }
         known
     }

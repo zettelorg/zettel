@@ -171,3 +171,4 @@ export type { TextHelpId } from "../generated/TextHelpId";
 export type { TextHelpNow } from "../generated/TextHelpNow";
 export type { TextHelpState } from "../generated/TextHelpState";
 export type { TextTask } from "../generated/TextTask";
+export type { WorkspaceAfter } from "../generated/WorkspaceAfter";

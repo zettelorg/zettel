@@ -11,6 +11,7 @@ use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::timeout;
 use zettel_api::{ApiErrorCode, UserId};
 
+use super::last::LastExports;
 use crate::app_error::AppError;
 use crate::http::fair::{FairLine, Place, Size};
 use crate::http::turns::{COME_BACK, Room};
@@ -65,6 +66,7 @@ pub struct Exports {
     turns: FairLine<UserId>,
     memory: Places,
     mib: usize,
+    last: LastExports,
 }
 
 impl Exports {
@@ -76,6 +78,7 @@ impl Exports {
             turns: FairLine::new(TURNS),
             memory: Places::new(mib),
             mib,
+            last: LastExports::default(),
         }
     }
 
@@ -91,6 +94,11 @@ impl Exports {
             _place: place,
             _hurry: connection.hurry(),
         })
+    }
+
+    /// What became of the last export of each.
+    pub(super) fn last(&self) -> &LastExports {
+        &self.last
     }
 
     /// Memory for one export, which has none yet.

@@ -1009,13 +1009,14 @@ Whether a page can be shared with people who have no account, by a link that onl
 The admins of a workspace can turn them off for that workspace as well, which ends its links for good. How much people without an account can
 take, and how fast they have to take it, is in [limits.md](limits.md#pages-for-everybody).
 
-A page can have several links, [as many as this table says](#what-nobody-can-change), each with a name of its own, with what it shows (the page, or the page and those below it) and with the day on
+A page can have several links, [as many as this table says](#what-nobody-can-change), each with a name of its own, with what it shows (the page, or the page and those below it, and of those the [columns and values of databases](tables.md#a-public-link) if somebody has turned that on) and with the day on
 which it ends. So each reader, or each place where a link is written, can have one that is ended without the others. The share dialog of the page lists them,
 newest first, with when each was last opened. Only somebody with full access to the page, signed in in the browser, sees an address there: no admin of the
 workspace without that access, no API token, no AI client and not the assistant. An address can be copied
 again at any time, and each time is a line in the audit log of the workspace. A link that an older version of Zettel made can have none to
 copy, because that version did not keep it: the link goes on working, and the dialog says so and offers a new address. The list of all links in
-the settings of a workspace has their names and pages, and never an address.
+the settings of a workspace has their names and pages, and never an address. An admin of the workspace can end any link from there, whatever they may do with its
+page, and learns nothing more about a page that they cannot open.
 
 A link ends for good when whoever keeps it has no full access to the page any more: when they leave the workspace, when an admin disables their account, or when a rule of
 `ZETTEL_OIDC_WORKSPACES` with `:follow` takes them out. That happens when they next sign in, or within minutes with
@@ -1179,7 +1180,7 @@ with a graphics card it is quicker than the small one here. It is set up on a pa
 What is never sent: the pages of spaces that are [closed to the assistant](assistant.md#switch-it-on-in-a-workspace), which are all private spaces that their owner has not opened. In those search finds words only, and the list of spaces says so. Guests are told that the text goes to another computer, and not to which.
 What people say about a page in comments goes along with it, and no name of anybody that is not in the text.
 
-**While it reads all pages for the first time** the model before it goes on answering, workspace by workspace, until the new one has read all of one. That one knows the pages as they were when you chose the other, and search says that it is not ready yet.
+**While it reads all pages for the first time** the model before it goes on answering, workspace by workspace, until the new one has read all of one. That one knows the pages as they were when you chose the other, and search says that it is not ready yet. If the server starts meanwhile and finds no model in `ZETTEL_MEANING_MODEL`, search finds words only, and what that model has read is kept for the next start.
 You can go back to the small one at any time. Then nothing goes to the address from that moment on, what was sent stays there, and the small one reads all pages anew. The same happens by itself if you delete the connection or give it another address.
 
 **If it does not answer**, search finds words as ever. What has changed meanwhile waits and is read when it is back, and the page of the admins says why, and when it was asked last. A program such as Ollama takes a model out of memory after some minutes:
@@ -1298,6 +1299,7 @@ own server.
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
 | Who is a server admin                     | **Users**, then _Make server admin…_ or _Remove server admin…_                                                                                   | whoever opened the setup link                |
 | Whether an account can be used            | **Users**, then _Disable account…_ or _Enable account…_                                                                                          | it can                                       |
+| That an account is deleted                | **Users**, then _Delete account…_. Whoever it is for can do it as well: [what goes and what stays](#deleting-an-account)                         |                                              |
 | A new password for somebody               | **Users**, then _Make a reset link…_. It is good for 24 hours                                                                                    | nobody has one                               |
 | Another workspace                         | the menu with the workspaces, then _New workspace…_. It is for other people: a topic gets a space                                                | the one that was made with the first account |
 | All workspaces                            | **Workspaces**: who made each, its members and how much room its files take. _Delete workspace…_ ends one                                        |                                              |
@@ -1316,6 +1318,8 @@ ztl admin change-account <USER> --change remove_admin
 ztl admin change-account <USER> --change disable
 ztl admin change-account <USER> --change enable
 ztl admin create-reset-link <USER>
+ztl admin account-deletion <USER>
+ztl admin delete-account <USER>
 ztl workspaces create --name "Family" --slug family
 ztl admin list-all-workspaces
 ztl admin list-instance-audit
@@ -1323,6 +1327,30 @@ ztl admin sso-overview
 ```
 
 What belongs to one workspace, such as its members, groups, invites and API tokens, is under **Settings** in that workspace.
+
+### Deleting an account
+
+Everybody can delete their own account: **Your account → Profile → Delete account…**. It takes a sign-in of the last 15 minutes. A server admin can delete any other one
+under **Users**. It cannot be undone. To keep somebody out and have the choice later, disable the account instead.
+
+**At once** every session, API token and public link of the account ends, and so does its connection to the sign-in provider. Its name, email address and password are erased, and the
+address can have a new account.
+
+| What they leave behind                                                  | What becomes of it                                                                                                                                |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pages in spaces that others can open, with their history and comments   | They stay, by "Deleted person"                                                                                                                    |
+| Private pages                                                           | They are in the trash, and gone for good after 30 days                                                                                            |
+| Private pages that they shared with somebody, and the pages above those | They stay. An admin of the workspace takes them over under **Settings → Pages without an owner**                                                  |
+| A workspace that nobody else is in                                      | Nobody can open it, and it is gone for good after 30 days. A server admin can delete it before, under **Workspaces**                              |
+| A workspace that others are in, without another owner                   | The account cannot be deleted. Somebody else has to be made an owner first: by them, or by an admin of the workspace once the account is disabled |
+
+Within those 30 days an admin of the workspace can take over the private space as well, and bring pages back from its trash. Nothing that somebody can open again goes by itself.
+
+What people wrote stays as it is, also a name that stands in the text of a page or in a comment, or that a line of the audit log tells of a public link that changed hands. Backups that were
+made before still have all of it. The only admin of a server cannot be deleted: make somebody else one first.
+
+Somebody whom the sign-in provider still has can get a new, empty account by signing in there again, if [`ZETTEL_OIDC_NEW_ACCOUNTS`](#zettel_oidc_new_accounts) or an invite lets them in. So take them out at
+the provider first.
 
 ### The limits
 

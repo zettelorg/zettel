@@ -43,6 +43,7 @@ pub use links::{ConfirmedBy, HeldConnection, PendingSecret};
 pub use logout::ProviderLogout;
 pub use person::ProviderPerson;
 pub use proof::Connecting;
+pub(crate) use proof::is_recent;
 pub(crate) use rules::keep_by_hand;
 pub use rules::{AllRules, GroupRules, KnownGroups, Unknown};
 pub(crate) use scim::overrule_list;

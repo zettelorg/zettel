@@ -3,6 +3,6 @@ import type { DisplayName } from "./DisplayName";
 import type { UserId } from "./UserId";
 
 /**
- * A name to show next to something. Never an email address.
+ * A name to show next to something. Never an email address. Whoever has deleted their account is called `Deleted person`.
  */
 export type Person = { user_id: UserId, display_name: DisplayName, };

@@ -1,5 +1,5 @@
-import { PanelRightOpen } from "lucide-react";
-import { useState, type PointerEvent } from "react";
+import { GripVertical, PanelRightOpen } from "lucide-react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 
 import type { GroupKey, PageId, PropertyValue } from "@/api/types";
 import {
@@ -12,8 +12,9 @@ import {
   ValueView,
   valueText,
 } from "@/features/properties";
+import { atLeastLevel } from "@/features/sharing";
 import { PageGlyph } from "@/features/tree";
-import { cx, IconButton } from "@/ui";
+import { cx, Icon, IconButton } from "@/ui";
 
 import type { Column } from "../columns";
 import { RowMenu } from "../row-menu";
@@ -66,12 +67,17 @@ function CellEditor({ id, set, column, editing }: CellProps) {
   );
 }
 
-function Title({ id, set }: { id: PageId; set: GroupKey }) {
-  const { desk, editable, isTouched, view, marked, onOpen, onShift, onBack } = useTable();
+function Title({ id, set, isHandle }: Pick<CellProps, "id" | "set"> & { isHandle: boolean }) {
+  const { desk, editable, isTouched, view, marked, onOpen, movesOf, onBack } = useTable();
   const title = valueText(view.valueOf(id, TITLE)) || "Untitled";
   const isNameless = view.valueOf(id, TITLE) === null;
   return (
     <>
+      {isHandle && (
+        <span aria-hidden="true" className="db-grip db-offer">
+          <Icon icon={GripVertical} size="xs" />
+        </span>
+      )}
       <PageGlyph icon={view.rowOf(id)?.icon ?? null} kind={view.rowOf(id)?.kind ?? "page"} />
       <bdi
         className={cx("min-w-0 flex-1 truncate pl-1.5 font-medium", isNameless && "text-ink-faint")}
@@ -85,7 +91,7 @@ function Title({ id, set }: { id: PageId; set: GroupKey }) {
         editable={editable}
         marked={marked}
         onOpen={() => onOpen(id)}
-        onShift={onShift === null ? null : (by) => onShift({ id, set }, by)}
+        moves={movesOf({ id, set })}
         onBack={onBack}
         isQuiet={!isTouched}
       />
@@ -115,10 +121,29 @@ function Shown({ value, column }: { value: PropertyValue | null; column: Column 
   );
 }
 
+/** A row is dragged by the cell of its name, by whoever may change it. Who has no pointer finds the same in its menu. */
+function useHandle({ id, set, index, editing }: CellProps) {
+  const { view, editable, drag } = useTable();
+  const { attachRow } = drag;
+  const box = useRef<HTMLDivElement>(null);
+  const isHandle =
+    index === 0 &&
+    editable &&
+    // A field keeps the pointer for its text.
+    editing === null &&
+    atLeastLevel(view.rowOf(id)?.level ?? "view", "edit");
+  useEffect(
+    () => (isHandle && box.current !== null ? attachRow(box.current, set, id) : undefined),
+    [isHandle, attachRow, set, id],
+  );
+  return { ref: box, "data-handle": isHandle || undefined };
+}
+
 /** One cell of a row: its value, or the editor over it. */
 export function CellBox(props: CellProps) {
   const { id, set, column, index, isActive, isMarked, editing } = props;
   const { sheet, view, editable, onCell, onReach } = useTable();
+  const handle = useHandle(props);
   const cell = { line: rowKey(set, id), column: column.id };
   const { property, width } = column;
   const value = view.valueOf(id, column.id);
@@ -130,6 +155,7 @@ export function CellBox(props: CellProps) {
   };
   return (
     <div
+      {...handle}
       role="gridcell"
       aria-colindex={index + 1}
       // The buttons in it have names of their own, and are not a part of this one.
@@ -156,7 +182,11 @@ export function CellBox(props: CellProps) {
         property?.kind === "number" && "justify-end",
       )}
     >
-      {index === 0 ? <Title id={id} set={set} /> : <Shown value={value} column={column} />}
+      {index === 0 ? (
+        <Title id={id} set={set} isHandle={handle["data-handle"] === true} />
+      ) : (
+        <Shown value={value} column={column} />
+      )}
       {editing !== null && <CellEditor {...props} />}
     </div>
   );

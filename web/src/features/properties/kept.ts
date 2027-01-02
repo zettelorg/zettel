@@ -95,7 +95,8 @@ const page: Reader<RelatedPage> = (raw) => {
   const title = text(partOf(raw, "title"));
   if (id === null || title === null) return null;
   const state = partOf(raw, "state") === "trashed" ? "trashed" : "live";
-  return { id, title, icon: text(partOf(raw, "icon")), state };
+  const kind = partOf(raw, "kind") === "database" ? "database" : "page";
+  return { id, title, icon: text(partOf(raw, "icon")), kind, state };
 };
 
 /** A value with what was read for it, or `null` if that could not be. */

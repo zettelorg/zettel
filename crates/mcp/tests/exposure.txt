@@ -18,6 +18,8 @@ answer_scim_held                 Refused  share    no: RefusesTokens  -         
 create_scim_secret               Refused  share    no: RefusesTokens  -              -              -
 list_accounts                    Refused  read     no: RefusesTokens  -              -              -
 change_account                   Refused  share    no: RefusesTokens  -              -              -
+delete_account                   Refused  destroy  no: RefusesTokens  -              -              -
+get_account_deletion             Refused  read     no: RefusesTokens  -              -              -
 create_reset_link                Refused  share    no: RefusesTokens  -              -              -
 list_all_workspaces              Refused  read     no: RefusesTokens  -              -              -
 delete_any_workspace             Refused  destroy  no: RefusesTokens  -              -              -
@@ -38,6 +40,8 @@ start_sso_sign_in                NotAsked change   no: NeedsNoToken   -         
 get_health                       NotAsked read     no: NeedsNoToken   -              -              -
 get_info                         NotAsked read     no: NeedsNoToken   -              -              -
 change_profile                   Refused  change   no: RefusesTokens  -              -              -
+delete_own_account               Refused  destroy  no: RefusesTokens  -              -              -
+get_own_deletion                 Refused  read     no: RefusesTokens  -              -              -
 change_password                  Refused  change   no: RefusesTokens  -              -              -
 list_sessions                    Refused  read     no: RefusesTokens  -              -              -
 end_other_sessions               Refused  change   no: RefusesTokens  -              -              -
@@ -52,6 +56,7 @@ open_public_link                 NotAsked read     no: NeedsNoToken   -         
 get_public_page                  NotAsked read     no: NeedsNoToken   -              -              -
 list_public_pages                NotAsked read     no: NeedsNoToken   -              -              -
 download_public_file             NotAsked read     no: NeedsNoToken   -              -              -
+list_public_rows                 NotAsked read     no: NeedsNoToken   -              -              -
 get_token                        Read     read     listed             run_read_tool  listed         in a space
 create_workspace                 Refused  add      no: RefusesTokens  -              -              -
 get_workspace                    Read     read     listed             run_read_tool  run_read_tool  -
@@ -86,6 +91,7 @@ change_view                      Write    change   listed             run_tool  
 delete_view                      Full     destroy  listed             run_tool       run_tool       -
 watch_events                     Read     read     no: Socket         -              -              -
 download_workspace_export        Read     read     no: Bytes          -              -              -
+get_export_state                 Read     read     listed             run_read_tool  run_read_tool  in a space
 list_favorites                   Read     read     listed             run_read_tool  listed         in a space
 list_groups                      Read     read     listed             run_read_tool  listed         -
 create_group                     Admin    add      listed             run_tool       listed         -
@@ -198,6 +204,7 @@ restore_option                   Full     change   listed             run_tool  
 restore_property                 Full     change   listed             run_tool       run_tool       -
 list_public_links                Refused  read     no: RefusesTokens  -              -              -
 set_public_links                 Refused  share    no: RefusesTokens  -              -              -
+end_public_link                  Refused  share    no: RefusesTokens  -              -              -
 list_recent_pages                Read     read     listed             run_read_tool  listed         in a space
 search_pages                     Read     read     core               listed         listed         in a space
 get_meaning_info                 Refused  read     no: RefusesTokens  -              -              -

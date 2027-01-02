@@ -9,6 +9,7 @@ use zettel_api::{Comparison, Day, PageId, PropertyId, RowField};
 
 use crate::access::{as_reader, readable_cte};
 use crate::databases::{Operand, Resolved, Subject};
+use crate::public::{Visitor, as_visitor, pages_shown, shown_cte};
 use crate::{DbError, Scope};
 
 /// Whether a text, folded already, passes the test `t`: it has the words as a part of it, or is just these.
@@ -54,7 +55,7 @@ const VALUES: &str = concat!(
          FROM unnest($7::int[], $8::uuid[], $9::bool[], $10::text[]) AS t (nth, property, is_part, words)
      )
      SELECT v.page_id, v.property_id, sort_key(v.text_value) AS key, v.number_value, v.first_day, v.last_day,
-            coalesce(v.option_id, v.person_id, v.target_page_id) AS thing,
+            coalesce(v.option_id, v.person_id, v.target_page_id) AS thing, v.target_page_id,
             CASE WHEN v.text_value IS NOT NULL AND cardinality($7::int[]) > 0
                  THEN ARRAY(SELECT t.nth FROM t WHERE t.property = v.property_id AND ",
     passes!("v.folded_value"),
@@ -68,6 +69,48 @@ const VALUES: &str = concat!(
       WHERE v.target_page_id IS NULL
          OR (SELECT q.access_list_id IN (SELECT id FROM readable) FROM pages q
               WHERE q.workspace_id = $1 AND q.id = v.target_page_id) IS TRUE"
+);
+
+/// [`ROWS`] for somebody with a public link that shows values and the database `$7`: the rows that it shows. Who has made a row is
+/// not told to them, so none was made by anybody.
+const VISITED_ROWS: &str = concat!(
+    shown_cte!("ARRAY[$7::uuid]"),
+    ", t AS MATERIALIZED (
+       SELECT nth, is_part, folded(words) AS words FROM unnest($8::int[], $9::bool[], $10::text[]) AS t (nth, is_part, words)
+     )
+     SELECT p.id, p.position, p.created_at, p.updated_at, NULL::uuid AS created_by, p.title = '' AS is_untitled,
+            CASE WHEN $11 THEN sort_key(p.title) END AS title_key,
+            CASE WHEN cardinality($8::int[]) > 0
+                 THEN ARRAY(SELECT t.nth FROM (SELECT folded(p.title) AS words OFFSET 0) title, t WHERE ",
+    passes!("title.words"),
+    ") ELSE '{}' END AS hits
+       FROM shown JOIN link ON link.has_values
+       JOIN pages p ON p.workspace_id = $1 AND p.parent_id = shown.id AND p.trashed_at IS NULL
+        AND p.access_list_id IN (SELECT id FROM lists)"
+);
+
+/// [`VALUES`] for them. Everybody who is not in the workspace is the same nobody, and which pages a relation names is for
+/// [`visited`] to compare with those that the link shows.
+const VISITED_VALUES: &str = concat!(
+    shown_cte!("ARRAY[$7::uuid]"),
+    ", t AS MATERIALIZED (
+       SELECT nth, property, is_part, folded(words) AS words
+         FROM unnest($9::int[], $10::uuid[], $11::bool[], $12::text[]) AS t (nth, property, is_part, words)
+     )
+     SELECT v.page_id, v.property_id, sort_key(v.text_value) AS key, v.number_value, v.first_day, v.last_day,
+            CASE WHEN v.person_id IS NULL THEN coalesce(v.option_id, v.target_page_id)
+                 WHEN (SELECT TRUE FROM memberships m WHERE m.workspace_id = $1 AND m.user_id = v.person_id) THEN v.person_id
+                 ELSE '00000000-0000-0000-0000-000000000000'::uuid END AS thing, v.target_page_id,
+            CASE WHEN v.text_value IS NOT NULL AND cardinality($9::int[]) > 0
+                 THEN ARRAY(SELECT t.nth FROM t WHERE t.property = v.property_id AND ",
+    passes!("v.folded_value"),
+    ") ELSE '{}' END AS hits
+       FROM (SELECT p.id FROM shown JOIN link ON link.has_values
+               JOIN pages p ON p.workspace_id = $1 AND p.parent_id = shown.id AND p.trashed_at IS NULL
+                AND p.access_list_id IN (SELECT id FROM lists) OFFSET 0) p
+      CROSS JOIN LATERAL (
+        SELECT * FROM property_values
+         WHERE workspace_id = $1 AND page_id = p.id AND property_id = ANY($8) OFFSET 0) v"
 );
 
 #[derive(FromRow)]
@@ -91,6 +134,8 @@ struct FactRow {
     first_day: Option<Date>,
     last_day: Option<Date>,
     thing: Option<Uuid>,
+    /// The same, if it is a page.
+    target_page_id: Option<Uuid>,
     hits: Vec<i32>,
 }
 
@@ -241,6 +286,59 @@ pub(super) async fn read(
         .bind(texts.are_parts)
         .bind(texts.words);
     let facts = facts.fetch_all(conn).await?;
+    put(&mut rows, facts);
+    Ok(rows)
+}
+
+/// The same for somebody with a public link: every row that it shows, with what they may know of each.
+pub(super) async fn visited(
+    conn: &mut PgConnection,
+    visitor: &Visitor,
+    database: PageId,
+    setup: &Resolved,
+) -> Result<Vec<Facts>, DbError> {
+    let Wanted {
+        properties,
+        titles,
+        texts,
+        by_title,
+    } = Wanted::of(setup);
+    let rows = as_visitor::<RowRow>(VISITED_ROWS, visitor)
+        .bind(database.0)
+        .bind(titles.numbers)
+        .bind(titles.are_parts)
+        .bind(titles.words)
+        .bind(by_title);
+    let rows = rows.fetch_all(&mut *conn).await?;
+    let mut rows: Vec<Facts> = rows.into_iter().map(Facts::from).collect();
+    if properties.is_empty() || rows.is_empty() {
+        return Ok(rows);
+    }
+    let asked: Vec<Uuid> = properties.iter().map(|property| property.0).collect();
+    let facts = as_visitor::<FactRow>(VISITED_VALUES, visitor)
+        .bind(database.0)
+        .bind(asked)
+        .bind(texts.numbers)
+        .bind(texts.properties)
+        .bind(texts.are_parts)
+        .bind(texts.words);
+    let mut facts = facts.fetch_all(&mut *conn).await?;
+    // A page that no test asks about makes no difference, whether or not the link shows it.
+    facts.retain(|fact| match fact.target_page_id {
+        Some(page) => setup.asks_about(PropertyId(fact.property_id), page),
+        None => true,
+    });
+    let related = facts.iter().filter_map(|fact| fact.target_page_id);
+    let related: BTreeSet<PageId> = related.map(PageId).collect();
+    let shown = pages_shown(conn, visitor, &related).await?;
+    let shown: BTreeSet<Uuid> = shown.into_iter().map(|page| page.page_id.0).collect();
+    facts.retain(|fact| fact.target_page_id.is_none_or(|page| shown.contains(&page)));
+    put(&mut rows, facts);
+    Ok(rows)
+}
+
+/// Gives each row what it has.
+fn put(rows: &mut [Facts], facts: Vec<FactRow>) {
     rows.sort_unstable_by_key(|row| row.id);
     for fact in facts {
         let at = rows.binary_search_by_key(&PageId(fact.page_id), |row| row.id);
@@ -257,5 +355,4 @@ pub(super) async fn read(
             of.things.extend(fact.thing);
         }
     }
-    Ok(rows)
 }

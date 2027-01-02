@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{
-    AccessChangeConsent, AccessListId, ApiErrorCode, Grantee, NewPlace, PageId, PageMove,
+    AccessChangeConsent, AccessListId, ApiErrorCode, Grantee, NewPlace, PageId, PageKind, PageMove,
     PageRestore, PageState, ParentRef, PartOf, Placement, RestorePlace, SeveralPages, TrashedPage,
 };
 use zettel_db::{PageSet, Scope, WorkspaceSignal};
@@ -37,6 +37,26 @@ async fn line(stage: &Stage, reader: &Scope, page: PageId) -> Result<Option<Tras
 async fn is_live(stage: &Stage, page: PageId) -> Result<bool> {
     let live = sqlx::query_scalar("SELECT trashed_at IS NULL FROM pages WHERE id = $1");
     Ok(live.bind(page.0).fetch_one(stage.test_db.pool()).await?)
+}
+
+/// A database without an icon of its own is drawn with the sign of one, also in the trash.
+#[tokio::test]
+async fn the_trash_says_which_pages_are_databases() -> Result<()> {
+    let stage = Stage::new().await?;
+    let pages = &stage.pages;
+    stage
+        .db
+        .turn_into_database(&stage.owner, pages.child)
+        .await?;
+    for (page, kind) in [
+        (pages.child, PageKind::Database),
+        (pages.root, PageKind::Page),
+    ] {
+        stage.db.trash_page(&stage.owner, page).await?;
+        let shown = line(&stage, &stage.owner, page).await?;
+        assert_eq!(shown.context("it is in the trash")?.kind, kind);
+    }
+    stage.close().await
 }
 
 #[tokio::test]

@@ -6,9 +6,8 @@ use sqlx::PgConnection;
 use sqlx::types::Uuid;
 use sqlx::types::time::OffsetDateTime;
 use zettel_api::{
-    ApiErrorCode, Day, GroupKey, PageId, PageNode, Property, PropertyId, PropertyKind, Row,
-    RowGroup, RowList, RowPlace, RowStands, RowsGroup, SaidSetup, SearchRows, ShownDays, UserId,
-    ViewId, ViewLayout,
+    ApiErrorCode, Day, GroupKey, PageId, PageNode, Property, PropertyId, Row, RowGroup, RowList,
+    RowPlace, RowStands, RowsGroup, SaidSetup, SearchRows, ShownDays, UserId, ViewId, ViewLayout,
 };
 
 use super::facts::{self, Facts};
@@ -21,7 +20,7 @@ use crate::tree::read_nodes;
 use crate::{Db, DbError, PageAccess, Refusal, Scope};
 
 impl Refusal {
-    const NO_GROUPS: Self = Self::new(
+    pub(super) const NO_GROUPS: Self = Self::new(
         ApiErrorCode::BadRequest,
         "these rows are in no groups: say `group_by` as well, or a view that has one",
     )
@@ -36,7 +35,7 @@ impl Refusal {
         "these rows are in too many groups for one answer: ask for fewer of them",
     )
     .in_field("page_ids");
-    const WHICH_GROUP: Self = Self::new(
+    pub(super) const WHICH_GROUP: Self = Self::new(
         ApiErrorCode::BadRequest,
         "these rows are in groups, and each goes on by itself: say with `group` which one",
     )
@@ -66,15 +65,15 @@ pub(super) async fn asked_for(
 }
 
 /// The day that it is in UTC, for whoever does not say which one it is for them.
-fn today() -> Day {
+pub(super) fn today() -> Day {
     OffsetDateTime::now_utc().date().into()
 }
 
 /// Which rows are meant, beside the setup.
-struct Which<'a> {
-    asker: Asker,
-    days: Option<ShownDays>,
-    setup: &'a Resolved,
+pub(super) struct Which<'a> {
+    pub(super) asker: Asker,
+    pub(super) days: Option<ShownDays>,
+    pub(super) setup: &'a Resolved,
 }
 
 impl Which<'_> {
@@ -85,7 +84,15 @@ impl Which<'_> {
 }
 
 /// All rows of a list in their order, each with where it stands.
-type Sorted = Vec<(Standing, Facts)>;
+pub(super) type Sorted = Vec<(Standing, Facts)>;
+
+/// Those of `rows` that fit, in their order.
+pub(super) fn sort(rows: Vec<Facts>, which: &Which<'_>, sorting: &Sorting<'_>) -> Sorted {
+    let fitting = rows.into_iter().filter(|row| which.has(row));
+    let mut rows: Sorted = fitting.map(|row| (sorting.standing(&row), row)).collect();
+    rows.sort_unstable_by(|(one, _), (other, _)| sorting.compare(one, other));
+    rows
+}
 
 /// Reads the rows that fit, and puts them in their order.
 async fn sorted(
@@ -95,10 +102,7 @@ async fn sorted(
     sorting: &Sorting<'_>,
 ) -> Result<Sorted, DbError> {
     let rows = facts::read(conn, scope, database, which.setup).await?;
-    let fitting = rows.into_iter().filter(|row| which.has(row));
-    let mut rows: Sorted = fitting.map(|row| (sorting.standing(&row), row)).collect();
-    rows.sort_unstable_by(|(one, _), (other, _)| sorting.compare(one, other));
-    Ok(rows)
+    Ok(sort(rows, which, sorting))
 }
 
 /// The same for whoever wants all rows of a view, such as a file with them.
@@ -171,15 +175,15 @@ fn standing_in(
 }
 
 /// A group with the rows of a list that are under it.
-struct Grouped<'a> {
-    group: RowGroup,
-    name: Option<String>,
-    rows: Vec<&'a (Standing, Facts)>,
+pub(super) struct Grouped<'a> {
+    pub(super) group: RowGroup,
+    pub(super) name: Option<String>,
+    pub(super) rows: Vec<&'a (Standing, Facts)>,
 }
 
 /// The groups of a list with their rows, in the order in which they are shown: the options in that of their property, people
 /// by name, and the rows without a value at the end.
-fn in_groups<'a>(
+pub(super) fn in_groups<'a>(
     rows: &'a Sorted,
     setup: &Resolved,
     names: &[(RowGroup, Option<String>)],
@@ -202,26 +206,30 @@ fn in_groups<'a>(
     groups.collect()
 }
 
-/// What every group is called that a list can have, in their order.
+/// What every group is called that a list can have by this property, in their order. `None` if they are people.
+pub(super) fn names_without_people(property: &Property) -> Option<Vec<(RowGroup, Option<String>)>> {
+    if is_tick(property.kind) {
+        return Some(vec![(RowGroup::Unticked, None), (RowGroup::Ticked, None)]);
+    }
+    let options = property.options.as_ref()?.iter();
+    let names = options.map(|option| {
+        let name = option.name.as_str().to_owned();
+        (RowGroup::Thing(option.id.0), Some(name))
+    });
+    Some(names.chain([(RowGroup::None, None)]).collect())
+}
+
+/// The same, also for people.
 async fn names_of_groups(
     conn: &mut PgConnection,
     scope: &Scope,
-    (property, kind): (&Property, PropertyKind),
+    property: &Property,
     rows: &Sorted,
 ) -> Result<Vec<(RowGroup, Option<String>)>, DbError> {
-    if is_tick(kind) {
-        return Ok(vec![(RowGroup::Unticked, None), (RowGroup::Ticked, None)]);
+    if let Some(names) = names_without_people(property) {
+        return Ok(names);
     }
-    let mut names = match &property.options {
-        Some(options) => {
-            let options = options.iter();
-            let name = |option: &zettel_api::PropertyOption| option.name.as_str().to_owned();
-            options
-                .map(|option| (RowGroup::Thing(option.id.0), Some(name(option))))
-                .collect()
-        }
-        None => people(conn, scope, (property.id, rows)).await?,
-    };
+    let mut names = people(conn, scope, (property.id, rows)).await?;
     names.push((RowGroup::None, None));
     Ok(names)
 }
@@ -269,7 +277,7 @@ async fn show(
 }
 
 /// How many rows a number says at most: nobody has more pages than it can count.
-fn count(rows: usize) -> u32 {
+pub(super) fn count(rows: usize) -> u32 {
     u32::try_from(rows).unwrap_or(u32::MAX)
 }
 
@@ -342,10 +350,10 @@ async fn rows_of(
     };
     let found = match (setup.group_by, group) {
         (Some(_), None) if after.is_some() => return Err(Refusal::WHICH_GROUP.into()),
-        (Some((property, kind)), None) => {
+        (Some((property, _)), None) => {
             let property = structure.columns.get(property);
             let property = property.ok_or(Refusal::NO_GROUPS)?;
-            let names = names_of_groups(&mut *conn, scope, (property, kind), &rows).await?;
+            let names = names_of_groups(&mut *conn, scope, property, &rows).await?;
             list.in_all_groups(&names, asked)?
         }
         (_, group) => list.in_one(group, (&name, after), asked)?,

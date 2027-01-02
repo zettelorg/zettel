@@ -146,7 +146,7 @@ pub struct StoredSsoRule {
     pub id: SsoRuleId,
     pub rule: SsoRule,
     pub standing: SsoRuleStanding,
-    /// `null` if the account is gone.
+    /// `null` if nobody knows.
     pub made_by: Option<DisplayName>,
     pub made_at: Timestamp,
 }

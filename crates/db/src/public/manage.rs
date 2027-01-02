@@ -3,6 +3,7 @@
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, Made, PageId, PublicLink, PublicLinkId, PublicLinkSettings,
+    WorkspaceRole,
 };
 
 use super::address::{self, NO_LINK, NewAddress};
@@ -15,8 +16,8 @@ use crate::audit::LinkEnd;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit};
 
-/// **What it takes on a page** to make a link for it, to change or end one, and to see an address again. An
-/// admin of the workspace needs it like everybody.
+/// **What it takes on a page** to make a link for it, to change one, and to see an address again. An admin of the workspace needs
+/// it like everybody, but for ending a link ([`Db::end_public_link`]).
 pub(super) const MANAGING: AccessLevel = AccessLevel::Full;
 
 /// Whether somebody who may do this much with a page may end its links.
@@ -92,6 +93,31 @@ pub(super) async fn managing(db: &Db, scope: &Scope, page: PageId) -> Result<Wor
 }
 
 impl Db {
+    /// Ends one public link of the workspace, for an admin, whatever they may do with its page. They are told nothing about that.
+    /// Does nothing if there is no such link.
+    ///
+    /// # Errors
+    ///
+    /// `forbidden` below admin. Refuses whoever is no person at a browser. Otherwise fails if a query fails.
+    pub async fn end_public_link(&self, scope: &Scope, link: PublicLinkId) -> Result<(), DbError> {
+        retry(|| self.end_public_link_once(scope, link)).await
+    }
+
+    async fn end_public_link_once(&self, scope: &Scope, link: PublicLinkId) -> Result<(), DbError> {
+        scope.require_person()?;
+        let mut tx = self.write_in(scope).await?;
+        tx.require(WorkspaceRole::Admin)?;
+        let ended: Vec<(Uuid, String)> = sqlx::query_as(
+            "DELETE FROM public_links WHERE workspace_id = $1 AND id = $2 RETURNING page_id, shows",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(link.0)
+        .fetch_all(tx.conn())
+        .await?;
+        log_ends(&mut tx, ended, LinkEnd::Withdrawn).await?;
+        tx.commit().await
+    }
+
     /// Makes a public link for a page, with the id and the address of `address`. The caller keeps it.
     ///
     /// # Errors

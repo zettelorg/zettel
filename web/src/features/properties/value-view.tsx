@@ -1,7 +1,8 @@
-import { Check, FileText } from "lucide-react";
+import { Check } from "lucide-react";
 
 import type { PropertyKind, PropertyValue } from "@/api/types";
 import { TagChip } from "@/features/tags";
+import { signOf } from "@/features/tree";
 import { Avatar, cx, Icon } from "@/ui";
 
 import { daysText } from "./format";
@@ -56,10 +57,10 @@ function Url({
 function Pages({ value }: { value: Extract<PropertyValue, { kind: "relation" }> }) {
   return (
     <span className={cx(chips, "gap-x-2.5")}>
-      {value.pages.map(({ id, title, icon }) => (
+      {value.pages.map(({ id, title, icon, kind }) => (
         <span key={id} className="flex min-w-0 items-center gap-1">
           {icon === null ? (
-            <Icon icon={FileText} size="sm" className="text-ink-faint" />
+            <Icon icon={signOf(kind)} size="sm" className="text-ink-faint" />
           ) : (
             <span aria-hidden="true">{icon}</span>
           )}

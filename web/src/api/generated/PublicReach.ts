@@ -6,4 +6,4 @@
  *
  * They are in order: the later one shows more.
  */
-export type PublicReach = "page" | "page_and_below";
+export type PublicReach = "page" | "page_and_below" | "page_below_and_values";

@@ -9,6 +9,7 @@ use super::grants::{grant, grantees_on, store_grant, ungrant};
 use super::readers_of;
 use super::spaces::{SpaceSeed, delete_space_row, has_pages, insert_space};
 use crate::tree::position::between;
+use crate::tree::trash_unshared;
 use crate::write::WorkspaceTx;
 use crate::{DbError, WorkspaceAudit};
 
@@ -112,6 +113,26 @@ async fn give_back(tx: &mut WorkspaceTx, owner: UserId, list: AccessListId) -> R
     }
     tx.audit(&WorkspaceAudit::PrivateSpaceReturned { owner })
         .await
+}
+
+/// Puts what is in the private space of a deleted account in the trash, and has that go for good in 30 days. Call it while
+/// they are still a member.
+pub(crate) async fn give_up_private_space(
+    tx: &mut WorkspaceTx,
+    member: UserId,
+) -> Result<(), DbError> {
+    let Some((space, _)) = private_space(tx, member).await? else {
+        return Ok(());
+    };
+    trash_unshared(tx, space, member).await?;
+    sqlx::query(
+        "UPDATE spaces SET goes_at = now() + interval '30 days' WHERE workspace_id = $1 AND id = $2",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(space.0)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
 }
 
 /// Deletes the private space of somebody who is about to leave, if nothing was ever put in it or all of

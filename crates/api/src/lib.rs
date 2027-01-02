@@ -104,6 +104,7 @@ mod property;
 mod property_option;
 mod public;
 mod public_change;
+mod public_values;
 mod row_changes;
 mod rows;
 mod said_person;
@@ -140,9 +141,9 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 pub use account::{
-    ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, NewWorkspaces,
-    PasswordResetDone, ResetAccount, ResetPassword, SessionDevice, SessionInfo, SessionKind,
-    SessionList, SessionState, UpdateProfile,
+    AccountDeletion, ChangePassword, ClaimInstance, InstanceRole, LeftWorkspace, LoginRequest, Me,
+    NewWorkspaces, PasswordResetDone, ResetAccount, ResetPassword, SessionDevice, SessionInfo,
+    SessionKind, SessionList, SessionState, UpdateProfile, WorkspaceAfter,
 };
 pub use activity::{
     ActivityOutcome, TokenActivity, TokenActivityPage, TokenReads, TokenReadsList, TokenVia,
@@ -193,7 +194,7 @@ pub use database::{
 pub use editor::{EditedThrough, Editor};
 pub use error::{ApiErrorBody, ApiErrorCode, WrongBody, WrongField};
 pub use event::WorkspaceEvent;
-pub use export::ExportFormat;
+pub use export::{ExportEnd, ExportFormat, LastExport};
 pub use files::{
     CopiedFile, CopiedFileList, CopyFiles, FetchFile, FileDisposition, FileKind, FileList,
     FileName, ShowFile, StoredFile, UploadedFile,
@@ -278,15 +279,18 @@ pub use property_option::{
 };
 pub use public::{
     CreatedPublicLink, PagePublicLinks, PublicAbove, PublicBlock, PublicConsent, PublicContent,
-    PublicInline, PublicLink, PublicLinkAddress, PublicLinkEnding, PublicLinkName, PublicLinkPage,
-    PublicLinkPreview, PublicLinkSettings, PublicLinkStanding, PublicLinksAllowed,
-    PublicLinksSwitch, PublicMark, PublicPage, PublicPageList, PublicPageRef, PublicReach,
-    PublicTableCell, PublicTableRow, SetPublicLinks, ShownAddress, WorkspacePublicLink,
-    WorkspacePublicLinks,
+    PublicInline, PublicLink, PublicLinkAddress, PublicLinkName, PublicLinkPage, PublicLinkPreview,
+    PublicLinkSettings, PublicLinkStanding, PublicLinksAllowed, PublicLinksSwitch, PublicMark,
+    PublicPage, PublicPageList, PublicPageRef, PublicReach, PublicTableCell, PublicTableRow,
+    SetPublicLinks, ShownAddress, WorkspacePublicLink, WorkspacePublicLinks,
 };
 pub use public_change::{
     ChangePublicLink, ChangedPublicLink, PublicLinkEdit, PublicLinkEnd, PublicLinkField,
     PublicLinkNameInput,
+};
+pub use public_values::{
+    PublicCell, PublicColumn, PublicDatabase, PublicGrouping, PublicNamedValue, PublicOption,
+    PublicRow, PublicRowList, PublicRowsGroup, PublicValue, PublicView,
 };
 pub use row_changes::{
     ChangeRows, ChangedRow, ChangedRows, MoveRow, NewRow, RowDraft, RowMove, RowPage, RowValues,
@@ -364,9 +368,9 @@ pub use value::{
     ValueEdit, ValuesWere,
 };
 pub use version::{
-    BlockChange, CompareWith, KeptVersion, RenameVersion, RestoredVersion, VersionBody,
-    VersionCause, VersionChange, VersionChanges, VersionList, VersionMarkdown, VersionName,
-    VersionNameInput,
+    BlockChange, CompareWith, KeptVersion, RenameVersion, RestoreLoss, RestoredVersion,
+    VersionBody, VersionCause, VersionChange, VersionChanges, VersionList, VersionMarkdown,
+    VersionName, VersionNameInput,
 };
 pub use view::{
     ChangeView, ChangedView, MissingInView, NewView, View, ViewLayout, ViewName, ViewSeen,
@@ -469,6 +473,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     previews::export(&config)?;
     public::export(&config)?;
     public_change::export(&config)?;
+    public_values::export(&config)?;
     sso::export(&config)?;
     sso_rules::export(&config)?;
     app_sign_in::export(&config)?;

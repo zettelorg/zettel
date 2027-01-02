@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
 import type { StepName } from "../src/editor/ui/stepNames.ts";
+import { paste } from "./blocks-clipboard.ts";
 import {
   addPicture,
   blocks,
@@ -8,7 +9,6 @@ import {
   fromBlockMenu,
   markBack,
   menu,
-  paste,
   pull,
   refuseUploads,
   shown,

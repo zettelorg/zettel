@@ -10,6 +10,7 @@ mod due;
 mod manage;
 mod read;
 mod text;
+mod values;
 mod visitor;
 mod workspace;
 
@@ -40,8 +41,10 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
             workspace::list_public_links,
             workspace::set_public_links
         ))
+        .routes(routes!(workspace::end_public_link))
         .routes(routes!(read::open_public_link))
         .routes(routes!(read::get_public_page))
         .routes(routes!(read::list_public_pages))
+        .routes(routes!(read::list_public_rows))
         .routes(routes!(read::download_public_file))
 }

@@ -6,9 +6,9 @@ use sqlx::types::Uuid;
 use sqlx::types::time::Date;
 use sqlx::{FromRow, PgExecutor};
 use zettel_api::{
-    CellNumber, LinkHref, NamedValue, OptionId, PageId, PageProperty, PagePropertyList, Person,
-    Placement, Property, PropertyId, PropertyKind, PropertyList, PropertyOption, PropertyValue,
-    RelatedPage, RelatedState, Tag, TagId,
+    CellNumber, LinkHref, NamedValue, OptionId, PageId, PageKind, PageProperty, PagePropertyList,
+    Person, Placement, Property, PropertyId, PropertyKind, PropertyList, PropertyOption,
+    PropertyValue, RelatedPage, RelatedState, Tag, TagId,
 };
 
 use super::known::{Here, KnownProperties};
@@ -31,6 +31,7 @@ const VALUES: &str = concat!(
             CASE WHEN target.is_readable THEN v.target_page_id END AS target_id,
             CASE WHEN target.is_readable THEN target.title END AS target_title,
             CASE WHEN target.is_readable THEN target.icon END AS target_icon,
+            (target.is_readable AND target.is_database) IS TRUE AS target_is_database,
             (target.is_readable AND target.trashed_at IS NOT NULL) IS TRUE AS target_is_trashed
        FROM (SELECT id FROM pages
               WHERE workspace_id = $1 AND id = ANY($5) AND (access_list_id IN (SELECT id FROM readable)) IS TRUE
@@ -41,7 +42,9 @@ const VALUES: &str = concat!(
        LEFT JOIN property_options o
          ON o.workspace_id = $1 AND o.property_id = v.property_id AND o.id = v.option_id
        LEFT JOIN LATERAL (
-         SELECT q.title, q.icon, q.trashed_at, (q.access_list_id IN (SELECT id FROM readable)) IS TRUE AS is_readable
+         SELECT q.title, q.icon, q.trashed_at,
+                EXISTS (SELECT 1 FROM databases d WHERE d.workspace_id = $1 AND d.page_id = q.id) AS is_database,
+                (q.access_list_id IN (SELECT id FROM readable)) IS TRUE AS is_readable
            FROM pages q WHERE q.workspace_id = $1 AND q.id = v.target_page_id OFFSET 0) target ON TRUE ",
     named!("somebody", "v.person_id"),
     " ORDER BY o.position, o.id, lower(somebody.display_name), v.person_id, lower(target.title), v.target_page_id"
@@ -72,6 +75,7 @@ struct ValueRow {
     target_id: Option<Uuid>,
     target_title: Option<String>,
     target_icon: Option<String>,
+    target_is_database: bool,
     target_is_trashed: bool,
 }
 
@@ -107,6 +111,7 @@ impl ValueRow {
             id: PageId(id),
             title: decode(title.clone())?,
             icon: self.target_icon.clone().map(decode).transpose()?,
+            kind: PageKind::new(self.target_is_database),
             state: if self.target_is_trashed {
                 RelatedState::Trashed
             } else {

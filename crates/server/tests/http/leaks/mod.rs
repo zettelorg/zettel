@@ -181,7 +181,11 @@ async fn furnish(db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
     PublicWorld::create(db, workspace, &pages).await?;
     let links = PublicLinks::new(db, workspace);
     let (below, alone) = (PublicReach::PageAndBelow, PublicReach::Page);
-    links.publish(pages.root, &workspace.owner, below).await?;
+    let with_values = PublicReach::PageBelowAndValues;
+    links
+        .publish(pages.root, &workspace.owner, with_values)
+        .await?;
+    links.publish(made.tasks, &workspace.owner, below).await?;
     links.publish(pages.shared, &workspace.admin, alone).await?;
     Ok(pages)
 }

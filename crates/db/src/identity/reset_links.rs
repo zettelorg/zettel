@@ -76,18 +76,22 @@ async fn lock_account(
             sqlx::query("SELECT 1 FROM instance_settings FOR SHARE")
                 .execute(&mut *conn)
                 .await?;
-            let id = sqlx::query_scalar("SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE")
-                .bind(user.0)
-                .fetch_optional(&mut *conn)
-                .await?;
+            let id = sqlx::query_scalar(
+                "SELECT id FROM users WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE",
+            )
+            .bind(user.0)
+            .fetch_optional(&mut *conn)
+            .await?;
             still_admin(conn, admin).await?;
             (id, Actor::Account(admin.user_id()))
         }
         ResetIssuer::CommandLine(email) => {
-            let id = sqlx::query_scalar("SELECT id FROM users WHERE email = $1 FOR NO KEY UPDATE")
-                .bind(email.as_str())
-                .fetch_optional(conn)
-                .await?;
+            let id = sqlx::query_scalar(
+                "SELECT id FROM users WHERE email = $1 AND deleted_at IS NULL FOR NO KEY UPDATE",
+            )
+            .bind(email.as_str())
+            .fetch_optional(conn)
+            .await?;
             (id, Actor::CommandLine)
         }
     };

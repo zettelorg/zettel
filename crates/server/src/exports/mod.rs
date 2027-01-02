@@ -5,6 +5,7 @@
 //! nor who asks; this reads the pages one after the other and gives out the bytes while they are made.
 
 mod download;
+mod last;
 mod page;
 mod room;
 mod stream;
@@ -26,4 +27,5 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(download::download_workspace_export))
         .routes(routes!(download::download_space_export))
         .routes(routes!(download::download_page_export))
+        .routes(routes!(last::get_export_state))
 }

@@ -7,6 +7,7 @@
 export { BlockView, type BlockViewProps } from "./block";
 export { Blocks, BlockText, type BlocksProps, type BlockTextProps } from "./blocks";
 export { DRAWN_AT_ONCE, MoreBelow, useDrawn, type MoreBelowProps } from "./drawn";
+export { fetchedLater } from "./later";
 export { InlineText, NOT_SHARED, UNREADABLE, UNTITLED } from "./inline";
 export { ALONE, looksOf, type Frame, type Look } from "./looks";
 export { ScrollStop } from "./scroll-stop";
@@ -16,5 +17,6 @@ export {
   type BlockSources,
   type Leaving,
   type LinkedPage,
+  type Playing,
   type ReadBlock,
 } from "./sources";

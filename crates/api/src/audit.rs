@@ -19,6 +19,8 @@ pub enum AuditAction {
     WorkspaceDeleted,
     UserDisabled,
     UserEnabled,
+    /// By the person or by an admin. Nothing says any more who it was.
+    UserDeleted,
     UserMadeAdmin,
     UserAdminRemoved,
     ResetLinkCreated,
@@ -72,6 +74,8 @@ pub enum AuditAction {
     MemberDisconnected,
     /// The provider's list had made the account, nobody has used it, and its person has connected another one.
     MemberGivenUp,
+    /// Their account was deleted.
+    MemberDeleted,
     MemberLeft,
     /// An admin appointed an owner because no owner's account was enabled.
     OwnerRecovered,
@@ -154,6 +158,7 @@ words! {
         WorkspaceDeleted = "workspace_deleted",
         UserDisabled = "user_disabled",
         UserEnabled = "user_enabled",
+        UserDeleted = "user_deleted",
         UserMadeAdmin = "user_made_admin",
         UserAdminRemoved = "user_admin_removed",
         ResetLinkCreated = "reset_link_created",
@@ -188,6 +193,7 @@ words! {
         MemberRemovedByGroup = "member_removed_by_group",
         MemberDisconnected = "member_disconnected",
         MemberGivenUp = "member_given_up",
+        MemberDeleted = "member_deleted",
         MemberLeft = "member_left",
         OwnerRecovered = "owner_recovered",
         GroupCreated = "group_created",
@@ -251,7 +257,7 @@ pub enum AuditVia {
 pub struct AuditEntry {
     pub id: AuditEntryId,
     pub at: Timestamp,
-    /// `null` for the command line and for what happened by itself, or once the account is deleted.
+    /// `null` for the command line and for what happened by itself.
     pub actor: Option<Person>,
     pub via: AuditVia,
     pub action: AuditAction,

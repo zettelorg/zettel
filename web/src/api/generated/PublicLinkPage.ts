@@ -2,9 +2,8 @@
 import type { Icon } from "./Icon";
 import type { PageId } from "./PageId";
 import type { PageTitle } from "./PageTitle";
-import type { PublicLinkEnding } from "./PublicLinkEnding";
 
 /**
  * The page that a public link was made for, as an admin sees it.
  */
-export type PublicLinkPage = { "kind": "page", page_id: PageId, title: PageTitle, icon: Icon | null, ending: PublicLinkEnding, } | { "kind": "hidden_page" };
+export type PublicLinkPage = { "kind": "page", page_id: PageId, title: PageTitle, icon: Icon | null, } | { "kind": "hidden_page" };

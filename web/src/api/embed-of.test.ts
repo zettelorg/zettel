@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { embedOf } from "./embedOf";
-import { places } from "./places";
-import { EMBED_KINDS, SITES } from "./sites";
+import { places } from "@/lib/embeds/places";
+import { EMBED_KINDS, SITES } from "@/lib/embeds/sites";
+
+import { embedOf } from "./embed-of";
 
 /** What the server says: its kinds, and what its own rules make of every example. */
 const generated = import.meta.glob<{ sites: unknown[]; cases: { href: string; embed: unknown }[] }>(
-  "../../../contract/generated/embeds.json",
+  "../editor/contract/generated/embeds.json",
   { eager: true, import: "default" },
 );
 const [server] = Object.values(generated);

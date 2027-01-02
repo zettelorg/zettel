@@ -67,6 +67,7 @@ const readersShare = [
   "/src/features/blocks/drawn.tsx",
   "/src/features/blocks/folds.tsx",
   "/src/features/blocks/inline.tsx",
+  "/src/features/blocks/later.ts",
   "/src/features/blocks/leaves.tsx",
   "/src/features/blocks/link-leaves.tsx",
   "/src/features/blocks/looks.ts",
@@ -78,8 +79,99 @@ const readersShare = [
   "/@tanstack/react-query/build/modern/infiniteQueryOptions.js",
 ];
 
+/**
+ * Small things that most screens of somebody who is signed in are made with: each is a few lines or
+ * one icon. Left to itself the bundler makes a file of each that some screens share and others do
+ * not. That was a request for each, and a name for each in the first file, which lists all that a
+ * screen needs: the names alone were a hundredth part of the first load. What a visitor or the quick
+ * note loads is not among them (`scripts/bundle-size.ts`), and neither is what only one screen has.
+ */
+const screensShare = [
+  "/src/api/comment-drafts.ts",
+  "/src/api/comment-words.ts",
+  "/src/api/destination.ts",
+  "/src/api/meaning.ts",
+  "/src/api/why-refused.ts",
+  "/src/app/panel-slot.tsx",
+  "/src/app/sidebar-slot.tsx",
+  "/src/app/topbar-slot.tsx",
+  "/src/features/changes/change.ts",
+  "/src/features/changes/failures.tsx",
+  "/src/features/changes/optimistic.ts",
+  "/src/features/changes/refusals.ts",
+  "/src/features/changes/typed-before.tsx",
+  "/src/features/settings/shared/form-dialog.tsx",
+  "/src/lib/backoff.ts",
+  "/src/lib/clamp.ts",
+  "/src/lib/clipboard.ts",
+  "/src/lib/elapsed.ts",
+  "/src/lib/focus-free.ts",
+  "/src/lib/form-draft.ts",
+  "/src/lib/from-now.ts",
+  "/src/lib/more-rows.ts",
+  "/src/lib/new-password.ts",
+  "/src/lib/new-space-form.ts",
+  "/src/lib/new-space.ts",
+  "/src/lib/useControllable.ts",
+  "/src/lib/useMediaQuery.ts",
+  "/src/lib/useOverdue.ts",
+  "/src/lib/window-goes.ts",
+  "/src/ui/AlertDialog.tsx",
+  "/src/ui/Avatar.tsx",
+  "/src/ui/Badge.tsx",
+  "/src/ui/Dialog.tsx",
+  "/src/ui/VisuallyHidden.tsx",
+  "/lucide-react/dist/esm/icons/arrow-down.mjs",
+  "/lucide-react/dist/esm/icons/arrow-left.mjs",
+  "/lucide-react/dist/esm/icons/arrow-right.mjs",
+  "/lucide-react/dist/esm/icons/arrow-up.mjs",
+  "/lucide-react/dist/esm/icons/calendar-days.mjs",
+  "/lucide-react/dist/esm/icons/copy.mjs",
+  "/lucide-react/dist/esm/icons/download.mjs",
+  "/lucide-react/dist/esm/icons/ellipsis.mjs",
+  "/lucide-react/dist/esm/icons/eye-off.mjs",
+  "/lucide-react/dist/esm/icons/eye.mjs",
+  "/lucide-react/dist/esm/icons/house.mjs",
+  "/lucide-react/dist/esm/icons/key-round.mjs",
+  "/lucide-react/dist/esm/icons/layers.mjs",
+  "/lucide-react/dist/esm/icons/layout-grid.mjs",
+  "/lucide-react/dist/esm/icons/link-horizontal.mjs",
+  "/lucide-react/dist/esm/icons/log-out.mjs",
+  "/lucide-react/dist/esm/icons/mail-plus.mjs",
+  "/lucide-react/dist/esm/icons/minus.mjs",
+  "/lucide-react/dist/esm/icons/plus.mjs",
+  "/lucide-react/dist/esm/icons/search.mjs",
+  "/lucide-react/dist/esm/icons/sliders-horizontal.mjs",
+  "/lucide-react/dist/esm/icons/sparkles.mjs",
+  "/lucide-react/dist/esm/icons/tag.mjs",
+  "/lucide-react/dist/esm/icons/trash.mjs",
+  "/lucide-react/dist/esm/icons/type.mjs",
+  "/lucide-react/dist/esm/icons/user-round.mjs",
+  "/lucide-react/dist/esm/icons/users-round.mjs",
+  "/lucide-react/dist/esm/icons/users.mjs",
+];
+
+/** The same for what the quick note loads besides, which is what every form is made with. */
+const formsShare = [
+  "/src/api/form-problem.ts",
+  "/src/api/page-ref.ts",
+  "/src/api/single-line.ts",
+  "/src/api/spaces.ts",
+  "/src/lib/one-press.ts",
+  "/src/lib/platform.ts",
+  "/src/lib/text-link.ts",
+  "/src/lib/wait-text.ts",
+  "/src/lib/windows.ts",
+  "/src/ui/FormError.tsx",
+  "/src/ui/Kbd.tsx",
+  "/src/ui/TextArea.tsx",
+  "/src/ui/recipes.ts",
+  "/@tanstack/query-core/build/modern/mutationObserver.js",
+  "/@tanstack/react-query/build/modern/useMutation.js",
+];
+
 /** The ones that no module of the build was. A file that is renamed, here or in a library, leaves one. */
-const nobodys = new Set([...inFirstToo, ...readersShare]);
+const nobodys = new Set([...inFirstToo, ...readersShare, ...screensShare, ...formsShare]);
 
 /** Whether a module is one of `files`, which are then known to be somebody's. */
 function isOneOf(files: readonly string[], id: string): boolean {
@@ -89,6 +181,13 @@ function isOneOf(files: readonly string[], id: string): boolean {
 }
 
 const isInFirst = (id: string): boolean => isOneOf(inFirstToo, id) || id.endsWith("/src/main.tsx");
+
+/** One file of `files` alone: nothing that they import comes with them. */
+const fileOf = (name: string, files: readonly string[]) => ({
+  name,
+  test: (id: string) => isOneOf(files, id),
+  includeDependenciesRecursively: false,
+});
 
 /**
  * A visitor with a public link has no account and writes nothing. The page that starts with
@@ -126,6 +225,28 @@ const namedFiles: Plugin = {
   },
 };
 
+/**
+ * In the place of what the router remembers about scrolling, which nothing asks it for: see the
+ * module itself. Only the router's own import is led there, which names it by its file. A router that
+ * has it somewhere else stops the build, or all of it would be in the first load again.
+ */
+const plainScroll = fileURLToPath(new URL("src/app/scroll-to-top.ts", import.meta.url));
+let isScrollPlain = false;
+const plainScrolling: Plugin = {
+  name: "zettel:plain-scrolling",
+  apply: "build",
+  enforce: "pre",
+  resolveId(source, importer) {
+    const isRouters = importer?.endsWith("/@tanstack/router-core/dist/esm/router.js") === true;
+    if (!isRouters || source !== "./scroll-restoration.js") return null;
+    isScrollPlain = true;
+    return plainScroll;
+  },
+  generateBundle() {
+    if (!isScrollPlain) this.error("vite.config.ts: the router scrolls by another module now");
+  },
+};
+
 const build = buildOf();
 
 /** For the server, which tells an open tab by it whether it has another app by now (`Info.ui`). */
@@ -151,7 +272,7 @@ const plainEnvironment: Plugin = {
 export default defineConfig({
   base: "/",
   define: { __ZETTEL_BUILD__: JSON.stringify(build) },
-  plugins: [react(), tailwindcss(), namedFiles, buildFile, plainEnvironment],
+  plugins: [react(), tailwindcss(), namedFiles, buildFile, plainEnvironment, plainScrolling],
   resolve: {
     alias: {
       // The same alias as `paths` in tsconfig.app.json.
@@ -188,16 +309,14 @@ export default defineConfig({
       // The entry and all that it imports are one file, `inFirstToo` with them. Left to itself the
       // bundler cuts them into as many as there are sets of screens that share a part of them, and
       // cuts anew with every screen that is added: each cut is another request, and bytes that
-      // compress worse apart. `readersShare` are one file for the same reason, and only they.
+      // compress worse apart. The three lists above are a file each for the same reason.
       output: {
         codeSplitting: {
           groups: [
             { name: "first", test: isInFirst },
-            {
-              name: "blocks",
-              test: (id) => isOneOf(readersShare, id),
-              includeDependenciesRecursively: false,
-            },
+            fileOf("blocks", readersShare),
+            fileOf("small", screensShare),
+            fileOf("forms", formsShare),
           ],
         },
       },

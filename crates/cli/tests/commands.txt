@@ -1,3 +1,4 @@
+admin account-deletion <USER>
 admin add-assistant-connection --address <ADDRESS> --key.change <keep|none|set> [--key.key-file <FILE>] --models <MODELS>... --name <NAME> --person-daily-tokens <PERSON_DAILY_TOKENS> --provider <claude|compatible> --reach.to <made_by_admins|chosen> [--reach.workspace-ids <ID>...] --workspace-daily-tokens <WORKSPACE_DAILY_TOKENS>
 admin answer-scim-held --decision <apply|keep> --seen <SEEN>
 admin assistant-overview
@@ -6,6 +7,7 @@ admin change-assistant-connection <CONNECTION> --address <ADDRESS> --key.change 
 admin change-sso-rules --edit.edit <add|change|remove> [--edit.effect <add|follow>] [--edit.role <admin|member|guest>] [--edit.rule.gives <workspace|group>] [--edit.rule.group <GROUP>] [--edit.rule.workspace <WORKSPACE>] [--edit.rule.effect <add|follow>] [--edit.rule.fills <FILLS>] [--edit.rule.make <MAKE> | --no-edit.rule.make] [--edit.rule.role <admin|member|guest>] [--edit.rule-id <RULE>] --seen <SEEN>
 admin create-reset-link <USER>
 admin create-scim-secret --before <until_the_new_one_is_used|ends_now>
+admin delete-account <USER>
 admin delete-any-workspace --confirm <CONFIRM>
 admin delete-assistant-connection <CONNECTION>
 admin list-accounts
@@ -61,6 +63,7 @@ databases move-column <PAGE> <PROPERTY> [--after-property-id <AFTER_PROPERTY>] [
 databases move-row <PAGE> <ROW_PAGE> [--add <JSON>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--expected <JSON>] [--position <first|last>] [--remove <JSON>] [--values <JSON>]
 databases remove-column <PAGE> <PROPERTY>
 databases search-rows <PAGE> [--after <AFTER>] [--columns <COLUMNS>...] [--date-property <DATE_PROPERTY>] [--filter-groups <JSON>...] [--filters <JSON>...] [--fits <all|any>] [--from <FROM>] [--group <GROUP>] [--group-by <GROUP_BY>] [--limit <LIMIT>] [--page-ids <ID>...] [--sorts <JSON>...] [--to <TO>] [--today <TODAY>] [--view-id <VIEW>]
+exports state
 favorites list
 favorites remove <PAGE>
 favorites set <PAGE> --order.to <first|last|before|after> [--order.page-id <PAGE>]
@@ -87,11 +90,13 @@ invites renew-link <INVITE>
 invites revoke <INVITE>
 me change-password --current-file <FILE> --new-file <FILE>
 me change-profile --display-name <DISPLAY_NAME>
+me delete-own-account
 me disconnect-provider <PROVIDER>
 me end-other-sessions
 me end-session <SESSION>
 me list-sessions
 me list-unread-workspaces
+me own-deletion
 me sign-in-settings
 members change-role <USER> --role <guest|member|admin|owner>
 members list
@@ -140,6 +145,7 @@ properties list
 properties list-page <PAGE>
 properties restore <PROPERTY>
 properties restore-option <PROPERTY> <OPTION>
+public list-rows <SECRET> <PAGE> --view-id <VIEW> [--group <GROUP>] [--today <TODAY>] [--after <ID>] [--limit <LIMIT>]
 search meaning-info
 search rebuild
 search state
@@ -197,5 +203,6 @@ versions rename <PAGE> <VERSION> --name <NAME>
 versions restore <PAGE> <VERSION>
 workspaces create --name <NAME> --slug <SLUG>
 workspaces delete --confirm <CONFIRM>
+workspaces end-public-link <LINK>
 workspaces get
 workspaces rename --name <NAME>

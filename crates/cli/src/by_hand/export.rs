@@ -10,12 +10,12 @@ use std::path::{Path, PathBuf};
 use clap::builder::PossibleValuesParser;
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use serde::Serialize;
-use zettel_api::{ExportFormat, IdText};
+use zettel_api::{ExportEnd, ExportFormat, IdText, LastExport};
 use zettel_ops::{Catalog, Media};
 
 use super::login::to_json;
 use crate::arguments::WORKSPACE;
-use crate::client::{Client, ClientError, Incoming};
+use crate::client::{Client, ClientError, GET_EXPORT_STATE, Incoming};
 use crate::credentials::{self, Wanted};
 use crate::files;
 use crate::output::{Form, note};
@@ -166,7 +166,7 @@ pub(super) async fn run(
     let credential = credentials::find(&target, Wanted::by(operation))?;
     let client = Client::new(target.server.clone(), credential.clone(), catalog)?;
     let workspace = workspace::id(&client, &target, credential.as_ref()).await?;
-    let places: Vec<_> = [(WORKSPACE, workspace)]
+    let places: Vec<_> = [(WORKSPACE, workspace.clone())]
         .into_iter()
         .chain(exported.place())
         .collect();
@@ -181,12 +181,50 @@ pub(super) async fn run(
         Ok(bytes) => bytes,
         Err(problem) => {
             note("The export did not arrive whole, and nothing of it was kept.");
+            if !matches!(problem, Problem::Here { .. })
+                && let Some(why) = why_it_broke_off(&client, workspace).await
+            {
+                note(why);
+            }
             return Err(problem);
         }
     };
     unfinished.keep()?;
     let file = to.display().to_string();
     form.answer(&to_json(&Written { file, bytes })?)
+}
+
+/// What the server says of it: the answer itself had no room left for that. `None` if it says nothing, as one from
+/// before it could does.
+async fn why_it_broke_off(client: &Client<'_>, workspace: Segment) -> Option<&'static str> {
+    let places = [(WORKSPACE, workspace)];
+    match client.send(&GET_EXPORT_STATE, &places, &()).await.ok()? {
+        LastExport::BrokeOff { why, .. } => Some(words(why)),
+        // It knew of this one, and has started anew since.
+        LastExport::Never => Some(words(ExportEnd::ServerStopped)),
+        LastExport::Running { .. } | LastExport::Whole { .. } => None,
+    }
+}
+
+fn words(why: ExportEnd) -> &'static str {
+    match why {
+        ExportEnd::NotTaken => {
+            "The server says: the connection was closed, or took less than 16 KiB a second."
+        }
+        ExportEnd::TookTooLong => {
+            "The server says: an export may take twelve hours, and this one took longer. Export a space or a page."
+        }
+        ExportEnd::NotAllowed => {
+            "The server says: you can no longer open what was left of it, or your role has changed."
+        }
+        ExportEnd::NotEnoughMemory => {
+            "The server says: it had not enough memory for all of it. Try again later, or export a space or a page."
+        }
+        ExportEnd::ServerStopped => "The server says: it was stopped meanwhile. Try again.",
+        ExportEnd::ServerFault => {
+            "The server says: something went wrong there, and its log says what."
+        }
+    }
 }
 
 /// Writes all that comes in, and says how much it was. Fails if it is not an archive to its end.

@@ -43,7 +43,7 @@ async fn ask(caller: &Caller, app: &App, uri: &str) -> Result<Answer> {
 /// server, as their keepers ask for it. Of the others nothing is kept, as the fixtures made them.
 pub(super) async fn keep_addresses(stage: &Stage) -> Result<()> {
     let kept = "SELECT concat_ws(' ', workspace_id, page_id, id, kept_by) FROM public_links
-                 WHERE shows = 'page_and_below' ORDER BY id";
+                 WHERE shows <> 'page' ORDER BY id";
     for line in stage.db.texts(kept, &[]).await?.into_iter().flatten() {
         let ids: Vec<Uuid> = line.split(' ').map(str::parse).collect::<Result<_, _>>()?;
         let [workspace, page, link, keeper] = ids[..] else {
@@ -150,7 +150,7 @@ impl Steps {
     pub(super) fn on_links(&mut self, truth: &Truth, page: &Page) -> Step {
         let shows = self
             .chance
-            .word(&["page_and_below", "page_and_below", "page"]);
+            .word(&["page_below_and_values", "page_and_below", "page"]);
         let wish = json!({ "name": null, "shows": shows, "ends_at": null });
         let all = format!("/pages/{}/public-links", page.id);
         let own: Vec<_> = (truth.public_links.iter())
@@ -161,7 +161,8 @@ impl Steps {
             .of(&own)
             .map(|link| format!("{all}/{}", link.id));
         let nobody = Gain::Nobody;
-        match (one, self.chance.below(7)) {
+        let all_of_them = own.first().map(|link| format!("/public-links/{}", link.id));
+        match (one, self.chance.below(8)) {
             (None, _) | (Some(_), 0 | 1) => self.step("publish", Method::POST, &all, wish, nobody),
             // Whoever changes it keeps it from then on.
             (Some(one), 2 | 3) => {
@@ -175,6 +176,11 @@ impl Steps {
             (Some(one), 5) => {
                 let keeper = format!("{one}/keeper");
                 self.step("keep a link", Method::POST, &keeper, Value::Null, nobody)
+            }
+            // Whoever may end one here may not do it there, but for an admin.
+            (Some(one), 7) => {
+                let one = all_of_them.unwrap_or(one);
+                self.step("end any link", Method::DELETE, &one, Value::Null, nobody)
             }
             (Some(one), _) => self.step("end a link", Method::DELETE, &one, Value::Null, nobody),
         }

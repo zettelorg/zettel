@@ -6,24 +6,35 @@ import { limits } from "@/api/limits";
 import type { PublicLinkSettings, PublicReach } from "@/api/types";
 import { FormDialog, problemIn, type Refusals } from "@/features/settings";
 import { useFormDraft } from "@/lib/form-draft";
-import { IconButton, Select, TextField } from "@/ui";
+import { IconButton, Select, Switch, TextField } from "@/ui";
 
 import { dayOf, endOf, today } from "./end-day";
 
 /** What a link shows, as its row says it after "Shows". */
 export const reachNames: Record<PublicReach, string> = {
   page_and_below: "this page and the pages below it",
+  page_below_and_values:
+    "this page and the pages below it, with the columns and values of databases",
   page: "only this page",
 };
 
-const reachOrder = ["page_and_below", "page"] as const satisfies PublicReach[];
+const reachOrder = [
+  "page_and_below",
+  "page_below_and_values",
+  "page",
+] as const satisfies PublicReach[];
 
-const reaches: { value: PublicReach; label: string }[] = [
+/** Which pages a link shows. Whether it shows the values of databases is a switch of its own, where it can show some. */
+type Pages = Exclude<PublicReach, "page_below_and_values">;
+
+const pagesOf = (shows: PublicReach): Pages => (shows === "page" ? "page" : "page_and_below");
+
+const reaches: { value: Pages; label: string }[] = [
   { value: "page_and_below", label: "This page and the pages below it" },
   { value: "page", label: "Only this page" },
 ];
 
-const reachMeans: Record<PublicReach, string> = {
+const reachMeans: Record<Pages, string> = {
   page_and_below: "Pages below it that are restricted are not shown.",
   page: "The pages below it are not shown.",
 };
@@ -116,11 +127,21 @@ export function LinkForm({
       />
       <Select
         label="Shows"
-        value={shows}
+        value={pagesOf(shows)}
         onValueChange={(next) => form.change({ shows: next })}
         options={reaches}
-        description={reachMeans[shows]}
+        description={reachMeans[pagesOf(shows)]}
       />
+      {shows !== "page" && (
+        <Switch
+          label="Show columns and values"
+          description="Every column and value of the databases that the link shows becomes public, also hidden columns and those added later."
+          checked={shows === "page_below_and_values"}
+          onCheckedChange={(on) =>
+            form.change({ shows: on ? "page_below_and_values" : "page_and_below" })
+          }
+        />
+      )}
       <TextField
         type="date"
         label="Ends on"
