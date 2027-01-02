@@ -33,8 +33,15 @@ function readingWords({ reading, model, others_allowed: others }: MeaningOvervie
   }
 }
 
-function Trouble({ trouble }: { trouble: MeaningTrouble }) {
+function Trouble({
+  trouble,
+  reading,
+}: {
+  trouble: MeaningTrouble;
+  reading: MeaningOverview["reading"];
+}) {
   const said = saidBy(trouble.problem);
+  const isFormerThere = reading.state === "reading" && reading.one_before_answers;
   return (
     <Callout tone="danger" title="It does not answer" className="mt-4 max-w-[64ch]">
       <p className="mt-0.5">{problemWords(trouble.problem)}</p>
@@ -42,8 +49,10 @@ function Trouble({ trouble }: { trouble: MeaningTrouble }) {
         <p className="mt-1.5 wrap-anywhere text-ink-muted">The provider says: {said}</p>
       )}
       <p className="mt-1.5 text-ink-muted">
-        It was asked <When at={trouble.at} form="relative" />, and is asked again by itself. Search
-        finds words meanwhile, and no page is lost.
+        It was asked <When at={trouble.at} form="relative" />, and is asked again by itself.{" "}
+        {isFormerThere
+          ? "Meanwhile search finds words only in a workspace that it has read, and the model before it answers in the others. No page is lost."
+          : "Search finds words meanwhile, and no page is lost."}
       </p>
     </Callout>
   );
@@ -136,7 +145,7 @@ function Now({ overview }: { overview: MeaningOverview }) {
           Nothing leaves this server for it. It knows a hundred languages.
         </p>
       )}
-      {trouble !== null && <Trouble trouble={trouble} />}
+      {trouble !== null && <Trouble trouble={trouble} reading={reading} />}
       {isOn && model !== null && (
         <>
           <Theirs model={model} />

@@ -205,6 +205,31 @@ async fn nothing_is_known_of_a_page_that_is_gone() -> Result<()> {
     library.stage.close().await
 }
 
+/// A model can give ten times as many numbers as another one, and `zettel verify` has no more memory for that.
+#[tokio::test]
+async fn few_pages_are_looked_at_together_if_there_is_much_of_each() -> Result<()> {
+    let library = Library::new().await?;
+    let (stage, a) = (&library.stage, library.stage.world.a.id);
+    let pages = [stage.pages.root, stage.pages.child, stage.pages.shared];
+    for page in pages {
+        library.read(page).await?;
+    }
+    for (bytes, parts) in [
+        (8, vec![3]),
+        (2 << 20, vec![2, 1]),
+        (5 << 20, vec![1, 1, 1]),
+    ] {
+        let much = "UPDATE page_meaning SET of_comments = '', of_text = decode(repeat('ab', $1::text::int), 'hex')";
+        stage.test_db.run(much, &[&bytes.to_string()]).await?;
+        let (mut walk, mut looked_at) = (Walk::through(a), Vec::new());
+        while let Some(part) = stage.db.inspect_meanings(&mut walk, 500).await? {
+            looked_at.push(part.looked_at);
+        }
+        assert_eq!(looked_at, parts, "{bytes}");
+    }
+    library.stage.close().await
+}
+
 /// The numbers say much of a text, and are not the text.
 #[tokio::test]
 async fn what_is_stored_has_no_word_of_the_page_and_is_known_when_it_is_damaged() -> Result<()> {

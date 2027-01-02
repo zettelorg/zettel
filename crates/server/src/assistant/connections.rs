@@ -102,6 +102,9 @@ pub(crate) async fn add_assistant_connection(
 /// until its admins choose again. If the beginning of the address changes, everybody is asked again before anything of theirs goes there. Each such workspace has
 /// a line about it in its log.
 ///
+/// If the kind of provider or the beginning of the address changes while a model over it reads the pages for search by meaning,
+/// the one that comes with the server reads them all again.
+///
 /// `bad_request`: as for a new one. `conflict`: the key cannot be kept, because it was entered for another address or
 /// another kind of provider.
 #[utoipa::path(
@@ -131,11 +134,17 @@ pub(crate) async fn change_assistant_connection(
 ) -> Result<Json<AiConnection>, AppError> {
     on(&state)?;
     let ready = Ready::new(state.assistant(), id, &input)?;
-    let wanted = ready.wanted(&input);
-    let changed = state.db().change_ai_connection(&admin, id, wanted).await;
-    // Also if nobody knows whether it was changed.
-    forget(&state, id);
-    Ok(Json(shown(state.assistant(), changed?)))
+    let changing = state.clone();
+    let work = async move {
+        let wanted = ready.wanted(&input);
+        let changed = changing.db().change_ai_connection(&admin, id, wanted);
+        let changed = changed.await;
+        // Also if nobody knows whether it was changed.
+        forget(&changing, id);
+        changed
+    };
+    let changed = state.to_its_end(work).await??;
+    Ok(Json(shown(state.assistant(), changed)))
 }
 
 /// Nothing that was made of the connection as it was goes on: no check, and no model that reads pages over it.
@@ -149,6 +158,7 @@ fn forget(state: &AppState, id: AiConnectionId) {
 /// Deletes a connection with its key.
 ///
 /// Workspaces that use it have no assistant any more, and a line about it in their logs.
+/// If a model over it reads the pages for search by meaning, the one that comes with the server reads them all again.
 #[utoipa::path(
     delete,
     path = "/api/admin/assistant/connections/{connection_id}",
@@ -171,9 +181,13 @@ pub(crate) async fn delete_assistant_connection(
     AsInstanceAdmin(admin): AsInstanceAdmin,
     PathParams(ConnectionPath { connection_id: id }): PathParams<ConnectionPath>,
 ) -> Result<StatusCode, AppError> {
-    let deleted = state.db().delete_ai_connection(&admin, id).await;
-    forget(&state, id);
-    deleted?;
+    let changing = state.clone();
+    let work = async move {
+        let deleted = changing.db().delete_ai_connection(&admin, id).await;
+        forget(&changing, id);
+        deleted
+    };
+    state.to_its_end(work).await??;
     Ok(StatusCode::NO_CONTENT)
 }
 

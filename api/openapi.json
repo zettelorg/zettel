@@ -19901,7 +19901,7 @@
     },
     "/api/admin/assistant/connections/{connection_id}": {
       "delete": {
-        "description": "Workspaces that use it have no assistant any more, and a line about it in their logs.",
+        "description": "Workspaces that use it have no assistant any more, and a line about it in their logs.\nIf a model over it reads the pages for search by meaning, the one that comes with the server reads them all again.",
         "operationId": "delete_assistant_connection",
         "parameters": [
           {
@@ -19963,7 +19963,7 @@
         "x-token": "none"
       },
       "put": {
-        "description": "What came of the last check is forgotten. A workspace whose model is not there any more, or that may not choose the connection any more, has no assistant\nuntil its admins choose again. If the beginning of the address changes, everybody is asked again before anything of theirs goes there. Each such workspace has\na line about it in its log.\n\n`bad_request`: as for a new one. `conflict`: the key cannot be kept, because it was entered for another address or\nanother kind of provider.",
+        "description": "What came of the last check is forgotten. A workspace whose model is not there any more, or that may not choose the connection any more, has no assistant\nuntil its admins choose again. If the beginning of the address changes, everybody is asked again before anything of theirs goes there. Each such workspace has\na line about it in its log.\n\nIf the kind of provider or the beginning of the address changes while a model over it reads the pages for search by meaning,\nthe one that comes with the server reads them all again.\n\n`bad_request`: as for a new one. `conflict`: the key cannot be kept, because it was entered for another address or\nanother kind of provider.",
         "operationId": "change_assistant_connection",
         "parameters": [
           {
@@ -36125,7 +36125,7 @@
     },
     "/api/workspaces/{workspace_id}/spaces/{space_id}/assistant": {
       "put": {
-        "description": "`conflict`: somebody else's private space. Only its owner decides about that.",
+        "description": "The same decides whether a model that an admin of the server has chosen for search by meaning reads the pages of the space.\nNobody else is asked about that.\n\n`conflict`: somebody else's private space. Only its owner decides about that.",
         "operationId": "set_space_assistant",
         "parameters": [
           {

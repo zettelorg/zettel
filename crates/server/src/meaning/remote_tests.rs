@@ -247,11 +247,14 @@ async fn it_is_left_alone_for_as_long_as_it_asks_and_then_goes_on() {
         wait() > Duration::from_secs(6),
         "it has asked for seven seconds"
     );
+    // An answer ends the rest that it has asked for, which would hide how long the next ones are.
+    chosen.provider.misbehave(None);
+    chosen.read(&["The boiler"]).await.unwrap();
     chosen.provider.misbehave(Misbehaviour::Nonsense);
-    for _ in 0..3 {
+    for _ in 0..4 {
         assert!(is_stuck(chosen.read(&["The boiler"]).await).is_some());
     }
-    assert!(wait() > REST * 7, "each time longer");
+    assert!(wait() > REST * 5, "each time longer");
     chosen.provider.misbehave(None);
     chosen.read(&["The boiler"]).await.unwrap();
     assert!(chosen.theirs.rests_until().is_none() && chosen.theirs.trouble().is_none());

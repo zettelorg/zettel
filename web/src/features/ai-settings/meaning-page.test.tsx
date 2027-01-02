@@ -52,6 +52,7 @@ describe("the server's page about search by meaning", () => {
     const trouble = within(now).getByRole("note", { name: "It does not answer" });
     expect(trouble).toHaveTextContent("Add credit there");
     expect(trouble).toHaveTextContent("insufficient quota");
+    expect(trouble).toHaveTextContent("the model before it answers in the others");
   });
 
   it("goes back to the model of this server after a question", async () => {

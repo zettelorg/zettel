@@ -169,18 +169,23 @@ pub(crate) async fn set_meaning_model(
             }
         }
     };
-    let chosen = outcome.as_ref();
-    let chosen = chosen.map(|(outcome, fit)| (&outcome.connection, &fit.tried));
     // Before anything is stored: an answer that looks afterwards fails if the database goes away then.
     let trial = match state.meaning() {
         Some(meaning) => trial(state.db(), meaning).await?,
         None => MeaningTrial::Never,
     };
-    let readers = state.db().choose_page_reader(&admin, chosen).await;
-    // Also if nobody knows whether it was stored: what is read next says it.
-    if let Some(meaning) = state.meaning() {
-        meaning.choose_again();
-    }
+    let changing = state.clone();
+    let work = async move {
+        let chosen = outcome.as_ref();
+        let chosen = chosen.map(|(outcome, fit)| (&outcome.connection, &fit.tried));
+        let readers = changing.db().choose_page_reader(&admin, chosen).await;
+        // Also if nobody knows whether it was stored: what is read next says it.
+        if let Some(meaning) = changing.meaning() {
+            meaning.choose_again();
+        }
+        readers
+    };
+    let readers = state.to_its_end(work).await?;
     let reading = MeaningReading::Beginning;
     Ok(Json(said(&state, &readers?, reading, trial)?))
 }
@@ -292,9 +297,12 @@ fn said(
         None => None,
         Some((connection, tried)) => Some(shown(connection, tried)?),
     };
+    let is_ai_on = meaning.shared.sources.ways.is_some();
     let trouble = match meaning.shared.readers.now() {
-        Some(Reader::Theirs(theirs)) if model.is_some() => theirs.trouble(),
-        Some(Reader::Theirs(_) | Reader::Here(_)) | None => None,
+        // What the one before had trouble with says nothing about the one that was chosen.
+        Some(reader) if reader.standing(readers, is_ai_on) == Standing::Former => None,
+        Some(Reader::Theirs(theirs)) => theirs.trouble(),
+        Some(Reader::Here(_)) | None => None,
     };
     Ok(MeaningOverview {
         reading,

@@ -44,7 +44,7 @@ function Words({ meaning }: { meaning: GoesOut }) {
 export function MeaningSection({ workspace }: { workspace: WorkspaceSummary }) {
   const query = useQuery(meaningQuery(workspace.id));
   const meaning = query.data;
-  if (query.error !== null && !query.isFetching) {
+  if (query.error !== null) {
     // Nobody is told of it in another way, so it does not look as if nothing went anywhere. Nor does an older answer.
     return (
       <Section title="Search by meaning">

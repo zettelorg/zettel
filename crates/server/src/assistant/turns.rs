@@ -89,9 +89,8 @@ pub(crate) async fn start_assistant_turn(
     let by = (on, person, today);
     let work = begin(state.clone(), scope, conversation_id, new, by);
     // If whoever asks goes away now, a question that is stored is answered all the same, or stopped.
-    let begun = state.sockets().clone().spawn(work).await;
-    let begun = begun.map_err(|error| AppError::Internal(error.into()))?;
-    Ok((StatusCode::ACCEPTED, Json(begun?)))
+    let begun = state.to_its_end(work).await??;
+    Ok((StatusCode::ACCEPTED, Json(begun)))
 }
 
 async fn begin(

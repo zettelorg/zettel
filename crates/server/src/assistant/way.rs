@@ -24,7 +24,7 @@ const AI_IS_OFF: Refusal = Refusal::new(
     "AI is turned off on this server (ZETTEL_AI)",
 );
 
-/// AI is turned on on this server, which does not change while it runs. Only [`on`] makes one.
+/// AI is turned on on this server, which does not change while it runs. Only [`is_on`] makes one.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct AiOn(());
 

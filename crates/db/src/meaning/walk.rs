@@ -21,7 +21,7 @@ use crate::{Db, DbError};
 const PART: i64 = 500;
 /// And how much of what is stored of them, in bytes: a model can give ten times as many numbers as another one. One page alone
 /// can be more.
-const PART_BYTES: i64 = 4 << 20;
+pub(super) const PART_BYTES: i64 = 4 << 20;
 
 /// Parts of these pages with no more than [`PART_BYTES`] of what is stored, or one page alone.
 fn by_size(sizes: &[(PageId, i64)]) -> Vec<Vec<PageId>> {
