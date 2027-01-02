@@ -65,13 +65,18 @@ const MARK_LEFT: &str =
     "INSERT INTO comment_marks_left (workspace_id, page_id, thread_id, deleted_by)
        SELECT workspace_id, page_id, uuidv7(), $2::uuid FROM page_doc WHERE page_id = $1::uuid";
 
+/// A server that has this data goes on with the pages that the model of the admin has not read. Where that model was, another
+/// program of this machine can be by then, so it is where none ever is.
+const NOBODY_THERE: &str = "UPDATE ai_connections
+        SET address = replace(address, origin, 'http://127.0.0.1:9'), origin = 'http://127.0.0.1:9' WHERE name = $1";
+
 /// Runs all of it. A statement that changes nothing has lost what it was for.
 pub(crate) async fn write(stage: &Stage) -> Result<()> {
     let db = &stage.db;
     let link = shipped::link();
     let plan = stage.pages.root.0.to_string();
     let (owner, member) = (stage.world.a.owner.id.0.to_string(), &stage.world.a.member);
-    let changes: [(&'static str, &[&str]); 13] = [
+    let changes: [(&'static str, &[&str]); 14] = [
         (LASTING_SESSIONS, &[]),
         (LASTING_TOKENS, &[]),
         (LASTING_NOTIFICATIONS, &[]),
@@ -85,6 +90,7 @@ pub(crate) async fn write(stage: &Stage) -> Result<()> {
         (DROPPED_BLOB, &[]),
         (GIVEN_UP, &[FINN, &member.email]),
         (MARK_LEFT, &[&plan, &owner]),
+        (NOBODY_THERE, &[shipped::AT_HOME]),
     ];
     for (sql, values) in changes {
         ensure!(db.run(sql, values).await? > 0, "it changed nothing: {sql}");

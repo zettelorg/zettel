@@ -14,9 +14,11 @@ use super::there::There;
 const SEARCHED_AGAIN: &str = "SELECT id::text FROM search_again";
 
 /// Pages that were there, and of which nothing is stored that the model made.
-const WITHOUT_MEANING: &str =
-    "SELECT p.title FROM pages p LEFT JOIN page_meaning m ON m.page_id = p.id
-      WHERE p.trashed_at IS NULL AND m.page_id IS NULL";
+/// Since 0.3.3 that is the model of an admin, which reads no space that is closed to the assistant.
+const WITHOUT_MEANING: &str = "SELECT p.title FROM pages p JOIN spaces s ON s.id = p.space_id
+       LEFT JOIN page_meaning m ON m.page_id = p.id
+      WHERE p.trashed_at IS NULL AND m.page_id IS NULL
+        AND (s.assistant = 'open' OR NOT EXISTS (SELECT 1 FROM ai_connections WHERE name = $1))";
 
 const KEYS: &str = "SELECT concat_ws(' ', is_present, nothing_left_at IS NOT NULL) FROM secret_keys ORDER BY is_present";
 
@@ -203,7 +205,7 @@ impl There<'_> {
             Ok(self.db.texts(SEARCHED_AGAIN, &[]).await?.is_empty())
         })
         .await?;
-        let without = self.db.texts(WITHOUT_MEANING, &[]).await?;
+        let without = self.db.texts(WITHOUT_MEANING, &[shipped::AT_HOME]).await?;
         ensure!(without.is_empty(), "nothing is left of {without:?}");
         let verified = self.server.settings().run(&["verify"]).await?;
         let said = "stored for search by meaning: ";
