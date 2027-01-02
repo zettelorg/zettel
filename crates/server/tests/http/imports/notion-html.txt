@@ -37,6 +37,7 @@ What the report says:
       paragraph {"text":[{"marks":[{"type":"italic"}],"text":"A map","type":"text"}]}
       file {"file_id":"<plan.pdf>","name":"plan.pdf"}
       file {"file_id":"<birds.mp3>","name":"birds.mp3"}
+      heading {"level":"three","text":[{"marks":[],"text":"What grows","type":"text"}]}
       database {"page_id":"<a0000000000000000000000000000003>"}
       heading {"level":"three","text":[{"marks":[],"text":"Of another workspace","type":"text"}]}
       table {"rows":[{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"Name","type":"text"}]}]},{"cells":[{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"Hoe","type":"text"}]}]}]}

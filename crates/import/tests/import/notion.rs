@@ -370,6 +370,8 @@ fn a_database_stands_where_a_page_shows_it() -> Result<()> {
             "",
             &format!("{tea} Tea"),
             "",
+            // What that view is called, which is another name than that of the database.
+            "",
             &format!("{C} T"),
             "",
             "",

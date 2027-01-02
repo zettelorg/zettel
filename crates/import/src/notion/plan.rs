@@ -3,7 +3,7 @@
 //! The page `Trip 0123….md` has what is below it in the folder `Trip 0123…`, and so has the table of a database its rows. Some
 //! exports leave the id out of the name of the folder.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::names::{Ending, INDEX, named, split};
 use crate::tree::{MetaError, PER_NOTE};
@@ -37,7 +37,7 @@ pub(super) struct Draft {
 #[derive(Debug, Default)]
 pub(super) struct Plan {
     pub(super) drafts: Vec<Draft>,
-    /// The other files, and the page that each belongs to.
+    /// The other files, and the page that each belongs to, in the order of their names.
     pub(super) files: Vec<(usize, Option<usize>)>,
 }
 
@@ -76,8 +76,11 @@ fn base_of(path: &str) -> String {
 impl Planning {
     /// The page with this stem, which is made if there is none.
     fn draft(&mut self, stem: String, order: usize, held: &mut Held) -> Result<usize, MetaError> {
-        if let Some(known) = self.by_stem.get(&stem) {
-            return Ok(*known);
+        if let Some(known) = self.by_stem.get(&stem).copied() {
+            if let Some(draft) = self.plan.drafts.get_mut(known) {
+                draft.order = draft.order.min(order);
+            }
+            return Ok(known);
         }
         held.add(PER_NOTE + 6 * stem.len())?;
         let place = self.plan.drafts.len();
@@ -138,12 +141,7 @@ impl Planning {
     }
 
     /// The page of a folder. One without any is a page that has only what is in it.
-    fn owner(
-        &mut self,
-        folder: &str,
-        order: usize,
-        held: &mut Held,
-    ) -> Result<Option<usize>, MetaError> {
+    fn owner(&mut self, folder: &str, held: &mut Held) -> Result<Option<usize>, MetaError> {
         // Each folder once, and those above it before it.
         let mut missing = Vec::new();
         let mut at = folder;
@@ -167,7 +165,7 @@ impl Planning {
             let owner = match known.or_else(by_id).or_else(by_name) {
                 Some(owner) => owner,
                 None => {
-                    let owner = self.draft(folder.to_owned(), order, held)?;
+                    let owner = self.draft(folder.to_owned(), usize::MAX, held)?;
                     let parent = self.owners.get(above).copied();
                     if let Some(draft) = self.plan.drafts.get_mut(owner) {
                         draft.parent = parent;
@@ -182,16 +180,38 @@ impl Planning {
     }
 }
 
+impl Planning {
+    /// A folder without a page is where the first thing in it is. `paths` are in the order of the archive.
+    fn order_folders(&mut self, paths: &[(usize, String)]) {
+        let mut seen: HashSet<&str> = HashSet::new();
+        for (order, (_, path)) in paths.iter().enumerate() {
+            let mut at = apart(path).0;
+            while !at.is_empty() && seen.insert(at) {
+                let owner = self.owners.get(at).copied();
+                if let Some(draft) = owner.and_then(|owner| self.plan.drafts.get_mut(owner))
+                    && draft.text.is_none()
+                    && draft.tables.is_empty()
+                {
+                    draft.order = draft.order.min(order);
+                }
+                at = apart(at).0;
+            }
+        }
+    }
+}
+
 impl Plan {
-    /// `paths` are in the order of the archive, each with its place.
+    /// `paths` are in the order of the archive, each with its place. That order is the one of the pages beside each other, and **says
+    /// nothing else**: everything is decided in the order of the names, so that the same files are the same pages, however they were
+    /// packed.
     pub(super) fn of(paths: &[(usize, String)], held: &mut Held) -> Result<Self, MetaError> {
         let mut planning = Planning::default();
-        let folders: std::collections::HashSet<&str> =
-            paths.iter().map(|(_, path)| apart(path).0).collect();
-        let all: std::collections::HashSet<&str> =
-            paths.iter().map(|(_, path)| path.as_str()).collect();
+        let folders: HashSet<&str> = paths.iter().map(|(_, path)| apart(path).0).collect();
+        let all: HashSet<&str> = paths.iter().map(|(_, path)| path.as_str()).collect();
         let mut others = Vec::new();
-        for (order, (at, path)) in paths.iter().enumerate() {
+        let mut by_name: Vec<(usize, &(usize, String))> = paths.iter().enumerate().collect();
+        by_name.sort_by_key(|(_, (_, path))| path);
+        for (order, (at, path)) in by_name {
             let is_taken = match split(apart(path).1).1 {
                 _ if path == INDEX => true,
                 Some(Ending::Table) => {
@@ -209,23 +229,24 @@ impl Plan {
                 None => false,
             };
             if !is_taken {
-                others.push((order, *at, apart(path).0));
+                others.push((*at, apart(path).0));
             }
         }
         for place in 0..planning.plan.drafts.len() {
             let Some(draft) = planning.plan.drafts.get(place) else {
                 continue;
             };
-            let (folder, order) = (apart(&draft.stem).0.to_owned(), draft.order);
-            let owner = planning.owner(&folder, order, held)?;
+            let folder = apart(&draft.stem).0.to_owned();
+            let owner = planning.owner(&folder, held)?;
             if let Some(draft) = planning.plan.drafts.get_mut(place) {
                 draft.parent = owner;
             }
         }
-        for (order, at, folder) in others {
-            let owner = planning.owner(folder, order, held)?;
+        for (at, folder) in others {
+            let owner = planning.owner(folder, held)?;
             planning.plan.files.push((at, owner));
         }
+        planning.order_folders(paths);
         Ok(planning.plan)
     }
 
@@ -317,7 +338,7 @@ mod tests {
             "loose.pdf".to_owned(),
         ]);
         let expected = [
-            "Trip 0 [\"view.png\", \"prices.csv\", \"sales_all.csv\"]",
+            "Trip 0 [\"prices.csv\", \"sales_all.csv\", \"view.png\"]",
             "  Hotel 0 []",
             "Tasks 2 []",
             "  Pack 0 []",
@@ -365,5 +386,32 @@ mod tests {
             1_001
         );
         assert!(Plan::of(&paths, &mut Held::within(1 << 20)).is_err());
+    }
+
+    /// What decides here are the names. Only which page comes before which is the order of the archive.
+    #[test]
+    fn a_folder_is_where_the_first_thing_in_it_is() {
+        let paths = [
+            "Team/Deep/last.txt".to_owned(),
+            format!("Alone {A}.md"),
+            format!("Team/Page {B}.md"),
+        ];
+        let found = tree(&paths);
+        let expected = [
+            "Team 0 []",
+            "  Deep 0 [\"last.txt\"]",
+            "  Page 0 []",
+            "Alone 0 []",
+        ];
+        assert_eq!(found, expected);
+        let [one, two, three] = paths;
+        let found = tree(&[two, three, one]);
+        let expected = [
+            "Alone 0 []",
+            "Team 0 []",
+            "  Page 0 []",
+            "  Deep 0 [\"last.txt\"]",
+        ];
+        assert_eq!(found, expected);
     }
 }

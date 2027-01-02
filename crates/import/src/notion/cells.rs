@@ -4,10 +4,13 @@
 //! that does not fit makes a text of the column, in which nothing is lost. What no cell can be told from becomes text in both, and
 //! is reported: a formula, a rollup, and who somebody is.
 
+use std::collections::{HashMap, HashSet};
+
 use zettel_api::{CellText, LinkHref, OptionName, SaidValue};
 
 use super::days::days;
 use super::names::in_address;
+use crate::vault::folded;
 
 /// A cell as it was written. HTML has more to say than a text.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -17,6 +20,8 @@ pub(crate) struct Raw {
     pub(crate) options: Vec<(String, String)>,
     /// Where its links lead.
     pub(crate) links: Vec<String>,
+    /// There are words beside its links.
+    pub(crate) has_more: bool,
 }
 
 impl Raw {
@@ -122,26 +127,42 @@ pub(super) type Find<'a> = &'a dyn Fn(&str) -> Option<usize>;
 const MOST_WHOLE: usize = 12;
 const MOST_DIGITS: usize = 15;
 
-/// A number that is written in the one way that means nothing else. `007`, `1,5` and `+49` are text.
+/// A number that is written in the one way that means nothing else, and that is written the same way from what is stored. `007`,
+/// `1,5`, `+49` and `1.10` are text.
 fn number(text: &str) -> Option<f64> {
     let digits = text.strip_prefix('-').unwrap_or(text);
-    let (whole, part) = digits.split_once('.').unwrap_or((digits, "0"));
-    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
-    let is_odd = whole.len() > 1 && whole.starts_with('0');
-    let is_long = whole.len() > MOST_WHOLE || whole.len() + part.len() > MOST_DIGITS + 1;
-    if !is_number(whole) || !is_number(part) || is_odd || is_long {
+    let (whole, part) = digits.split_once('.').unwrap_or((digits, ""));
+    let is_long = whole.len() > MOST_WHOLE || whole.len() + part.len() > MOST_DIGITS;
+    let is_number = digits
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || byte == b'.');
+    if is_long || !is_number {
         return None;
     }
-    text.parse().ok()
+    let number: f64 = text.parse().ok()?;
+    // Below zero there is no nothing.
+    (number.to_string() == text && text != "-0").then_some(number)
 }
 
-/// The same with a comma for each thousand, as Notion writes a number if somebody has asked for that.
+/// A number in a column of numbers, where Notion can write a comma for each thousand, and as many digits behind the point as somebody
+/// has asked for.
 fn grouped(text: &str) -> Option<f64> {
-    let (whole, _) = text.split_once('.').unwrap_or((text, ""));
+    let (whole, part) = match text.split_once('.') {
+        Some((_, "")) => return None,
+        Some((whole, part)) => (whole, part.trim_end_matches('0')),
+        None => (text, ""),
+    };
     let mut groups = whole.strip_prefix('-').unwrap_or(whole).split(',');
     let first = groups.next()?;
-    let are_groups = (1..=3).contains(&first.len()) && groups.all(|group| group.len() == 3);
-    are_groups.then(|| number(&text.replace(',', ""))).flatten()
+    let has_groups = whole.contains(',');
+    let are_groups =
+        !has_groups || (1..=3).contains(&first.len()) && groups.all(|group| group.len() == 3);
+    // A comma behind the point is that of another way to write numbers.
+    let plain = match part {
+        "" => whole.replace(',', ""),
+        part => format!("{}.{part}", whole.replace(',', "")),
+    };
+    are_groups.then(|| number(&plain)).flatten()
 }
 
 /// The ids of the pages in the cell of a CSV that is a relation: `Hotel (Places/Hotel%200123….md), Museum (…)`.
@@ -174,6 +195,41 @@ fn related_in(text: &str, looked_at: &mut usize) -> Option<Vec<String>> {
 
 fn option(name: &str) -> Option<OptionName> {
     OptionName::try_from(name.trim().to_owned()).ok()
+}
+
+/// The options in a text, if it is what stands there when they are written one after the other: each once.
+fn listed(text: &str) -> Option<Vec<OptionName>> {
+    let names: Vec<&str> = text.split(", ").collect();
+    let is_once = names.iter().collect::<HashSet<_>>().len() == names.len();
+    let is_one = |name: &&str| !name.contains(',') && name.trim() == *name;
+    let are_names = is_once && names.iter().all(is_one);
+    are_names.then(|| names.into_iter().map(option).collect())?
+}
+
+/// Whether no two options of these cells differ in case only. They would be one here, and a row would say something else.
+fn are_apart(cells: &[&Raw], kind: ColumnKind) -> bool {
+    if !matches!(kind, ColumnKind::Select | ColumnKind::MultiSelect) {
+        return true;
+    }
+    let mut known: HashMap<String, OptionName> = HashMap::new();
+    let mut names = cells
+        .iter()
+        .flat_map(|cell| match read(kind, cell, &|_| None) {
+            Some(CellValue::Select(name)) => vec![name],
+            Some(CellValue::MultiSelect(names)) => names,
+            _ => Vec::new(),
+        });
+    names.all(|name| {
+        let first = known.entry(folded(name.as_str()));
+        *first.or_insert_with(|| name.clone()) == name
+    })
+}
+
+/// Whether each of these cells is read as what stands in it.
+fn fit(kind: ColumnKind, cells: &[&Raw], find: Find<'_>) -> bool {
+    let mut each = cells.iter();
+    each.all(|cell| is_unticked(kind, cell) || read(kind, cell, find).is_some())
+        && are_apart(cells, kind)
 }
 
 /// What a cell says in a column of this kind. `None` if it says something else. Nobody asks about an empty one.
@@ -210,7 +266,7 @@ pub(super) fn read(kind: ColumnKind, raw: &Raw, find: Find<'_>) -> Option<CellVa
         }),
         ColumnKind::MultiSelect => {
             let options: Option<Vec<_>> = match raw.options.as_slice() {
-                [] => text.split(',').map(option).collect(),
+                [] => listed(text),
                 options => options.iter().map(|(name, _)| option(name)).collect(),
             };
             CellValue::MultiSelect(options.filter(|all| all.len() <= SaidValue::MAX_IN_A_CELL)?)
@@ -218,6 +274,7 @@ pub(super) fn read(kind: ColumnKind, raw: &Raw, find: Find<'_>) -> Option<CellVa
         ColumnKind::Relation => {
             let ids = match raw.links.as_slice() {
                 [] => related(text)?,
+                _ if raw.has_more => return None,
                 links => {
                     let ids = links
                         .iter()
@@ -238,10 +295,7 @@ pub(super) fn is_unticked(kind: ColumnKind, raw: &Raw) -> bool {
 
 /// The kind of a column that says nothing of it, by its cells. `of_rows` is how many rows there are.
 fn guessed(cells: &[&Raw], of_rows: usize, find: Find<'_>) -> ColumnKind {
-    let all = |kind| {
-        let mut cells = cells.iter();
-        cells.all(|cell| is_unticked(kind, cell) || read(kind, cell, find).is_some())
-    };
+    let all = |kind| fit(kind, cells, find);
     // Notion writes `No` for every one that is not ticked, so an empty cell says that it is something else.
     if cells.len() == of_rows && all(ColumnKind::Checkbox) {
         return ColumnKind::Checkbox;
@@ -254,7 +308,7 @@ fn guessed(cells: &[&Raw], of_rows: usize, find: Find<'_>) -> ColumnKind {
             return kind;
         }
     }
-    if let Some(kind) = choices(cells) {
+    if let Some(kind) = choices(cells).filter(|kind| all(*kind)) {
         return kind;
     }
     ColumnKind::Text
@@ -266,7 +320,7 @@ const LONGEST_CHOICE: usize = 40;
 
 /// Whether the cells are names that come again and again: each at least twice, on average.
 fn choices(cells: &[&Raw]) -> Option<ColumnKind> {
-    let (mut names, mut count, mut is_list) = (std::collections::HashSet::new(), 0, false);
+    let (mut names, mut count, mut is_list) = (HashSet::new(), 0, false);
     for cell in cells {
         let text = cell.text.trim();
         is_list |= text.contains(',');
@@ -296,10 +350,7 @@ pub(super) fn kind_of(
     cells: &[&Raw],
     (of_rows, find): (usize, Find<'_>),
 ) -> (ColumnKind, bool) {
-    let fits = |kind| {
-        let mut cells = cells.iter();
-        cells.all(|cell| is_unticked(kind, cell) || read(kind, cell, find).is_some())
-    };
+    let fits = |kind| fit(kind, cells, find);
     match hint {
         // A long text is on the page instead: see `super::tables`.
         Hint::Title | Hint::Is(ColumnKind::Text) => (ColumnKind::Text, false),
@@ -320,88 +371,4 @@ pub(super) fn kind_of(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const A: &str = "0123456789abcdef0123456789abcdef";
-
-    fn kind(cells: &[&str]) -> (ColumnKind, bool) {
-        let raw: Vec<Raw> = cells
-            .iter()
-            .map(|cell| Raw::of((*cell).to_owned()))
-            .collect();
-        let told: Vec<&Raw> = raw.iter().filter(|cell| !cell.is_empty()).collect();
-        let find = |id: &str| (id == A).then_some(3);
-        kind_of(Hint::Unknown, &told, (cells.len(), &find))
-    }
-
-    #[test]
-    fn a_column_is_what_all_of_its_cells_are() {
-        use ColumnKind as K;
-        let relation = format!("Hotel (Places/Hotel%20{A}.md), Inn (Places/Inn%20{A}.md)");
-        let gone = "Hotel (Places/Hotel%20ffffffffffffffffffffffffffffffff.md)";
-        for (cells, expected) in [
-            (vec!["Yes", "No"], K::Checkbox),
-            (vec!["Yes", "", "No"], K::Text),
-            (vec!["1", "-2.5", "", "0.25", "1000000"], K::Number),
-            (vec!["1", "007"], K::Text),
-            (vec!["4915112345678"], K::Text),
-            (vec!["1,5", "2"], K::Text),
-            (vec!["$3"], K::Text),
-            (
-                vec!["May 4, 2026", "", "May 5, 2026 → May 6, 2026"],
-                K::Date,
-            ),
-            (vec!["May 4, 2026", "May 4, 2026 9:30 AM"], K::Text),
-            (vec!["https://example.org/a", "http://example.org"], K::Url),
-            (vec!["https://example.org a"], K::Text),
-            (vec![&*relation], K::Relation),
-            (vec!["Done", "Doing", "Done", "Doing"], K::Select),
-            (vec!["Done", "Doing", "To do"], K::Text),
-            (vec!["a, b", "a", "b"], K::MultiSelect),
-            (vec!["Well, no.", "Well, no.", "Well, no."], K::Text),
-            (vec!["", ""], K::Text),
-        ] {
-            assert_eq!(kind(&cells), (expected, false), "{cells:?}");
-        }
-        assert_eq!(kind(&[gone, gone]), (K::Text, true));
-    }
-
-    #[test]
-    fn a_long_relation_is_read_once() {
-        let one = format!("Hotel (old) (Places/Hotel%20{A}.md)");
-        let all = vec![one; 2_000].join(", ");
-        let mut looked_at = 0;
-        let ids = related_in(&all, &mut looked_at).unwrap();
-        assert_eq!((ids.len(), looked_at), (2_000, 4_000));
-        let (none, mut looked_at) = (")".repeat(10_000), 0);
-        assert_eq!(related_in(&none, &mut looked_at), None);
-        assert_eq!(looked_at, 10_000);
-    }
-
-    #[test]
-    fn what_html_says_holds_if_the_cells_agree() {
-        let cell = |text: &str| Raw::of(text.to_owned());
-        let of = |class: &str, text: &str| kind_of(Hint::of(class), &[&cell(text)], (1, &|_| None));
-        use ColumnKind as K;
-        assert_eq!(
-            of("property-row property-row-number", "1,234.5"),
-            (K::Number, false)
-        );
-        assert_eq!(of("typesNumber", "R$67.3"), (K::Text, true));
-        assert_eq!(of("typesStatus", "Done"), (K::Select, false));
-        assert_eq!(of("typesMultipleSelect", "a, b"), (K::MultiSelect, false));
-        assert_eq!(of("typesFormula", "1"), (K::Text, true));
-        assert_eq!(of("typesPhoneNumber", "1"), (K::Text, false));
-        assert_eq!(
-            of("property-row-auto_increment_id", "TASK-1"),
-            (K::Text, false)
-        );
-        assert_eq!(
-            of("property-row-auto_increment_id", "1"),
-            (K::Number, false)
-        );
-        assert_eq!(of("typesDate", "May 4, 2026 9:30 AM"), (K::Text, true));
-        assert_eq!(of("", "x"), (K::Text, false));
-    }
-}
+mod tests;

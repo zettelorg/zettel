@@ -319,6 +319,11 @@ mod tests {
     }
 
     proptest! {
+        #![proptest_config(ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        })]
+
         /// What is remembered of the tags before changes nothing of what a tag is.
         #[test]
         fn a_tag_ends_where_it_does_without_those_before(

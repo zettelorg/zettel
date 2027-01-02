@@ -2,14 +2,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use unicode_normalization::UnicodeNormalization as _;
 use zettel_api::{Database as Limit, OptionName, PropertyName};
 
 use super::cells::{CellValue, ColumnKind, Find, Hint, Raw, is_unticked, kind_of, read};
+use super::columns::{MOST_OPTIONS, options, unique};
 use super::same::{Found, found};
-use crate::vault::folded;
-
-/// How many options a property can have that is made by an import.
-const MOST_OPTIONS: usize = 100;
 
 /// A column before its kind is known.
 #[derive(Debug, Clone)]
@@ -35,6 +33,20 @@ pub(super) struct RawTable {
     /// How many values there was no column for.
     left_out: usize,
     unsure: Vec<Unsure>,
+    /// What the column of the titles is called.
+    pub(super) titles: String,
+    pub(super) damage: TableDamage,
+}
+
+/// What is wrong with the file of a table.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum TableDamage {
+    #[default]
+    None,
+    /// A few of its letters could not be read.
+    Letters,
+    /// Nobody can read it. Its rows that have a page are there, with what these say.
+    Lost,
 }
 
 /// Rows of which one table has values, and nobody knows which row has which. The page of a row can still say it.
@@ -58,26 +70,32 @@ impl RawTable {
     /// What a CSV says. Its first column has the titles.
     pub(super) fn of_csv(text: &str) -> Self {
         let mut rows = super::csv::rows(text);
-        let names = rows.next().unwrap_or_default().into_iter().skip(1);
+        let mut names = rows.next().unwrap_or_default().into_iter();
+        let titles = names.next().unwrap_or_default();
         let columns = names.map(|name| RawColumn {
             name,
             hint: Hint::Unknown,
         });
         let columns: Vec<_> = columns.collect();
-        let rows = rows.map(|row| {
-            let mut cells = row.into_iter();
-            RawRow {
-                title: cells.next().unwrap_or_default(),
-                id: None,
-                cells: cells.take(columns.len()).map(Raw::of).collect(),
-            }
-        });
-        let rows = rows.collect();
-        Self {
+        let mut table = Self {
             columns,
-            rows,
+            titles,
             ..Self::default()
+        };
+        for row in rows {
+            let mut cells = row.into_iter();
+            let title = cells.next().unwrap_or_default();
+            table.push(title, None, cells.map(Raw::of).collect());
         }
+        table
+    }
+
+    /// One more row. What is behind the last column is counted, and stays out.
+    pub(super) fn push(&mut self, title: String, id: Option<String>, mut cells: Vec<Raw>) {
+        let behind = cells.iter().skip(self.columns.len());
+        self.left_out += behind.filter(|cell| !cell.is_empty()).count();
+        cells.truncate(self.columns.len());
+        self.rows.push(RawRow { title, id, cells });
     }
 
     /// The place of the column with this name, which is added if there is none.
@@ -146,6 +164,8 @@ impl RawTable {
     /// Adds what only another table of the same database has: the rows and the columns that a view hides. Returns how much more
     /// memory the table takes.
     pub(super) fn add(&mut self, mut other: Self) -> usize {
+        self.damage = other.damage;
+        self.left_out += other.left_out;
         let shared = self.shared_with(&other);
         let (ours, theirs): (Vec<_>, Vec<_>) =
             (self.rows.iter().collect(), other.rows.iter().collect());
@@ -303,6 +323,8 @@ pub struct Choice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Column {
     pub name: PropertyName,
+    /// The name that it had, if that is too long or could not be one.
+    pub was_called: Option<String>,
     pub kind: ColumnKind,
     /// Those of a select, in the order in which they come.
     pub options: Vec<Choice>,
@@ -327,51 +349,9 @@ pub struct Table {
     /// The names of columns, and how many values of each are left out because nobody can tell which row has them: several are called
     /// the same and say the same otherwise.
     pub unclear: Vec<(String, usize)>,
-}
-
-/// A name that no other column has.
-fn unique(name: &str, place: usize, taken: &mut HashSet<String>) -> PropertyName {
-    let name: String = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    let short: String = name.chars().take(PropertyName::MAX_CHARS - 6).collect();
-    let fallback = format!("Column {}", place + 1);
-    let base = match PropertyName::try_from(short.clone()) {
-        Ok(_) => short,
-        Err(_no_name) => fallback,
-    };
-    let mut number = 1;
-    loop {
-        let tried = match number {
-            1 => base.clone(),
-            number => format!("{base} ({number})"),
-        };
-        if let Ok(tried) = PropertyName::try_from(tried)
-            && taken.insert(folded(tried.as_str()))
-        {
-            return tried;
-        }
-        number += 1;
-    }
-}
-
-fn options(cells: &[&Raw], kind: ColumnKind, find: Find<'_>) -> Vec<Choice> {
-    let (mut options, mut known) = (Vec::new(), HashSet::new());
-    for cell in cells {
-        let names = match read(kind, cell, find) {
-            Some(CellValue::Select(name)) => vec![name],
-            Some(CellValue::MultiSelect(names)) => names,
-            _ => Vec::new(),
-        };
-        for (at, name) in names.into_iter().enumerate() {
-            if known.insert(folded(name.as_str())) {
-                let color = cell.options.get(at).map(|(_, color)| color.clone());
-                options.push(Choice {
-                    name,
-                    color: color.unwrap_or_default(),
-                });
-            }
-        }
-    }
-    options
+    /// What somebody has called the column of the titles. Here that is always the title of the page.
+    pub titles: Option<String>,
+    pub damage: TableDamage,
 }
 
 impl Table {
@@ -387,6 +367,8 @@ impl Table {
             rows,
             left_out,
             unsure: _,
+            titles,
+            damage,
         } = raw;
         let is_guessed =
             !columns.is_empty() && columns.iter().all(|column| column.hint == Hint::Unknown);
@@ -408,9 +390,13 @@ impl Table {
                     _ => None,
                 });
             let leads_to = pages.next().filter(|_| kind == ColumnKind::Relation);
+            let name = unique(&column.name, at, &mut taken);
+            let whole: Vec<&str> = column.name.split_whitespace().collect();
+            let whole: String = whole.join(" ").nfc().collect();
             Column {
                 leads_to,
-                name: unique(&column.name, at, &mut taken),
+                was_called: (!name.as_str().starts_with(&whole)).then_some(whole),
+                name,
                 kind,
                 options,
                 was_other,
@@ -423,6 +409,9 @@ impl Table {
             rows: rows.into_iter().map(|row| row.cells).collect(),
             left_out,
             unclear,
+            // Notion calls it so, and nobody has to hear of that.
+            titles: Some(titles.trim().to_owned()).filter(|it| !matches!(&**it, "" | "Name")),
+            damage,
         }
     }
 

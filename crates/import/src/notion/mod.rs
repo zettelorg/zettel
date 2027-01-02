@@ -8,8 +8,10 @@
 //! the words of [`crate::html`]. What the two forms say of their properties is in [`tables`].
 
 mod cells;
+mod columns;
 mod csv;
 mod days;
+mod finish;
 mod names;
 mod plan;
 mod read;
@@ -36,7 +38,7 @@ use crate::vault::{Asked, is_hidden};
 pub(crate) use self::cells::Raw;
 pub use self::cells::{CellValue, ColumnKind};
 pub(crate) use self::names::{id as id_of, in_address, is_export};
-pub use self::tables::{Choice, Column, RowSays, Table};
+pub use self::tables::{Choice, Column, RowSays, Table, TableDamage};
 
 /// What a page is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +64,10 @@ pub struct NotionSheet {
     pub times: Option<(OffsetDateTime, OffsetDateTime)>,
     /// It is beside the page that it would be below.
     pub is_too_deep: bool,
+    /// Its whole title, if that is too long for one.
+    pub long_title: Option<String>,
+    /// The properties of a page that is in no database of the export, as somebody gets it who exports one row: each with its name.
+    pub says: Vec<(String, String)>,
 }
 
 /// What is on a page.

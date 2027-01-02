@@ -25,9 +25,11 @@ pub(super) fn plain_title(title: &str) -> String {
     plain
 }
 
-/// Only the words of a text, to compare it with the same in a table.
+/// What a text says, to compare it with the same in a table: without its white space, the signs that only Markdown has, and the way up
+/// to the folder of a file, which is another one from each page.
 fn words(text: &str) -> String {
-    text.chars().filter(|c| c.is_alphanumeric()).collect()
+    let text = plain_title(text).replace("../", "");
+    text.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
 /// What a line says of a column, `Status: Done`: what the table has there, and what stands in the line. No column has a name longer

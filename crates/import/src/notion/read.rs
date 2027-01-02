@@ -4,21 +4,19 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek};
 
 use sha2::{Digest as _, Sha256};
-use time::OffsetDateTime;
 
+use super::NotionExport;
 use super::cells::{Hint, Raw};
-use super::days::days;
 use super::plan::{Draft, Format, Plan};
 use super::same::plain;
-use super::tables::{RawColumn, RawRow, RawTable, Table};
+use super::tables::{RawColumn, RawRow, RawTable, TableDamage};
 use super::text::{at_top, plain_title, without_title};
-use super::{NotionExport, NotionKind, NotionSheet};
 use crate::archive::{Archive, EntryPath};
 use crate::error::ImportError;
 use crate::html::{HeadTable, NoHead, PageHead, page_head};
 use crate::limits::Limits;
 use crate::text::cut;
-use crate::tree::{AttachmentId, BodyFormat, MadeNote, MetaError, NoteId, NoteTree, PER_FILE};
+use crate::tree::{MetaError, NoteId};
 use crate::vault::{Asked, Held, decoded, is_hidden};
 use crate::zettel::{Lack, lack_of};
 
@@ -30,9 +28,9 @@ const READING: usize = 4;
 
 /// What a page says of itself.
 #[derive(Debug, Default)]
-struct Said {
-    title: Option<String>,
-    head: PageHead,
+pub(super) struct Said {
+    pub(super) title: Option<String>,
+    pub(super) head: PageHead,
     /// What may be its properties, in Markdown.
     top: String,
 }
@@ -100,7 +98,7 @@ fn root_of(paths: &[EntryPath]) -> usize {
 }
 
 /// An id that is made of something else: as long as one of Notion, and always the same.
-fn made_of(what: &str) -> String {
+pub(super) fn made_of(what: &str) -> String {
     let digest = Sha256::digest(what);
     digest
         .iter()
@@ -109,20 +107,20 @@ fn made_of(what: &str) -> String {
         .collect()
 }
 
-fn note_id(id: &str) -> Result<NoteId, MetaError> {
+pub(super) fn note_id(id: &str) -> Result<NoteId, MetaError> {
     NoteId::parse(id).or(Err(MetaError::NotAnExport))
 }
 
-struct Reading<R> {
-    archive: Archive<R>,
-    paths: Vec<EntryPath>,
-    root: usize,
-    plan: Plan,
-    said: Vec<Said>,
+pub(super) struct Reading<R> {
+    pub(super) archive: Archive<R>,
+    pub(super) paths: Vec<EntryPath>,
+    pub(super) root: usize,
+    pub(super) plan: Plan,
+    pub(super) said: Vec<Said>,
     /// The pages directly below each.
-    below: HashMap<usize, Vec<usize>>,
-    held: Held,
-    most_of_page: u64,
+    pub(super) below: HashMap<usize, Vec<usize>>,
+    pub(super) held: Held,
+    pub(super) most_of_page: u64,
 }
 
 pub(super) fn read<R: Read + Seek>(
@@ -189,7 +187,7 @@ impl<R: Read + Seek> Reading<R> {
         }
         let room = self.held.left();
         let text = match text_of(&mut self.archive, &entry, room)? {
-            Some(text) => text,
+            Some((text, _is_damaged)) => text,
             None => return Ok(Said::default()),
         };
         let said = match format {
@@ -256,9 +254,15 @@ impl<R: Read + Seek> Reading<R> {
         };
         let room = self.held.left();
         // One that nobody can read has no columns, and its rows are there as pages.
-        let text = text_of(&mut self.archive, &entry, room)?.unwrap_or_default();
+        let (text, damage) = match text_of(&mut self.archive, &entry, room)? {
+            Some((text, false)) => (text, TableDamage::None),
+            Some((text, true)) => (text, TableDamage::Letters),
+            None => (String::new(), TableDamage::Lost),
+        };
         self.held.add(RawTable::weigh_csv(&text))?;
-        Ok(Some(RawTable::of_csv(&text)))
+        let mut table = RawTable::of_csv(&text);
+        table.damage = damage;
+        Ok(Some(table))
     }
 
     /// Finds the page of each row of a table, and the row of each page. What has none of the other gets one.
@@ -383,9 +387,9 @@ fn text_of<R: Read + Seek>(
     archive: &mut Archive<R>,
     entry: &EntryPath,
     room: usize,
-) -> Result<Option<String>, ImportError> {
+) -> Result<Option<(String, bool)>, ImportError> {
     match text(archive, entry, room) {
-        Ok(text) => Ok(text.map(|(text, _)| text)),
+        Ok(text) => Ok(text),
         Err(ImportError::NoRoom { .. }) => Err(MetaError::TooManyDetails.into()),
         Err(error) => Err(error),
     }
@@ -402,7 +406,9 @@ fn of_head(head: HeadTable) -> RawTable {
         .iter()
         .position(|hint| *hint == Hint::Title)
         .unwrap_or(0);
+    let titles = head.columns.get(title).map(|(name, _)| name.clone());
     let mut table = RawTable::default();
+    table.titles = titles.unwrap_or_default();
     let columns = head.columns.into_iter().zip(hints).enumerate();
     let columns = columns.filter(|(at, _)| *at != title);
     table.columns = columns
@@ -413,173 +419,7 @@ fn of_head(head: HeadTable) -> RawTable {
             true => cells.remove(title).text,
             false => String::new(),
         };
-        cells.truncate(table.columns.len());
-        table.rows.push(RawRow {
-            title: name,
-            id,
-            cells,
-        });
+        table.push(name, id, cells);
     }
     table
-}
-
-/// When a page was made and edited last, by the properties that Notion fills in itself.
-fn times(head: &PageHead) -> Option<(OffsetDateTime, OffsetDateTime)> {
-    let of = |wanted: &str| {
-        let mut said = head.properties.iter();
-        let (.., cell) = said.find(|(_, class, _)| class.split(' ').any(|it| it == wanted))?;
-        Some(days(&cell.text)?.0.moment())
-    };
-    let made = of("property-row-created_time");
-    let edited = of("property-row-last_edited_time");
-    made.or(edited).zip(edited.or(made))
-}
-
-impl<R> Reading<R> {
-    fn path(&self, at: usize) -> Option<EntryPath> {
-        self.paths.get(at).cloned()
-    }
-
-    /// What a file is known by: the way to it, as with a folder of notes.
-    fn file(&self, at: usize) -> Option<(AttachmentId, EntryPath)> {
-        let entry = self.path(at)?;
-        let inner = entry.as_str().get(self.root..).unwrap_or_default();
-        Some((AttachmentId::parse(&made_of(inner)).ok()?, entry))
-    }
-
-    /// The id that a page says of itself, or that its file has, or one that is made of its name.
-    fn own_id(&self, place: usize) -> String {
-        let of_head = self.said.get(place).and_then(|said| said.head.id.clone());
-        let draft = self.plan.drafts.get(place);
-        let own = of_head.or_else(|| draft?.id.clone());
-        own.unwrap_or_else(|| made_of(draft.map_or("", |draft| &draft.stem)))
-    }
-
-    /// The way to a page in the export, which no other one has. A row without a file has that of its database, and an id that is made
-    /// of its title.
-    fn way(&self, place: usize) -> (&str, bool) {
-        let draft = self.plan.drafts.get(place);
-        match draft {
-            Some(draft) if !draft.stem.is_empty() => (&draft.stem, true),
-            _ => {
-                let above = draft.and_then(|draft| self.plan.drafts.get(draft.parent?));
-                (above.map_or("", |above| &above.stem), false)
-            }
-        }
-    }
-
-    /// The same page can be in an export twice, and one of them keeps the id: the one with the least way to it. Where the two
-    /// are in the archive says nothing, because in the next export that can be different, and its pages have to be found again.
-    fn keepers(&self) -> HashMap<String, usize> {
-        let mut keepers: HashMap<String, usize> = HashMap::new();
-        for place in 0..self.plan.drafts.len() {
-            let keeper = keepers.entry(self.own_id(place)).or_insert(place);
-            if self.way(place) < self.way(*keeper) {
-                *keeper = place;
-            }
-        }
-        keepers
-    }
-
-    fn finish(
-        mut self,
-        tables: Vec<(usize, RawTable)>,
-        (most_title, hidden): (usize, usize),
-    ) -> Result<NotionExport<R>, ImportError> {
-        let order = self.plan.in_order();
-        // What files there are for each page, and those of nobody at the end.
-        let mut files: HashMap<Option<usize>, Vec<usize>> = HashMap::new();
-        for (at, owner) in &self.plan.files {
-            self.held.add(PER_FILE)?;
-            files.entry(*owner).or_default().push(*at);
-        }
-        let table_of: HashMap<usize, usize> = tables
-            .iter()
-            .enumerate()
-            .map(|(at, (place, _))| (*place, at))
-            .collect();
-        let keepers = self.keepers();
-        let (mut made, mut sheets) = (Vec::new(), Vec::new());
-        for (place, parent, is_too_deep) in order {
-            let Some(draft) = self.plan.drafts.get(place) else {
-                continue;
-            };
-            let said = self.said.get(place);
-            let own = self.own_id(place);
-            let id = match keepers.get(&own) == Some(&place) {
-                true => own,
-                false => made_of(&format!("{own}\n{}", self.way(place).0)),
-            };
-            let title = said.and_then(|said| said.title.clone());
-            let title = title.filter(|title| !title.is_empty());
-            let title = title.unwrap_or_else(|| draft.name.clone());
-            let of_page = files.remove(&Some(place)).unwrap_or_default();
-            made.push(MadeNote {
-                id: note_id(&id)?,
-                parent,
-                title: cut(&title, most_title).unwrap_or(&title).to_owned(),
-                format: match draft.text {
-                    Some((_, Format::Markdown)) => BodyFormat::Other("markdown".to_owned()),
-                    Some((_, Format::Html)) | None => BodyFormat::Html,
-                },
-                text: draft.text.and_then(|(at, _)| self.path(at)),
-                also: draft
-                    .tables
-                    .iter()
-                    .filter_map(|at| self.path(*at))
-                    .collect(),
-                files: of_page.iter().filter_map(|at| self.file(*at)).collect(),
-            });
-            let row = draft
-                .parent
-                .and_then(|above| table_of.get(&above))
-                .copied()
-                .zip(draft.row);
-            sheets.push(NotionSheet {
-                kind: match (table_of.get(&place), row) {
-                    (Some(table), _) => NotionKind::Database(*table),
-                    (None, Some((table, row))) => NotionKind::Row(table, row),
-                    (None, None) if draft.text.is_none() => NotionKind::Folder,
-                    (None, None) => NotionKind::Page,
-                },
-                icon: said.and_then(|said| said.head.icon.clone()),
-                times: said.and_then(|said| times(&said.head)),
-                is_too_deep,
-            });
-        }
-        let loose = files.remove(&None).unwrap_or_default();
-        let loose: Vec<_> = loose.iter().filter_map(|at| self.file(*at)).collect();
-        if !loose.is_empty() {
-            let all: Vec<&str> = loose.iter().map(|(id, _)| id.as_str()).collect();
-            made.push(MadeNote {
-                id: note_id(&made_of(&all.join("\n")))?,
-                parent: None,
-                title: "Files".to_owned(),
-                format: BodyFormat::Html,
-                text: None,
-                also: Vec::new(),
-                files: loose,
-            });
-            sheets.push(NotionSheet {
-                kind: NotionKind::Files,
-                icon: None,
-                times: None,
-                is_too_deep: false,
-            });
-        }
-        let tree = NoteTree::made(made, self.held.bytes());
-        let find = |id: &str| tree.place(&NoteId::parse(id).ok()?);
-        let tables = tables
-            .into_iter()
-            .map(|(_, raw)| Table::of(raw, &find))
-            .collect();
-        Ok(NotionExport {
-            archive: self.archive,
-            tree,
-            sheets,
-            tables,
-            most_of_page: self.most_of_page,
-            hidden,
-        })
-    }
 }
