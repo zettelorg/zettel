@@ -19,7 +19,7 @@ const PLAN = [
   "It is $`a^2+b^2`$ for two.",
   ...lines("Second"),
   "# Later",
-  "```math\n\\int_0^1 \\frac{x}{2}\n```",
+  "```math\n\\int_0^1 \\frac{x}{2}\\rule{2em}{1em}\n```",
   ...lines("Third"),
 ].join("\n\n");
 
@@ -90,6 +90,10 @@ test("a formula is drawn, opens for who writes it, and is read by a visitor", as
   const inLine = text(page).locator(".formula").first();
   await expect(inLine.locator("msup")).toHaveCount(2);
   await expect(text(page).locator("mfrac")).toHaveCount(1);
+  await expect(text(page).locator("mspace[mathbackground]")).toHaveCSS(
+    "background-color",
+    "rgb(0, 0, 0)",
+  );
   await inLine.click();
   const source = text(page).locator(".formula-source:not(.is-drawn)");
   await expect(source).toHaveText("a^2+b^2");

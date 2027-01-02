@@ -1,7 +1,7 @@
 // Its own source, without the two packages that the built file has in it: chemistry and physics.
 import temml from "temml/temml.js";
 
-import { allowed, TooMuch } from "./allowed";
+import { allowed, LONGEST, TooMuch } from "./allowed";
 import type { Answer, Wanted } from "./protocol";
 
 /**
@@ -11,8 +11,8 @@ import type { Answer, Wanted } from "./protocol";
 
 /** How often a word of its own can stand for others. */
 const MOST_WORDS = 300;
-/** The largest width and height that it can ask for, in `em`. What is drawn is cut at its edge besides. */
-const LARGEST: [width: number, height: number] = [30, 15];
+/** The longest length that it can ask for: in `em` where the unit goes by the font, and in `pt` for all others. */
+const LARGEST: [byFont: number, others: number] = [LONGEST.em, LONGEST.pt];
 
 const TOO_MUCH = "This formula is too large to be drawn.";
 
@@ -23,18 +23,21 @@ function inWords(error: unknown): string {
   return words.length > 200 ? `${words.slice(0, 200)}…` : words;
 }
 
+/** What the library makes of a source. Throws its `ParseError` for one with a mistake. */
+export const treeOf = ({ source, isDisplay }: Wanted): unknown =>
+  temml.__renderToMathMLTree(source, {
+    displayMode: isDisplay,
+    throwOnError: true,
+    // No links, no pictures, and no names of its own.
+    trust: false,
+    maxExpand: MOST_WORDS,
+    maxSize: LARGEST,
+  });
+
 /** What a formula is drawn as, or what is wrong with it. It never fails. */
-export function answer({ source, isDisplay }: Wanted): Answer {
+export function answer(wanted: Wanted): Answer {
   try {
-    const tree: unknown = temml.__renderToMathMLTree(source, {
-      displayMode: isDisplay,
-      throwOnError: true,
-      // No links, no pictures, and no names of its own.
-      trust: false,
-      maxExpand: MOST_WORDS,
-      maxSize: LARGEST,
-    });
-    return { is: "read", pieces: allowed(tree) };
+    return { is: "read", pieces: allowed(treeOf(wanted)) };
   } catch (error) {
     return { is: "mistaken", words: error instanceof TooMuch ? TOO_MUCH : inWords(error) };
   }

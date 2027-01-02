@@ -3,7 +3,7 @@ import * as Y from "yjs";
 
 import { bodyOf } from "../collab/body";
 import { type Client, run, select } from "../fuzz/client";
-import { closeClientsAfterEach, openBlocks } from "../fuzz/pair";
+import { closeClientsAfterEach, openBlocks, Pair } from "../fuzz/pair";
 import { pageOf } from "../fuzz/page";
 import { block, type SeedBlock } from "../fuzz/seed";
 import { moveDown } from "./moving";
@@ -153,7 +153,24 @@ describe("a closed heading", () => {
     expect(hidden(client)).toBe("++++++");
   });
 
-  it("opens when this person moves it, and not for what somebody else writes", () => {
+  it("stays closed for what somebody else writes below it", () => {
+    const pair = new Pair(["A", "B", "b", "C"].map((text) => block(text, text)));
+    const { a, b } = pair;
+    for (const index of [0, 1, 3]) {
+      select(a, index, 0);
+      run(a, turnInto({ kind: "heading", level: index === 1 ? 2 : 1 }));
+    }
+    pair.sync();
+    run(a, flipToggle(1));
+    expect(hidden(a)).toBe("++-+");
+    select(b, 1, 1);
+    run(b, splitBlock);
+    pair.sync();
+    expect([...closedToggles(a.editor.state)]).toEqual(["B"]);
+    expect(hidden(a)).toBe("++--+");
+  });
+
+  it("opens when this person moves it", () => {
     const client = openWithHeadings();
     run(client, flipToggle(2));
     select(client, 2, 0);
@@ -170,7 +187,7 @@ describe("a closed heading", () => {
     expect(hidden(client)).toBe("++++++");
   });
 
-  it("is told to whoever keeps it, and a toggle is not", () => {
+  it("is among what this person has closed", () => {
     const client = openWithHeadings();
     run(client, flipToggle(0));
     expect([...closedToggles(client.editor.state)]).toEqual(["A"]);

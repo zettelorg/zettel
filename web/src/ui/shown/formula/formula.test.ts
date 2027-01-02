@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { allowed, MAX_PIECES } from "./allowed";
+import { allowed, LONGEST, MAX_PIECES } from "./allowed";
 import { answer } from "./answer";
 import { drawInto } from "./element";
 import { ask, MAX_SOURCE, TOO_LONG } from "./formulas";
@@ -85,6 +85,42 @@ it("keeps nothing of a tree that is not on its list, but the letters", () => {
       children: ["here", { tag: "mi", attributes: [], style: [], children: ["y"] }],
     },
   ]);
+});
+
+/** Every attribute and style in it, as `name=value`. */
+const drawnWith = (pieces: readonly Piece[]): string[] =>
+  pieces.flatMap((piece) =>
+    typeof piece === "string"
+      ? []
+      : [
+          ...[...piece.attributes, ...piece.style].map(([name, value]) => `${name}=${value}`),
+          ...drawnWith(piece.children),
+        ],
+  );
+
+it.each([
+  [String.raw`\rule{2em}{1pt}`, "mathbackground=black"],
+  [String.raw`\colorbox{yellow}{x}`, "mathbackground=#FFFF00"],
+  [String.raw`\textcircled{1}`, "class=textcircle"],
+  [String.raw`\pmb{x}`, "font-weight=bold"],
+  [String.raw`\mathscr{A}`, "class=mathscr"],
+  [String.raw`\sfrac{1}{2}`, "class=special-fraction"],
+  // A length in points is no shorter than one that goes by the font.
+  [String.raw`\hspace{40pt}`, "width=39.8506pt"],
+])("draws %s with %s", (source, name) => {
+  expect(drawnWith(piecesOf(source))).toContain(name);
+});
+
+it("has no length that is longer than a formula may ask for, in any unit", () => {
+  for (const unit of ["em", "ex", "mu", "pt", "mm", "cm", "in", "px", "bp", "pc", "dd", "cc"]) {
+    const all = drawnWith(piecesOf(String.raw`\rule[-900${unit}]{900${unit}}{900${unit}}`)).join(
+      " ",
+    );
+    for (const [, number, of] of all.matchAll(/([\d.]+)(em|ex|pt|px|mm|cm|in)\b/g)) {
+      const most = Object.entries(LONGEST).find(([name]) => name === of)?.[1] ?? 0;
+      expect(Number(number)).toBeLessThanOrEqual(most);
+    }
+  }
 });
 
 it("gives up on one that is made to be large", () => {

@@ -1,5 +1,5 @@
 import { act, waitFor } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import {
   caretAt,
@@ -68,6 +68,14 @@ it("is its source as long as the caret is right behind it, for the letter that c
   typeText(page, " ");
   await waitFor(() => expect(drawn(page)).toEqual(["x2"]));
   expect(page.editor.state.doc.child(0).textContent).toBe("x^2 ");
+});
+
+it("is drawn by the change of the text itself, and by no second one after it", async () => {
+  const page = await withFormula();
+  const changes = vi.fn();
+  page.editor.on("transaction", changes);
+  typeText(page, "!");
+  expect(changes).toHaveBeenCalledTimes(1);
 });
 
 it("never opens for somebody who may only read", async () => {

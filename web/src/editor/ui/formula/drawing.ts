@@ -113,9 +113,16 @@ export function formulaDrawing(editor: Editor): Drawing {
       return decorationsOf(editor, state);
     },
     begin: (again) => {
-      // Whoever may not write any more has no source open.
-      editor.on("update", again);
-      return () => editor.off("update", again);
+      // Whoever may not write any more has no source open. "update" comes with every change of the text, too, which
+      // `draw` has drawn by then.
+      let was = editor.isEditable;
+      const look = () => {
+        if (editor.isEditable === was) return;
+        was = editor.isEditable;
+        again();
+      };
+      editor.on("update", look);
+      return () => editor.off("update", look);
     },
   };
 }
