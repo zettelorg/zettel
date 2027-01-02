@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import { write } from "./public-links-page.ts";
 import { makeDatabase } from "./support/databases.ts";
 import { makePage, pageAddress, teamSpace } from "./support/pages.ts";
-import { text, TWO_FRAMES } from "./view-stays-page.ts";
+import { goTo, text, TWO_FRAMES } from "./view-stays-page.ts";
 
 /** The rows of a database among the lines of a long page: what is read stays when they arrive, and while somebody is in them. */
 export async function rowsInText(page: Page): Promise<void> {
@@ -26,9 +26,10 @@ export async function rowsInText(page: Page): Promise<void> {
   await page.goto(pageAddress(id));
   const read = text(page).getByText("Line b9.");
   await expect(read).toBeAttached();
-  await read.evaluate('(line) => line.scrollIntoView({ block: "center" })');
+  await goTo(read);
   await page.evaluate(TWO_FRAMES);
   const was = await read.boundingBox();
+  await expect(read).toBeInViewport();
   arrives();
   const name = text(page).getByRole("gridcell", { name: "Row 3." });
   await expect(name).toBeAttached();
@@ -37,7 +38,7 @@ export async function rowsInText(page: Page): Promise<void> {
 
   // What is done in the rows leaves the text where it is.
   const above = text(page).getByText("Line a29.");
-  await above.evaluate('(line) => line.scrollIntoView({ block: "start" })');
+  await goTo(above);
   await page.evaluate(TWO_FRAMES);
   const before = await above.boundingBox();
   const stays = async (what: string) => {
