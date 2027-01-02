@@ -11,12 +11,12 @@ import {
   board,
   type Elsewhere,
   isNoWork,
-  NO_WORK,
   NOWHERE,
   type UnsavedWork,
   type WayOut,
 } from "./session/board";
 import type { SaveState } from "./session/save-state";
+import { askPlainly, eraseWithTheRest, inTime, workHeld } from "./session/without-editor";
 
 /**
  * The only door to the editor. Everything behind it is one chunk of code that is fetched when a
@@ -142,7 +142,7 @@ export const saveStateOf = (page: PageId): SaveState => board.news(page).save;
 
 /** The editor asks for all of it. Until it is there, or if it never comes, this does, so that the tab does not go with such words. */
 function askAlone(event: BeforeUnloadEvent): void {
-  if (loaded === null && board.held().length > 0) event.preventDefault();
+  if (loaded === null && !isNoWork(unsavedWork())) event.preventDefault();
 }
 
 /**
@@ -151,6 +151,7 @@ function askAlone(event: BeforeUnloadEvent): void {
  */
 export function holdWork(name: string, words: { page: PageId; text: string } | null): void {
   window.addEventListener("beforeunload", askAlone);
+  eraseWithTheRest();
   board.hold(name, words && { ...words, others: 0 });
 }
 
@@ -168,15 +169,30 @@ export function prefetchBody(workspace: WorkspaceId, page: PageId): void {
 
 const nowhere = (): Promise<Elsewhere> => Promise.resolve(NOWHERE);
 
+const isClear = (there: Elsewhere): boolean => isNoWork(there) && there.silent === 0;
+
+/**
+ * Lets the person go the way they asked for once nothing is unsaved, in this tab or another one, or they say so: it rejects with
+ * `KeptOpen` when they stay. The editor asks (`byEditor`), which has the pages and a dialog with the words. If it does not come,
+ * the browser does: nobody loses anything unasked, and nobody has to stay because a file is missing.
+ */
+async function letGo(
+  way: WayOut,
+  elsewhere: () => Promise<Elsewhere>,
+  byEditor: (pool: Chunk["pool"]) => Promise<void>,
+): Promise<void> {
+  if (loaded === null && isNoWork(unsavedWork()) && isClear(await elsewhere())) return;
+  const code = loaded ?? (await inTime(load()));
+  await (code === null ? askPlainly(way, elsewhere) : byEditor(code.pool));
+}
+
 /**
  * Closes every page, as before signing out, once nothing is unsaved here or where `elsewhere` looks
  * (the other tabs). What is not saved is shown, with the wait for it, and the person may go all the
  * same or stay: this rejects with `KeptOpen` when they stay.
  */
 export async function closeAllBodies(elsewhere: () => Promise<Elsewhere> = nowhere): Promise<void> {
-  // Without the editor this tab has nothing. Another tab may, and the question is drawn by the editor.
-  if (loaded === null && isClear(await elsewhere())) return;
-  await (await load()).pool.closeAll(elsewhere);
+  await letGo("sign_out", elsewhere, (pool) => pool.closeAll(elsewhere));
 }
 
 /**
@@ -188,15 +204,12 @@ export async function askBefore(
   way: Exclude<WayOut, "sign_out">,
   elsewhere: () => Promise<Elsewhere>,
 ): Promise<void> {
-  if (loaded === null && isClear(await elsewhere())) return;
-  await (await load()).pool.leave(way, elsewhere);
+  await letGo(way, elsewhere, (pool) => pool.leave(way, elsewhere));
 }
-
-const isClear = (there: Elsewhere): boolean => isNoWork(there) && there.silent === 0;
 
 /** What this tab has that would be gone with a sign-out, for another tab that asks. */
 export function unsavedWork(): UnsavedWork {
-  return loaded?.pool.work() ?? NO_WORK;
+  return loaded?.pool.work() ?? workHeld();
 }
 
 /** Calls back whenever what `unsavedWork` says may have changed. */
