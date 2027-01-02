@@ -556,7 +556,7 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   read there is the link. A preview is a textBlock of the kind `link_preview`, an embed one of the kind `embed`: the line is
   the link, and `shownLink` (`OneLink::of` on the server) says when it is one. The picture of a preview is a file of this
   server. A page shows one such frame at a time (`Players` in `embed/pressed.ts`), for as long as its block is on the page
-  (`onPage`): one that comes back is a card. Whatever gives the keyboard to a frame of ours calls `makeWay` first: a frame
+  (`onPage`): one that comes back is a card. A block that is moved across it does not move it (`embed/playing.ts`), because a frame that leaves the document for a moment starts over. Whatever gives the keyboard to a frame of ours calls `makeWay` first: a frame
   that takes the keyboard from another frame tells the page nothing. `docs/embeds.md` says it for people, with what the
   three engines do with such a frame.
 - **Bodies:** where the app has its own idea of what a request says, one function in `web/src/api/` writes the body: `sayPlace`,

@@ -82,6 +82,12 @@ export class TextBlockView extends BlockView {
     this.draw();
   }
 
+  /** What a line that is a link shows is that line's own: a player would start over for another block, and be its. */
+  override update(node: Node): boolean {
+    if (this.link && idOf(node) !== idOf(this.node)) return false;
+    return super.update(node);
+  }
+
   protected override changed(): void {
     this.draw();
   }

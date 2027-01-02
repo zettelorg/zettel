@@ -141,7 +141,10 @@ Tried with a page of our own, a site that the policy allows one path of, and ano
 
 The rows about the keyboard, the history and the clipboard were tried with players of the same kind in pages of their own. The browser
 tests hold the first four of them in each engine (`web/e2e/embeds-keys.ts`, `web/e2e/embeds-anew.ts`), so a browser that changes its mind
-is noticed. A frame is drawn anew when another block is moved across its block, by you or by somebody else.
+is noticed.
+
+A player plays on while other blocks are moved across it, by you or by somebody else, and while its own block is moved. Only when more than
+fifty blocks are moved across it at once does it start over: its frame is drawn anew then.
 
 So the policy holds the path where a frame begins and wherever the frame goes by itself. It does not hold the path when the site's own
 server sends the frame on: a browser then looks at the site alone, in every engine. That is how browsers are meant to do it, so that a

@@ -4,6 +4,7 @@ import type { KeptFolds } from "../flat/outlinePlugin";
 import { BlockSteps } from "./blocks/blockSteps";
 import { CaretBlockMark } from "./blocks/caretBlock";
 import { Frames } from "./blocks/frames";
+import { KeepPlaying } from "./shown/embed/playing";
 import { BlockPortals, createPortals } from "./blocks/portals";
 import { TodoKey } from "./blocks/todoKey";
 import { TextBlockView } from "./blocks/textBlockView";
@@ -234,6 +235,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     TodoKey,
     BlockSteps,
     Frames,
+    KeepPlaying,
     TableLook,
     formulas(),
     codeHighlight(),

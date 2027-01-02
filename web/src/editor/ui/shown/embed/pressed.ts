@@ -4,6 +4,7 @@ import type { Node } from "@tiptap/pm/model";
 import type { BlockId } from "@/api/types";
 
 import { createStore, type Store, useStore } from "../../store";
+import { setPlaying } from "./playing";
 
 /**
  * What a reader has of a frame of another site. `card`: nothing of that site, only what this server
@@ -101,6 +102,7 @@ function playersIn(editor: Editor): Store<Players> {
   if (known !== undefined) return known;
   const players = createStore(NO_PLAYERS);
   pages.set(editor, players);
+  players.subscribe(() => setPlaying(editor, players.get().shown?.block ?? null));
   follow(editor, players);
   return players;
 }
