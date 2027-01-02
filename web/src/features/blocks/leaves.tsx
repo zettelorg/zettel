@@ -20,17 +20,23 @@ export interface LeafProps<Type extends ReadContent["type"]> {
 interface CodeLeafProps extends LeafProps<"code"> {
   /** The same text in pieces, from whoever has coloured it. */
   code?: ReactNode;
+  /** What stands above it: its language, and whatever else there is to say of it. */
+  above?: string | null;
 }
 
 /**
  * Code as it was typed, with its language above it. A line that is longer than its block goes on, and
  * the block scrolls sideways, unless whoever wrote the page chose to have such lines broken.
  */
-export function CodeLeaf({ content, code = content.text }: CodeLeafProps) {
+export function CodeLeaf({
+  content,
+  code = content.text,
+  above = content.language,
+}: CodeLeafProps) {
   const scrolls = content.long_lines !== "wrap";
   return (
     <div className="rb-code" data-long-signs={hasLongSigns(content.text) ? "" : undefined}>
-      {content.language !== null && <div className="rb-code-language">{content.language}</div>}
+      {above !== null && <div className="rb-code-language">{above}</div>}
       <pre dir="ltr" data-scrolls={scrolls ? "" : undefined}>
         {scrolls && <ScrollStop label="Code. The arrow keys scroll it." />}
         <code>{code}</code>

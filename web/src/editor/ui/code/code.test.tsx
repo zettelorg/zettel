@@ -1,9 +1,10 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { drawn } from "@/test/drawn";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { drawn } from "@/test/drawn";
 import { LANGUAGES, languageOf } from "@/ui/shown/code/languages";
+import { WHY_PLAIN } from "@/ui/shown/code/plain";
 import { tokenize } from "@/ui/shown/code/tokenizer";
 import { kindOf, type Tokenize } from "@/ui/shown/code/tokens";
 
@@ -159,6 +160,9 @@ describe("code in colours", () => {
     withLanguage(long, 0, "rust");
     await drawn();
     expect(pieces(long)).toEqual([]);
+    expect(within(code(long)).getByText(WHY_PLAIN.long)).toBeInTheDocument();
+    withLanguage(long, 0, "klingon");
+    expect(within(code(long)).queryByText(WHY_PLAIN.long)).not.toBeInTheDocument();
     expect(reads.mock.calls.length).toBe(sofar);
   });
 });

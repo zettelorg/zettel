@@ -2,6 +2,7 @@ import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } 
 
 import { colours } from "@/ui/shown/code/colours";
 import type { Grammar } from "@/ui/shown/code/languages";
+import { isTooLong, type Plain, WHY_PLAIN } from "@/ui/shown/code/plain";
 import { readBy, tokenClass } from "@/ui/shown/code/read";
 import type { Token } from "@/ui/shown/code/tokens";
 import { watchNear } from "@/ui/shown/near";
@@ -12,8 +13,7 @@ import { CodeLeaf, type LeafProps } from "./leaves";
 interface Read {
   grammar: Grammar;
   code: string;
-  /** `null` if there are none to be had. */
-  tokens: readonly Token[] | null;
+  tokens: readonly Token[] | Plain;
 }
 
 /** Whether the element is near the screen, as far as the browser has said. */
@@ -32,15 +32,14 @@ function useNear(place: RefObject<Element | null>): boolean {
 /**
  * The pieces of the code, once the worker that reads it has answered. It is a file of its own, which
  * only a text with code in a language that it knows asks for, and only when the code is near the screen: a page can
- * have hundreds of blocks, and each of their pieces is an element. Without an answer, as when the
- * connection is gone or the code takes too long to read, there are none, and nothing is said: the
- * code is all there.
+ * have hundreds of blocks, and each of their pieces is an element. If there are none to be had, why: the code
+ * is all there, and one line above it says that.
  */
 function useTokens(
   grammar: Grammar | null,
   code: string,
   isNear: boolean,
-): readonly Token[] | null {
+): readonly Token[] | Plain | null {
   const [read, setRead] = useState<Read | null>(null);
   const isRead = read !== null && read.grammar === grammar && read.code === code;
   const wanted = isNear && !isRead ? grammar : null;
@@ -81,18 +80,30 @@ function pieces(code: string, tokens: readonly Token[]): ReactNode[] {
  * is read at all. Code that is not read, and all code until its pieces have come, is as it was
  * typed: the same text in the same place, so nothing moves when the colours come.
  */
-function useColoured(language: string | null, code: string, isNear: boolean): ReactNode {
-  const tokens = useTokens(readBy(language, code.length), code, isNear);
-  return useMemo(() => (tokens === null ? code : pieces(code, tokens)), [tokens, code]);
+function useColoured(language: string | null, code: string, isNear: boolean) {
+  const read = useTokens(readBy(language, code.length), code, isNear);
+  const tokens = typeof read === "string" ? null : read;
+  const coloured = useMemo(
+    (): ReactNode => (tokens === null ? code : pieces(code, tokens)),
+    [tokens, code],
+  );
+  const why = isTooLong(language, code.length) ? "long" : read;
+  return { coloured, why: typeof why === "string" ? WHY_PLAIN[why] : null };
 }
 
 /** Code as it was typed, in the colours that the editor gives it. */
 export function Coloured({ content, sources }: LeafProps<"code">) {
   const place = useRef<HTMLDivElement>(null);
-  const code = useColoured(content.language, content.text, useNear(place));
+  const { language, text } = content;
+  const { coloured, why } = useColoured(language, text, useNear(place));
   return (
     <div ref={place} className="flex min-w-0 flex-1">
-      <CodeLeaf content={content} sources={sources} code={code} />
+      <CodeLeaf
+        content={content}
+        sources={sources}
+        code={coloured}
+        above={why === null ? language : `${language ?? ""} · ${why}`}
+      />
     </div>
   );
 }

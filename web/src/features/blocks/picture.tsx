@@ -16,7 +16,7 @@ const MISTAKEN = "This diagram has a mistake in it, so it cannot be drawn.";
  * only that there is one.
  */
 export function Drawn({ content, sources }: LeafProps<"code">) {
-  const { drawing, mistake, isEmpty, again } = useDrawing(content.text);
+  const { drawing, mistake, isEmpty, again, isTrying } = useDrawing(content.text);
   if (isEmpty) return <Coloured content={content} sources={sources} />;
   // A picture that is there stays, as in the editor, also when it could not be drawn anew.
   if (drawing !== null) {
@@ -32,19 +32,15 @@ export function Drawn({ content, sources }: LeafProps<"code">) {
       return (
         <Unshown content={content} sources={sources} why={{ is: "mistaken" }} words={MISTAKEN} />
       );
-    // It was ended once, and is not drawn again.
+    // On a machine that was busy, both can go well the next time.
     case "slow":
-      return (
-        <Unshown content={content} sources={sources} why={{ is: "mistaken" }} words={TOO_SLOW} />
-      );
-    // Only what could not be fetched can be tried again.
     case "lost":
       return (
         <Unshown
           content={content}
           sources={sources}
-          why={{ is: "lost", again }}
-          words={DIAGRAM_LOST}
+          why={{ is: "lost", again, isTrying }}
+          words={mistake.is === "slow" ? TOO_SLOW : DIAGRAM_LOST}
         />
       );
   }

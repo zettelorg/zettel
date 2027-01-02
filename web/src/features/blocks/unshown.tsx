@@ -12,11 +12,11 @@ export type Why =
    * changed in it, so the reader has the source, and one button to see what it shows instead.
    */
   | { is: "changed"; isShown: boolean; shows: string; turn: () => void }
-  /** What shows it was not fetched. It may come the next time. */
-  | { is: "lost"; again: () => void }
+  /** What shows it was not fetched, or took too long. It may come the next time. */
+  | { is: "lost"; again: () => void; isTrying?: boolean }
   /**
-   * Its source cannot be drawn as it is: it has a mistake in it, or it takes too long. Nobody can
-   * change that here, so there is nothing to try.
+   * Its source cannot be drawn as it is: it has a mistake in it. Nobody can change that here, so there is
+   * nothing to try.
    */
   | { is: "mistaken" };
 
@@ -54,7 +54,12 @@ export function Unshown({ content, sources, why, words, children }: UnshownProps
         {/* What went wrong is said to a screen reader when it happens. That a block changed is not news. */}
         {!isShown && <span role={why.is === "changed" ? undefined : "status"}>{words}</span>}
         {way !== null && (
-          <Button size="sm" variant="outline" onClick={way.press}>
+          <Button
+            size="sm"
+            variant="outline"
+            loading={why.is === "lost" && why.isTrying === true}
+            onClick={way.press}
+          >
             {way.label}
           </Button>
         )}

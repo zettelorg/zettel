@@ -13,7 +13,7 @@ export interface Wanted {
 }
 
 /**
- * The pieces that are drawn in a colour of their own, or `null` for code that stays as it was
- * typed: the grammar gave up on it, or it has more pieces than a page should have to draw.
+ * The pieces that are drawn in a colour of their own, or why the code stays as it was typed: the grammar
+ * gave up on it (`unread`), or it has more pieces than a page should have to draw (`many`).
  */
-export type Answer = readonly Token[] | null;
+export type Answer = readonly Token[] | "unread" | "many";

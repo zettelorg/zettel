@@ -78,7 +78,7 @@ function door() {
     if (!fake) throw new Error(`There is no worker ${at}`);
     return fake;
   };
-  return { ask, made, worker };
+  return { ask, line: turns, made, worker };
 }
 
 /** Lets what a promise was answered with reach whoever waits for it. */
@@ -136,7 +136,7 @@ describe("the door to a worker that takes work in turns", () => {
   });
 
   it("does not do a piece of work again that was ended once, whatever else is asked with it: whoever asks is told at once", async () => {
-    const { ask, made, worker } = door();
+    const { ask, line, made, worker } = door();
     ask("stuck");
     worker(0).say({ is: "begun" });
     await vi.advanceTimersByTimeAsync(PATIENCE_MS);
@@ -149,10 +149,20 @@ describe("the door to a worker that takes work in turns", () => {
     // No worker was started for it, and none was kept busy.
     expect(made).toHaveLength(1);
 
+    // Until somebody has it tried once more, and only that one time.
+    line.forgive("stuck otherwise");
+    ask("stuck");
+    expect(worker(1).work).toEqual(["stuck"]);
+    worker(1).say({ is: "begun" });
+    await vi.advanceTimersByTimeAsync(PATIENCE_MS);
+    const third = ask("stuck");
+    await settle();
+    expect(third.got.answer).toEqual({ is: "slow" });
+
     // Another piece is done as ever.
     const other = ask("other");
-    expect(worker(1).work).toEqual(["other"]);
-    worker(1).say(DONE);
+    expect(worker(2).work).toEqual(["other"]);
+    worker(2).say(DONE);
     await settle();
     expect(other.got.answer).toEqual(MADE);
   });
