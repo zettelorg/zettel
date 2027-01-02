@@ -11,7 +11,7 @@ block, and the arrow in it to save the file.
 
 - **What plays:** MP4, WebM and the films of an iPhone (`.mov`) as video; MP3, M4A, Ogg, WAV and FLAC as sound. What a file is, Zettel reads from
   its bytes and not from its name. Whether a browser can play what is inside is up to the browser: an iPhone can record films that Firefox
-  cannot show. The block says so then, and the file can still be saved.
+  cannot show. The block says then that it could not be played, with a way to try again, and the file can still be saved.
 - **Nothing plays by itself.** Before you press play, the browser loads only how long it is and its first picture. After that it loads the
   part that you are at, so you can jump to the end of a long recording.
 - **Whoever can read the page can play it**, also somebody with a public link. In an older version of a page a file is a link.
@@ -33,7 +33,8 @@ the next heading of the same size or larger is folded away.
   which you have folded something last, until you sign out. Somebody with a public link can fold as well, and nothing of that is kept.
 - **Whatever leads into a folded part opens it:** the list of the headings, a comment, a mention, the caret, and the browser's own search in a
   browser that can look into hidden text.
-- A heading that you move opens, because it would hide other lines than before. A toggle takes its lines along, and stays closed.
+- **Nothing else folds anything.** If a line that you see would come into a folded part, because you or somebody else moved, deleted or joined
+  something, that part opens. A toggle that is moved takes its lines along, and stays closed.
 
 ## Formulas
 
@@ -47,6 +48,8 @@ Formulas are in the notation of LaTeX, as mathematics in most programs is. Zette
 - **A formula is a stranger's text and is treated as one.** It is read beside the page, by a worker that is ended if it takes longer than three
   seconds. It makes no link, loads no picture, and cannot draw outside of its own place. A formula has at most 5,000 characters.
 - **If something is wrong with it**, its source stands there, underlined. Of a formula on its own line, the reason stands below it.
+- **All of it can be reached.** A formula in a line goes on in the next one behind a sign such as `+` or `=`. One that cannot be divided, such as a
+  wide matrix, scrolls sideways.
 - **In Markdown**, as programs and exports have it, a formula in a line is ``$`e = mc^2`$``, and one on its own is a fence with `math` behind it. That
   is how GitHub and GitLab write them. A paragraph between two `$$` is read as well. An export as HTML has the source.
 - **From other programs:** the formulas of Obsidian (`$…$` and `$$…$$`), of Notion and of Trilium come along as formulas.

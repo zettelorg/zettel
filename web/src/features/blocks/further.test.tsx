@@ -11,10 +11,11 @@ const of = (content: BlockContent): ReadBlock => ({ indent: 0, content });
 const marked = (text: string, ...marks: Mark[]): Inline => ({ type: "text", text, marks });
 const show = (blocks: ReadBlock[]) => render(<Blocks blocks={blocks} sources={noSources} />);
 
+const heading = (level: "one" | "two", text: string) =>
+  of({ type: "heading", level, text: [marked(text)] });
+
 describe("the blocks with more in them, to read", () => {
   it("lists the headings where the page does, leads to one, and opens what hides it", async () => {
-    const heading = (level: "one" | "two", text: string) =>
-      of({ type: "heading", level, text: [marked(text)] });
     const { container } = show([
       of({ type: "contents" }),
       heading("one", "Plan"),
@@ -38,6 +39,21 @@ describe("the blocks with more in them, to read", () => {
     await userEvent.click(within(list).getByRole("button", { name: "Costs" }));
     expect(screen.getByRole("heading", { name: "Costs" })).toBeVisible();
     expect(led.mock.contexts.at(-1)).toBe(container.querySelectorAll(".rb-blk")[3]);
+  });
+
+  it("folds nothing in a text that has changed meanwhile: what stands there now was folded by nobody", async () => {
+    const before = [heading("one", "Plan"), of({ type: "paragraph", text: [marked("Words")] })];
+    const { rerender } = show(before);
+    await userEvent.click(screen.getByRole("button", { name: "Show what is below" }));
+    expect(screen.getByText("Words")).not.toBeVisible();
+    const now = [
+      heading("one", "New"),
+      of({ type: "paragraph", text: [marked("Others")] }),
+      ...before,
+    ];
+    rerender(<Blocks blocks={now} sources={noSources} />);
+    expect(screen.getByText("Others")).toBeVisible();
+    expect(screen.getByText("Words")).toBeVisible();
   });
 
   it("draws one formula where a part of it has a mark of its own", async () => {

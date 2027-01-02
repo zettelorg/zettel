@@ -28,6 +28,12 @@ export type Read =
 export const TOO_LONG = "This formula is too long to be drawn.";
 export const TOO_SLOW = "This formula takes too long to draw.";
 
+export const FORMULA_LOST = "What draws formulas could not be loaded.";
+
+/** Why there is only the source. */
+export const wordsOf = (read: Exclude<Read, { is: "read" }>): string =>
+  read.is === "lost" ? FORMULA_LOST : read.words;
+
 const known = new Map<string, Read>();
 
 /** Forgets the oldest first: a map keeps the order in which it was filled. */

@@ -11,8 +11,8 @@ import {
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
 import { indentStyle } from "../schema/attributes";
-import { causedByYjs } from "../schema/origin";
 import { idOf, indexAt, readBlocks, storedIndent } from "./model";
+import { changedStretch } from "./stretch";
 import { foldEnd, isFoldable, isToggle, type OutlineItem, readOutline } from "./outline";
 
 interface OutlineState {
@@ -62,16 +62,22 @@ function build(doc: Node, closed: ReadonlySet<string>): OutlineState {
 }
 
 /**
- * Local typing changes the inside of a block, and mapping keeps its decoration. A change from Yjs
- * replaces the whole block, which drops it, so it is put back.
+ * Local typing changes the inside of a block, and mapping keeps its decoration. A change from Yjs replaces blocks as a
+ * whole, also some that stay the same, which drops theirs. So whatever is missing where something was written is put back.
  */
 function follow(value: OutlineState, tr: Transaction): OutlineState {
+  const stretch = changedStretch(tr);
   let decorations = value.decorations.map(tr.mapping, tr.doc);
-  tr.doc.forEach((node, pos, index) => {
+  if (stretch === null) return { ...value, decorations };
+  const [start, stop] = stretch;
+  tr.doc.forEach((node, from, index) => {
     const look = value.looks[index];
-    if (!look || node === tr.before.child(index)) return;
-    if (decorations.find(pos, pos + 1).length > 0) return;
-    decorations = decorations.add(tr.doc, [Decoration.node(pos, pos + node.nodeSize, look)]);
+    const to = from + node.nodeSize;
+    if (!look || to < start || from > stop) return;
+    // Those of the blocks on both sides touch this one, and are found as well.
+    const own = decorations.find(from, to).filter((one) => one.from < to && one.to > from);
+    if (own.some((one) => one.from === from && one.to === to)) return;
+    decorations = decorations.remove(own).add(tr.doc, [Decoration.node(from, to, look)]);
   });
   return { ...value, decorations };
 }
@@ -105,32 +111,61 @@ function apply(tr: Transaction, value: OutlineState): OutlineState {
   if (typeof flipped === "string") return reveal(build(tr.doc, flip(value.closed, flipped)), tr);
   if (!tr.docChanged) return tr.selectionSet ? reveal(value, tr) : value;
   if (sameOutline(tr.before, tr.doc)) return reveal(follow(value, tr), tr);
-  const closed = causedByYjs([tr]) ? value.closed : stillClosed(value.closed, tr);
-  return reveal(build(tr.doc, closed), tr);
+  return reveal(keepShown(value, tr), tr);
 }
 
-/** What a closed heading hides: how large it is, and the block right below it. */
-function foldedBelow(doc: Node, closed: ReadonlySet<string>): Map<string, string> {
-  const found = new Map<string, string>();
-  if (closed.size === 0) return found;
-  doc.forEach((node, _pos, index) => {
-    const id = idOf(node);
-    if (id === null || !closed.has(id) || isToggle(node)) return;
-    const next = index + 1 < doc.childCount ? idOf(doc.child(index + 1)) : null;
-    found.set(id, `${String(node.attrs["kind"])} ${String(node.attrs["level"])} ${next ?? ""}`);
-  });
-  return found;
+const byId = (doc: Node): ReadonlyMap<string | null, Node> =>
+  new Map(doc.children.map((node) => [idOf(node), node]));
+
+/**
+ * Says of each block that is hidden after a change whether something in it was to be seen before: the block itself, or
+ * words that may have come into it out of one that was to be seen, as when two blocks are joined or one is divided.
+ */
+function shownBefore({ hiddenBy }: OutlineState, { before, doc }: Transaction) {
+  const [was, is] = [byId(before), byId(doc)];
+  const shown = before.children.filter((_node, index) => hiddenBy[index] === null);
+  const ids = new Set(shown.map(idOf));
+  const hasLess = (old: Node) => {
+    const now = is.get(idOf(old));
+    return now !== old && !(now?.textContent ?? "").includes(old.textContent);
+  };
+  const isLost = shown.some(hasLess);
+  return (node: Node): boolean => {
+    const old = was.get(idOf(node));
+    if (old !== undefined && ids.has(idOf(node))) return true;
+    return isLost && old !== node && !(old?.textContent ?? "").includes(node.textContent);
+  };
 }
 
 /**
- * A heading has no blocks of its own, only what stands below it at the moment. So one that this person moves, copies to
- * or makes larger opens: closed, it would hide other blocks than before, and nobody would see where they went. A
- * toggle takes its blocks along.
+ * **No change hides what was to be seen: only somebody who folds something does.** What a closed heading hides is
+ * whatever stands below it at the moment, and a toggle takes in what is moved into it. So the one that would hide
+ * something that was shown until now opens, whoever has moved, deleted or joined something, or made a heading larger. What is
+ * new and comes into a closed part with somebody else's change is hidden there.
  */
-function stillClosed(closed: ReadonlySet<string>, { before, doc }: Transaction) {
-  const [was, is] = [foldedBelow(before, closed), foldedBelow(doc, closed)];
-  const isOther = (id: string) => is.has(id) && is.get(id) !== was.get(id);
-  const still = [...closed].filter((id) => !isOther(id));
+function keepShown(value: OutlineState, tr: Transaction): OutlineState {
+  const { doc } = tr;
+  const now = build(doc, withBelow(doc, value.closed));
+  return now.closed.size === 0 ? now : opened(now, doc, shownBefore(value, tr));
+}
+
+/** Opens whatever hides one of these blocks: one thing can be closed inside of another. */
+function opened(state: OutlineState, doc: Node, isShown: (node: Node) => boolean): OutlineState {
+  const hides = state.hiddenBy.filter((id, index) => id !== null && isShown(doc.child(index)));
+  if (hides.length === 0) return state;
+  const closed = new Set([...state.closed].filter((id) => !hides.includes(id)));
+  return opened(build(doc, closed), doc, isShown);
+}
+
+/** Without the headings that have nothing below them any more: closed, one of them would hide whatever comes there next. */
+function withBelow(doc: Node, closed: ReadonlySet<string>): ReadonlySet<string> {
+  if (closed.size === 0) return closed;
+  const empty = new Set<string | null>(
+    readOutline(doc, closed).flatMap(({ block: { node }, canFold }) =>
+      canFold || isToggle(node) || !isFoldable(node) ? [] : [idOf(node)],
+    ),
+  );
+  const still = [...closed].filter((id) => !empty.has(id));
   // The same set while nothing opens: whoever keeps it looks at it only when it is another one.
   return still.length === closed.size ? closed : new Set(still);
 }

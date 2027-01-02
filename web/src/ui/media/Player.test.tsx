@@ -14,11 +14,12 @@ function fail(code: number): void {
   fireEvent.error(element);
 }
 
-it("says that the browser cannot play a file, which trying again does not change", () => {
+it("says that a file could not be played, which can be the file or the connection, and tries again when asked", async () => {
   render(<Player kind="video" src="/trip" name="Trip.mp4" />);
   fail(4);
   expect(screen.getByRole("status")).toHaveTextContent(UNPLAYED);
-  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(film()).toHaveAttribute("src", "/trip");
 });
 
 it("says that a file was cut off when the connection went, and loads it again when asked", async () => {

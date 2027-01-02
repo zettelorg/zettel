@@ -5,7 +5,6 @@ import "../../editor";
 import type { Editor } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { AttrStep } from "@tiptap/pm/transform";
 import { Decoration, type DecorationAttrs, DecorationSet } from "@tiptap/pm/view";
 
 import { tokenClass } from "@/ui/shown/code/read";
@@ -13,6 +12,7 @@ import { tokenize as byGrammar } from "@/ui/shown/code/tokenizer";
 import type { Token, TokenKind, Tokenize } from "@/ui/shown/code/tokens";
 
 import { idOf } from "../../flat/model";
+import { changedStretch } from "../../flat/stretch";
 import type { Drawing } from "../drawnLater";
 import { grammarOf } from "./highlight";
 import { NearCode } from "./nearCode";
@@ -44,25 +44,6 @@ function codeBlocksIn(doc: Node, from: number, to: number): CodeBlock[] {
     return false;
   });
   return blocks;
-}
-
-/**
- * The stretch of the new page that a change wrote, or `null` for none. A change of an attribute
- * moves nothing, and still makes its block another one.
- */
-function changedStretch(tr: Transaction): [number, number] | null {
-  let from = Infinity;
-  let to = -Infinity;
-  const widen = (index: number, start: number, end: number) => {
-    const later = tr.mapping.slice(index + 1);
-    from = Math.min(from, later.map(start, -1));
-    to = Math.max(to, later.map(end, 1));
-  };
-  tr.steps.forEach((step, index) => {
-    if (step instanceof AttrStep) widen(index, step.pos, step.pos + 1);
-    step.getMap().forEach((_oldStart, _oldEnd, start, end) => widen(index, start, end));
-  });
-  return from <= to ? [from, to] : null;
 }
 
 /** Reads code, and remembers what it read: a block that nobody changed is the same node as before. */

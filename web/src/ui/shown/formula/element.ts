@@ -2,8 +2,9 @@ import "temml/dist/Temml-Local.css";
 import "@fontsource/stix-two-math";
 import "./formula.css";
 
-import { ask, knownOf, type Read } from "./formulas";
+import { ask, knownOf, type Read, wordsOf } from "./formulas";
 import type { Piece, Wanted } from "./protocol";
+import { keepInReach } from "./reach";
 
 const MATHML = "http://www.w3.org/1998/Math/MathML";
 
@@ -32,8 +33,9 @@ function sourceOf(source: string): HTMLElement {
 
 function fill(place: HTMLElement, { source }: Wanted, read: Read | null): void {
   const isDrawn = read?.is === "read";
-  place.toggleAttribute("data-mistaken", read !== null && !isDrawn);
-  place.title = read?.is === "mistaken" ? read.words : "";
+  // One that could not be read here can be as right as any other.
+  place.toggleAttribute("data-mistaken", read?.is === "mistaken");
+  place.title = read === null || isDrawn ? "" : wordsOf(read);
   place.replaceChildren(...(isDrawn ? read.pieces.map(nodeOf) : [sourceOf(source)]));
 }
 
@@ -49,10 +51,11 @@ export function drawInto(
   tell: (read: Read) => void = () => undefined,
 ): () => void {
   const now = knownOf(wanted);
+  const leave = keepInReach(place);
   fill(place, wanted, now);
   if (now !== null) {
     tell(now);
-    return () => undefined;
+    return leave;
   }
   let isOver = false;
   const { read, drop } = ask(wanted);
@@ -64,5 +67,6 @@ export function drawInto(
   return () => {
     isOver = true;
     drop();
+    leave();
   };
 }

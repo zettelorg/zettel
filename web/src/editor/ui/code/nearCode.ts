@@ -28,6 +28,9 @@ export class NearCode {
   private readonly view: EditorView;
   private readonly draw: (node: Node) => boolean;
   private readonly watched = new WeakSet<Element>();
+  /** What is near now. */
+  private readonly close = new Set<Element>();
+  /** What of that has yet to be drawn. */
   private readonly waiting = new Set<Element>();
   private around: NearWatch | null = null;
   private frame: number | null = null;
@@ -46,6 +49,7 @@ export class NearCode {
 
   stop(): void {
     this.around?.stop();
+    this.close.clear();
     this.waiting.clear();
     if (this.frame !== null) cancelAnimationFrame(this.frame);
   }
@@ -72,16 +76,24 @@ export class NearCode {
 
   private readonly heard = (element: Element, isNear: boolean): void => {
     if (isNear) {
+      this.close.add(element);
       this.waiting.add(element);
       this.soon();
-    } else this.waiting.delete(element);
+    } else {
+      this.close.delete(element);
+      this.waiting.delete(element);
+    }
   };
 
-  /** Elements that came since the last time. Whatever has left the page is never near again. */
+  /**
+   * Elements that came since the last time, and those that are near: the element of a block becomes that of another one
+   * which takes its place, and the browser says nothing of an element that stays where it is.
+   */
   private find(): void {
     this.isNew = false;
     this.around ??= watchNear(this.view.dom, this.heard);
     for (const element of this.view.dom.querySelectorAll(CODE)) {
+      if (this.close.has(element)) this.waiting.add(element);
       if (this.watched.has(element)) continue;
       this.watched.add(element);
       this.around.watch(element);

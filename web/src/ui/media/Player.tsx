@@ -11,7 +11,8 @@ export type Played = "audio" | "video";
 const NETWORK = 2;
 
 export const CUT_OFF = "This file could not be loaded to its end.";
-export const UNPLAYED = "This browser cannot play this file. It can be downloaded.";
+/** An element says the same of a file that the server did not give and of one that the browser does not know. */
+export const UNPLAYED = "This file could not be played here. It can be downloaded.";
 
 export interface PlayerProps {
   kind: Played;
@@ -34,11 +35,9 @@ export function Player({ kind: Kind, src, name, onKeyDown }: PlayerProps) {
     return (
       <div className="player-none">
         <span role="status">{failed.isCutOff ? CUT_OFF : UNPLAYED}</span>
-        {failed.isCutOff && (
-          <Button size="sm" variant="outline" onClick={() => setFailed(null)}>
-            Try again
-          </Button>
-        )}
+        <Button size="sm" variant="outline" onClick={() => setFailed(null)}>
+          Try again
+        </Button>
       </div>
     );
   }
