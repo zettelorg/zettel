@@ -19,6 +19,7 @@ import {
   byPage,
   holdTab,
   inParts,
+  leftBy,
   type MoveTo,
   newId,
   notMade,
@@ -214,7 +215,7 @@ export class Desk {
     const page = this.pageOf(id);
     const row = sheet.view().rowOf(id);
     if (page === null || row === undefined) return;
-    const goneFrom = from !== null && from.group !== to?.group.group ? [from.group] : [];
+    const goneFrom = leftBy(from, to);
     const into = to === null ? null : { ...to, seen: this.#seenBy(id, to) };
     const mine =
       into === null || from === null ? {} : { to: into.property.id, now: valueAfter(into, from) };
@@ -240,13 +241,15 @@ export class Desk {
       this.changed([page]);
       throw error;
     } finally {
-      if (this.#moving.get(id) === mine) {
-        this.#moving.delete(id);
-        sheet.release(id);
-        // It is not there after all, also for whoever is in it.
-        if (isBack) void sheet.placeAnew(page);
-      }
+      if (this.#moving.get(id) === mine) this.#arrived(sheet, id, { page, isBack });
     }
+  }
+
+  /** The last move of a row has its answer. `isBack`: it is not there after all, also for whoever is in it. */
+  #arrived(sheet: Sheet, id: PageId, { page, isBack }: { page: PageId; isBack: boolean }): void {
+    this.#moving.delete(id);
+    sheet.release(id);
+    if (isBack) void sheet.placeAnew(page);
   }
 
   /** What a move replaces: what the person saw, or has made of it with a move that is still on its way. */

@@ -88,3 +88,7 @@ export interface Added {
   /** Its page, once there is one. `null`: it could not be made, which is said. */
   made: Promise<PageId | null>;
 }
+
+/** The list that a move takes a row out of, if it is another one than the one that it goes to. */
+export const leftBy = (from: RowsGroup | null, to: MoveTo["to"]): readonly GroupKey[] =>
+  from !== null && from.group !== to?.group.group ? [from.group] : [];
