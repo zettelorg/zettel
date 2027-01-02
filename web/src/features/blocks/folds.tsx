@@ -30,9 +30,17 @@ function endBelow(blocks: readonly ReadBlock[], at: number, to: number): number 
 
 const FOLDS: readonly string[] = ["toggle", "heading"];
 
-/** Which toggles and headings the reader has folded, by their places in the text. Kept nowhere. */
+const NONE: ReadonlySet<number> = new Set();
+
+/**
+ * Which toggles and headings the reader has folded, by their places in the text. Kept nowhere. A text that has changed
+ * while it was read has other blocks in those places, so there nothing is folded: nobody folded that.
+ */
 export function useFolds(blocks: readonly ReadBlock[]) {
-  const [closed, setClosed] = useState<ReadonlySet<number>>(new Set());
+  const [folded, setFolded] = useState({ blocks, closed: NONE });
+  const closed = folded.blocks === blocks ? folded.closed : NONE;
+  const setClosed = (next: (was: ReadonlySet<number>) => ReadonlySet<number>) =>
+    setFolded((was) => ({ blocks, closed: next(was.blocks === blocks ? was.closed : NONE) }));
   /** Folds the toggle at `at`, or unfolds it. */
   const turn = (at: number) =>
     setClosed((was) => {
