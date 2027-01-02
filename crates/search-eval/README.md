@@ -87,7 +87,11 @@ page is in view if it is among the first ten or among the five similar ones. `te
 by the words alone and with the similar pages. For `nonsense` it is how many found nothing that search is sure of, and then how many had
 no similar page either.
 
-**It is a ratchet.** A lower number fails. So does a higher one, until it is written down:
+**What is close counts for neither side.** The numbers of a model differ a little from processor to processor. So the last two columns are a
+range: how many are in view for sure, and how many at most. A page is for neither if it is nearer to the threshold, or to the last place
+that is shown, than the model can be off. How far that is was measured, and `tests/meaning/range.rs` says how. At the moment no query is that close, so both columns are the same.
+
+**It is a ratchet.** It fails if what was sure is not even possible any more. It fails as well if more is sure than was possible, until that is written down:
 
 ```sh
 ZETTEL_ACCEPT=1 mise run test:meaning

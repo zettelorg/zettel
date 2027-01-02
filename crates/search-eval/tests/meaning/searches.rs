@@ -3,14 +3,14 @@
 //! It goes the way of the server (`crates/server/src/search/`): the same words, cut, model and `ReadableView::nearest`, and the
 //! same choice of what is shown. It reads no database, so the pages and who reads them are looked up in memory.
 //!
-//! `meaning.tsv` has what was found when it was written. It is a ratchet: see `README.md`.
+//! What is so close that another processor may say otherwise counts for neither side: see `range.rs`. `meaning.tsv` has what was found when it was written. It is a ratchet: see `README.md`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
-use zettel_api::{PageId, SearchResponse};
+use zettel_api::PageId;
 use zettel_embed::{Embed as _, Model, Read};
 use zettel_find::Certainty;
 use zettel_index::{Broken, Filters, Kept, Nearness, Passages};
@@ -19,6 +19,8 @@ use zettel_search_eval::birdhouse::{
     Case, Note, Workspace, first_notes, queries_for_meaning, text_of,
 };
 use zettel_search_eval::texts::{number_of, page_id};
+
+use super::range::{DRIFT, Near, Range, is_any_shown, is_wanted_shown};
 
 /// The first hits that somebody looks at.
 const LOOKED_AT: usize = 10;
@@ -32,7 +34,7 @@ const NONSENSE: &str = "nonsense";
 const SHEET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/meaning.tsv");
 const HEAD: &str = "\
 # Never lower a number. Of `nonsense` it is how many found nothing, and of the others how many had their page in view.
-# kind, queries, by words alone, with similar pages
+# kind, queries, by words alone, with similar pages for sure, and at most: some can be the one or the other on another processor
 ";
 
 /// What the model has made of every page.
@@ -106,7 +108,7 @@ fn read_all(folder: &Path, notes: &[Note]) -> Read764 {
 /// What one query has found.
 struct Found {
     by_words: bool,
-    with_similar: bool,
+    with_similar: Range,
 }
 
 struct Asked<'a> {
@@ -131,26 +133,35 @@ impl Asked<'_> {
         let similar = if is_scrap && ids.is_empty() {
             Vec::new()
         } else {
-            self.similar(&case.text, &sure)
+            self.similar(case, &sure)
         };
         if case.kind == NONSENSE {
             return Found {
                 by_words: sure.is_empty(),
-                with_similar: sure.is_empty() && similar.is_empty(),
+                with_similar: if sure.is_empty() {
+                    !is_any_shown(&similar)
+                } else {
+                    Range::NO
+                },
             };
         }
         let counted = case.counted(&ids);
         let by_words = counted.iter().take(LOOKED_AT).any(|id| case.wants(id));
         Found {
             by_words,
-            with_similar: by_words || similar.iter().any(|id| case.wants(id)),
+            with_similar: if by_words {
+                Range::YES
+            } else {
+                is_wanted_shown(&similar)
+            },
         }
     }
 
-    fn similar(&mut self, text: &str, sure: &HashSet<u32>) -> Vec<&str> {
-        let query = self.model.query(text).unwrap();
+    /// All that are near or nearly so, the nearest first.
+    fn similar(&mut self, case: &Case, sure: &HashSet<u32>) -> Vec<Near> {
+        let query = self.model.query(&case.text).unwrap();
         let wanted = Nearness {
-            least: ruler::BUILT_IN,
+            least: ruler::BUILT_IN - DRIFT,
             pages: NEAREST,
             texts: usize::MAX,
             comments: usize::MAX,
@@ -159,20 +170,57 @@ impl Asked<'_> {
         let pages = (&Filters::default(), [].as_slice());
         let nearest = view.nearest(&query, &mut self.read, pages, wanted).unwrap();
         assert_eq!(nearest.unread, 0);
-        let near = nearest.pages.iter().map(|near| number_of(near.page));
-        let near = near.filter(|number| !sure.contains(number));
-        let near = near.take(SearchResponse::MAX_SIMILAR);
-        near.map(|number| self.workspace.id(number)).collect()
+        let near = nearest.pages.into_iter();
+        let near = near.filter(|near| !sure.contains(&number_of(near.page)));
+        let near = near.map(|near| Near {
+            cosine: near.cosine,
+            is_wanted: case.wants(self.workspace.id(number_of(near.page))),
+        });
+        near.collect()
     }
 }
 
 /// Of each kind how many queries there are, and how many did well.
-type Marks = BTreeMap<String, [u32; 3]>;
+pub(super) type Marks = BTreeMap<String, Mark>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) struct Mark {
+    pub(super) queries: u32,
+    pub(super) by_words: u32,
+    /// With similar pages: for sure, and at most.
+    pub(super) surely: u32,
+    pub(super) at_most: u32,
+}
+
+impl Mark {
+    fn add(&mut self, found: &Found) {
+        self.queries += 1;
+        self.by_words += u32::from(found.by_words);
+        self.surely += u32::from(found.with_similar.surely);
+        self.at_most += u32::from(found.with_similar.perhaps);
+    }
+
+    /// Something that was sure is not even possible now.
+    pub(super) fn is_worse_than(&self, before: &Self) -> bool {
+        self.by_words < before.by_words || self.at_most < before.surely
+    }
+
+    /// Something is sure now that was not even possible.
+    pub(super) fn is_better_than(&self, before: &Self) -> bool {
+        self.by_words > before.by_words || self.surely > before.at_most
+    }
+}
 
 fn sheet(marks: &Marks) -> String {
     let mut sheet = HEAD.to_owned();
-    for (kind, [queries, by_words, with_similar]) in marks {
-        writeln!(sheet, "{kind}\t{queries}\t{by_words}\t{with_similar}").unwrap();
+    for (kind, mark) in marks {
+        let Mark {
+            queries,
+            by_words,
+            surely,
+            at_most,
+        } = mark;
+        writeln!(sheet, "{kind}\t{queries}\t{by_words}\t{surely}\t{at_most}").unwrap();
     }
     sheet
 }
@@ -183,20 +231,27 @@ fn written(sheet: &str) -> Marks {
         let mut fields = line.split('\t');
         let kind = fields.next().unwrap().to_owned();
         let numbers: Vec<u32> = fields.map(|field| field.parse().unwrap()).collect();
-        (kind, numbers.try_into().unwrap())
+        let [queries, by_words, surely, at_most] = numbers.try_into().unwrap();
+        let mark = Mark {
+            queries,
+            by_words,
+            surely,
+            at_most,
+        };
+        (kind, mark)
     });
     lines.collect()
 }
 
-/// The better of both, kind by kind.
+/// What is to be written down: what is better now, and otherwise what was there. So nothing gets lower because it is nearly the same.
 fn best(now: &Marks, before: &Marks) -> Marks {
-    let better = now.iter().map(|(kind, now)| {
-        let before = before.get(kind).unwrap_or(now);
-        let [_, by_words, with_similar] = *before;
-        let marks = [now[0], now[1].max(by_words), now[2].max(with_similar)];
-        (kind.clone(), marks)
+    let marks = now.iter().map(|(kind, now)| {
+        let before = before.get(kind);
+        let kept = before.filter(|before| now.queries == before.queries);
+        let mark = kept.filter(|before| !now.is_better_than(before));
+        (kind.clone(), *mark.unwrap_or(now))
     });
-    better.collect()
+    marks.collect()
 }
 
 #[test]
@@ -225,21 +280,24 @@ fn no_kind_of_search_finds_less_than_before() {
     let mut marks = Marks::new();
     for case in &queries_for_meaning().unwrap() {
         let found = asked.ask(case);
-        let [queries, by_words, with_similar] = marks.entry(case.kind.clone()).or_default();
-        *queries += 1;
-        *by_words += u32::from(found.by_words);
-        *with_similar += u32::from(found.with_similar);
+        marks.entry(case.kind.clone()).or_default().add(&found);
     }
     let before = written(&std::fs::read_to_string(SHEET).unwrap_or_default());
-    let best = best(&marks, &before);
     let now = sheet(&marks);
-    assert_eq!(best, marks, "some kind finds less than it did. Now:\n{now}");
+    for (kind, before) in &before {
+        let is_worse = marks.get(kind).is_none_or(|now| now.is_worse_than(before));
+        assert!(
+            !is_worse,
+            "{kind}: less is found than {before:?}. Now:\n{now}"
+        );
+    }
+    let best = best(&marks, &before);
     if std::env::var_os("ZETTEL_ACCEPT").is_some() {
-        std::fs::write(SHEET, now).unwrap();
+        std::fs::write(SHEET, sheet(&best)).unwrap();
         return;
     }
     assert_eq!(
-        before, marks,
-        "search finds more than it did: write it down with ZETTEL_ACCEPT=1. Now:\n{now}"
+        before, best,
+        "more is found than before: write it down with ZETTEL_ACCEPT=1. Now:\n{now}"
     );
 }
