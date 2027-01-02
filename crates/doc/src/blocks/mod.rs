@@ -114,6 +114,6 @@ pub use read::read;
 pub use replace::{put_back_among, replace, replace_among};
 pub use seed::{SeedError, known, seed, seed_again, seed_with_threads};
 pub use size::held;
-pub use text::{SearchText, plain};
+pub use text::{SearchText, plain, whole_formulas};
 pub use weight::{weigh, weigh_json};
 pub use write::{KnownThreads, WriteError, check_new, check_new_among, write, write_inside};

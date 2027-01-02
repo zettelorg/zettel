@@ -1,13 +1,14 @@
 //! A line of text as HTML.
 
 use zettel_api::{BlockColor, Inline, Mark};
+use zettel_doc::blocks::whole_formulas;
 
 use crate::html::Html;
 use crate::page::{PageDoc, Target};
 
 /// Writes a line.
 pub(crate) fn line(out: &mut Html, doc: &PageDoc<'_>, line: &[Inline]) {
-    for inline in line {
+    for inline in &whole_formulas(line.to_vec()) {
         match inline {
             Inline::Text { text, marks } => {
                 let ends: Vec<_> = marks

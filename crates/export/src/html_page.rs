@@ -40,7 +40,7 @@ pub fn page(doc: &PageDoc<'_>) -> Html {
                 out: &mut out,
                 doc,
                 numbers: ListNumbers::default(),
-                headings: Headings::of(blocks),
+                headings: Headings::of(blocks, doc),
             };
             writer.level(blocks);
         }

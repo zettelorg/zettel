@@ -2,6 +2,7 @@
 
 use proptest::prelude::*;
 use zettel_api::{Block, BlockContent};
+use zettel_doc::blocks::{lines_mut, whole_formulas};
 use zettel_doc::markdown::render;
 
 use crate::generate::{any_blocks, any_markdown, plain_blocks};
@@ -27,6 +28,16 @@ fn without_needless_numbers(blocks: &[Block]) -> Vec<Block> {
     blocks
 }
 
+/// Markdown has a formula as one: what has a mark on a part of it comes back without that.
+fn with_whole_formulas(mut blocks: Vec<Block>) -> Vec<Block> {
+    for block in &mut blocks {
+        for line in lines_mut(&mut block.content) {
+            *line = whole_formulas(std::mem::take(line));
+        }
+    }
+    blocks
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(2_000))]
 
@@ -35,7 +46,8 @@ proptest! {
         let rendered = render(&blocks, &names()).unwrap();
         prop_assert!(rendered.lost.is_empty(), "{:?}", rendered.lost);
         let parsed = parse(&rendered.markdown).unwrap();
-        let wanted = without_needless_numbers(&without_ids(&tidy(&blocks)));
+        let wanted = with_whole_formulas(tidy(&blocks));
+        let wanted = without_needless_numbers(&without_ids(&wanted));
         prop_assert_eq!(&parsed.blocks, &wanted, "\n{}", rendered.markdown);
         prop_assert!(parsed.lost.is_empty(), "{:?}", parsed.lost);
     }

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 use utoipa::PartialSchema as _;
-use zettel_api::{Block, BlockContent, DisplayName, ExportFormat};
+use zettel_api::{Block, BlockContent, DisplayName, ExportFormat, HeadingLevel, Inline, Mark};
 use zettel_export::{Manifest, PageContent, PageRecord};
 
 use crate::support::{Setting, Sheet, file_id, page_id, texts, title, user_id, written};
@@ -186,5 +186,50 @@ fn every_kind_of_block_is_exported_and_read_back() {
             manifest.doc_schema_version,
             zettel_doc::schema::DOC_SCHEMA_VERSION
         );
+    }
+}
+
+#[test]
+fn the_list_of_headings_has_the_names_in_them_and_a_formula_is_written_as_one() {
+    let text = |text: &str, marks: &[Mark]| Inline::Text {
+        text: text.to_owned(),
+        marks: marks.to_vec(),
+    };
+    let heading = |text: Vec<Inline>| BlockContent::Heading {
+        level: HeadingLevel::One,
+        text,
+    };
+    let link = Inline::PageLink {
+        page_id: page_id(2),
+    };
+    let ana = Inline::Mention {
+        id: None,
+        user_id: user_id(1),
+    };
+    let blocks = [
+        BlockContent::Contents,
+        heading(vec![link]),
+        heading(vec![text("With ", &[]), ana]),
+        BlockContent::Paragraph {
+            text: vec![
+                text("\\frac{", &[Mark::Math]),
+                text("a", &[Mark::Bold, Mark::Math]),
+                text("}{b}", &[Mark::Math]),
+            ],
+        },
+    ];
+    let mut trip = Sheet::new(1, None, "Trip", blocks.map(Block::new).to_vec());
+    trip.names.pages.insert(page_id(2), title("Other"));
+    let ana = DisplayName::try_from("Ana".to_owned()).unwrap();
+    trip.names.people.insert(user_id(1), ana);
+    let other = Sheet::new(2, None, "Other", Vec::new());
+    let setting = Setting::new(ExportFormat::Html);
+    let page = &texts(&written(&setting, &[trip, other]))["General/Trip.html"];
+    for part in [
+        "<li class=\"l1\"><a href=\"#heading-1\">Other</a></li>",
+        "<li class=\"l1\"><a href=\"#heading-2\">With @Ana</a></li>",
+        "<code class=\"math\">\\frac{a}{b}</code>",
+    ] {
+        assert!(page.contains(part), "{part:?} is not in\n{page}");
     }
 }

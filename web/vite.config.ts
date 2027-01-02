@@ -179,6 +179,7 @@ const formsShare = [
  */
 const pagesShare = [
   "/src/api/href.ts",
+  "/src/lib/together.ts",
   "/src/ui/Skeleton.tsx",
   "/lucide-react/dist/esm/icons/chevron-down.mjs",
   "/lucide-react/dist/esm/icons/external-link.mjs",
