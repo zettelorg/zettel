@@ -6,7 +6,7 @@ use allocation_counter::AllocationInfo;
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
 use serde::Deserialize;
-use zettel_meaning::{QueryVector, cut};
+use zettel_meaning::{QueryVector, cut, ruler};
 use zettel_text::{Block, BlockKind};
 
 use super::model::MOST_WORDS;
@@ -41,7 +41,7 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
 fn is_near(a: &QueryVector, model: &Model, title: &str) -> f32 {
     let piece = cut(title, []).next().unwrap();
     match model.passage(&piece.said()).unwrap() {
-        Read::Whole(passage) => a.cosine(&passage),
+        Read::Whole(passage) => a.cosine(&passage).unwrap(),
         Read::TooLong => panic!("a title is short"),
     }
 }
@@ -274,4 +274,36 @@ fn how_long_it_takes() {
             times[4], times[8]
         );
     }
+}
+
+/// Every other model gets its threshold from this one: see `zettel_meaning::ruler`. So that has to give this one its own.
+#[test]
+fn the_ruler_is_this_model() {
+    let Some(model) = model() else { return };
+    let passages: Vec<_> = ruler::passages()
+        .into_iter()
+        .map(|(page, said)| match model.passage(&said).unwrap() {
+            Read::Whole(passage) => (page, *passage),
+            Read::TooLong => panic!("the pages are short"),
+        })
+        .collect();
+    let queries: Vec<_> = ruler::questions()
+        .iter()
+        .map(|question| model.query(question.text).unwrap())
+        .collect();
+    let distances = ruler::distances(&passages, &queries).unwrap();
+    let up = ruler::BUILT_IN - distances.others;
+    eprintln!(
+        "{distances:?}: {} deviations, {} of the way",
+        up / distances.spread,
+        up / (distances.right - distances.others)
+    );
+    let judged = ruler::judge(&passages, &queries).unwrap();
+    assert!((judged.least - ruler::BUILT_IN).abs() < 0.002, "{judged:?}");
+    let judged = ruler::Judgement {
+        least: ruler::BUILT_IN,
+        ..judged
+    };
+    assert_eq!(judged, ruler::Judgement::OF_BUILT_IN);
+    assert!(!judged.knows_english_alone());
 }

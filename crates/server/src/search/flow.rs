@@ -70,7 +70,7 @@ pub(super) async fn search(
     let called = Called { tags, people };
     let wanted = Wanted::read(request, called, OffsetDateTime::now_utc())?;
     let wanted = Arc::new(wanted);
-    let mut meant = similar::read(state, scope.user_id(), &wanted).await;
+    let mut meant = similar::read(state, (scope.user_id(), scope.workspace_id()), &wanted).await;
     let line = &state.search().shared.line;
     let _turn = line.turn(scope.user_id(), PATIENCE).await?;
     let pages = pages(state, scope, (&wanted, &mut meant), own);

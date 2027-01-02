@@ -29,7 +29,7 @@ export function Agreement({ standing }: { standing: On }) {
           When you ask the assistant of {name} something, your question and the pages it reads for
           it go to <strong className="font-medium">{hostOf(destination)}</strong>, to the model{" "}
           {model}. {whose(destination)} Zettel does not send your name or your email address along.{" "}
-          {isGiven ? "" : "Until you agree, nothing of yours goes there."}
+          {isGiven ? "" : "Until you agree, nothing of yours goes there for that."}
         </p>
         <Given agreement={agreement} />
         <Failures of={change.failures} />

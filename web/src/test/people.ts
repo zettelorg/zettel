@@ -21,6 +21,7 @@ export function aPerson(changes: Partial<Me> = {}): Me {
     workspaces: [aWorkspace()],
     new_workspaces: { state: "allowed" },
     ai: "on",
+    searched_elsewhere: false,
     ...changes,
   };
 }

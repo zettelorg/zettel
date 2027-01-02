@@ -53,6 +53,10 @@ impl Docs {
         self.change(other, |own, other| own & other);
     }
 
+    pub(crate) fn leave_out(&mut self, other: &Self) {
+        self.change(other, |own, other| own & !other);
+    }
+
     pub(crate) fn remove(&mut self, doc: DocId) {
         let (at, bit) = place(doc);
         if let Some(word) = self.0.get_mut(at) {

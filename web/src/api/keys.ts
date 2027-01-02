@@ -92,6 +92,8 @@ export const keys = {
   /** What the assistant is for the reader. `assistantSettingsKeys` start with this. */
   assistant: (w: WorkspaceId) => ["w", w, "assistant"] as const,
   search: (w: WorkspaceId) => ["w", w, "search"] as const,
+  /** Where the text of the pages goes for search by meaning. Below `assistant`: the same event says that it is another place. */
+  meaning: (w: WorkspaceId) => ["w", w, "assistant", "search"] as const,
   searchState: (w: WorkspaceId) => ["w", w, "search-state"] as const,
   trash: (w: WorkspaceId) => ["w", w, "trash"] as const,
   orphans: (w: WorkspaceId) => ["w", w, "orphans"] as const,

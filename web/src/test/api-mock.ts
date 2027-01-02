@@ -171,7 +171,8 @@ const PAGE = `${WORKSPACE}/pages/{page_id}`;
  * threads of comments on it, of which most pages in a test have none. The share dialog of a page
  * asks for its public links, which most pages do not have. Every workspace shows how much its reader has not read, which is
  * nothing, and an open page asks who could be mentioned on it, which is nobody. A page that is open for writing also
- * asks what the server shows of links, which is everything. A handler of the test's own replaces
+ * asks what the server shows of links, which is everything. Whoever opens the search asks where the text of the pages
+ * goes for it, which is nowhere. A handler of the test's own replaces
  * it.
  */
 const byDefault: MockHandlers = {
@@ -195,6 +196,7 @@ const byDefault: MockHandlers = {
     named: { people: [], pages: [] },
   }),
   [`GET ${WORKSPACE}/members`]: () => listOf([]),
+  [`GET ${WORKSPACE}/search/meaning`]: () => ({ read_by: "this_server" }),
   [`GET ${WORKSPACE}/notifications/count`]: () => ({ count: "exactly", unread: 0 }),
 };
 

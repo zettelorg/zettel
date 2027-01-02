@@ -5,16 +5,16 @@ use std::collections::HashSet;
 use anyhow::{Context as _, Result};
 use zettel_api::PageId;
 use zettel_db::Walk;
-use zettel_db::meaning::{NewMeaning, PageToRead};
+use zettel_db::meaning::{NewMeaning, PageToRead, ReadSpaces};
 use zettel_meaning::{
-    CutPiece, MadeBy, OfText, PagePassages, Passage, PassageVector, Passages, cut_page,
+    CutPiece, MadeBy, OfText, PagePassages, PassageVector, Passages, Size, cut_page,
 };
 use zettel_test_support::fixtures::{Bodies, Comments, Tree, paragraph, words};
 
 use crate::tree::support::Stage;
 
 fn made_by(model: &str) -> MadeBy {
-    MadeBy::model(&[model])
+    MadeBy::model(Size::BUILT_IN, &[model])
 }
 
 /// What a model could have made of a page.
@@ -29,11 +29,12 @@ fn passages(page: &PageToRead) -> PagePassages {
 
 fn made_of<K: Copy>(pieces: &[CutPiece<K>]) -> Passages<K> {
     let numbers: Vec<f32> = (0_u16..384).map(|n| f32::from(n % 7) - 3.0).collect();
-    let passages = pieces.iter().map(|piece| Passage {
-        hash: piece.hash,
-        vector: PassageVector::of(&numbers).unwrap(),
-    });
-    Passages(passages.collect())
+    let mut passages = Passages::none(made_by("one"));
+    let vector = PassageVector::of(made_by("one"), &numbers).unwrap();
+    for piece in pieces {
+        passages.push(piece.hash, &vector).unwrap();
+    }
+    passages
 }
 
 struct Library {
@@ -50,7 +51,11 @@ impl Library {
     async fn unread(&self, model: &str) -> Result<Vec<PageId>> {
         let db = &self.stage.db;
         Ok(db
-            .pages_without_meaning(self.stage.world.a.id, made_by(model), 1_000)
+            .pages_without_meaning(
+                self.stage.world.a.id,
+                (made_by(model), ReadSpaces::All),
+                1_000,
+            )
             .await?)
     }
 
@@ -67,7 +72,11 @@ impl Library {
 
     async fn to_read(&self, page: PageId) -> Result<PageToRead> {
         let db = &self.stage.db;
-        let read = db.page_to_read(self.stage.world.a.id, page, made_by("one"));
+        let read = db.page_to_read(
+            self.stage.world.a.id,
+            page,
+            (made_by("one"), ReadSpaces::All),
+        );
         read.await?.context("no such page")
     }
 
@@ -128,7 +137,8 @@ async fn a_model_reads_each_page_once_and_again_when_it_is_another() -> Result<(
     let unread = library.unread("one").await?;
     assert_eq!(unread.first(), Some(&page), "the last edited comes first");
     assert!(!unread.contains(&stage.pages.trashed));
-    let newest = db.pages_without_meaning(a.id, made_by("one"), 1).await?;
+    let reader = (made_by("one"), ReadSpaces::All);
+    let newest = db.pages_without_meaning(a.id, reader, 1).await?;
     assert_eq!(newest, [page]);
 
     let read = library.to_read(page).await?;
@@ -141,7 +151,7 @@ async fn a_model_reads_each_page_once_and_again_when_it_is_another() -> Result<(
     assert_eq!(read.comments, ["It is on the hook.", "Who has the key?"]);
 
     let passages = library.read(page).await?;
-    assert_eq!((passages.text.0.len(), passages.comments.0.len()), (1, 2));
+    assert_eq!((passages.text.len(), passages.comments.len()), (1, 2));
     assert!(!library.unread("one").await?.contains(&page));
     assert!(library.unread("another").await?.contains(&page));
     let read = library.to_read(page).await?;
@@ -170,7 +180,11 @@ async fn nothing_is_known_of_a_page_that_is_gone() -> Result<()> {
     let passages = library.read(page).await?;
     let read = library.to_read(page).await?;
     db.trash_page(&stage.owner, page).await?;
-    assert!(db.page_to_read(a, page, made_by("one")).await?.is_none());
+    assert!(
+        db.page_to_read(a, page, (made_by("one"), ReadSpaces::All))
+            .await?
+            .is_none()
+    );
     assert_eq!(library.texts(&[page], "one").await?, []);
     let new = NewMeaning {
         version: read.version,
@@ -188,6 +202,31 @@ async fn nothing_is_known_of_a_page_that_is_gone() -> Result<()> {
         .texts("SELECT count(*)::text FROM page_meaning", &[])
         .await?;
     assert_eq!(left, [Some("0".to_owned())]);
+    library.stage.close().await
+}
+
+/// A model can give ten times as many numbers as another one, and `zettel verify` has no more memory for that.
+#[tokio::test]
+async fn few_pages_are_looked_at_together_if_there_is_much_of_each() -> Result<()> {
+    let library = Library::new().await?;
+    let (stage, a) = (&library.stage, library.stage.world.a.id);
+    let pages = [stage.pages.root, stage.pages.child, stage.pages.shared];
+    for page in pages {
+        library.read(page).await?;
+    }
+    for (bytes, parts) in [
+        (8, vec![3]),
+        (2 << 20, vec![2, 1]),
+        (5 << 20, vec![1, 1, 1]),
+    ] {
+        let much = "UPDATE page_meaning SET of_comments = '', of_text = decode(repeat('ab', $1::text::int), 'hex')";
+        stage.test_db.run(much, &[&bytes.to_string()]).await?;
+        let (mut walk, mut looked_at) = (Walk::through(a), Vec::new());
+        while let Some(part) = stage.db.inspect_meanings(&mut walk, 500).await? {
+            looked_at.push(part.looked_at);
+        }
+        assert_eq!(looked_at, parts, "{bytes}");
+    }
     library.stage.close().await
 }
 
@@ -307,7 +346,46 @@ async fn whatever_the_disk_has_lost_is_named_and_the_others_are_looked_at() -> R
     let damaged = library.damaged().await?;
     let set = |pages: &[PageId]| pages.iter().copied().collect::<HashSet<_>>();
     assert_eq!(set(&damaged), set(&lost));
-    let read = db.page_to_read(a, lost[0], made_by("one")).await?;
+    let read = db
+        .page_to_read(a, lost[0], (made_by("one"), ReadSpaces::All))
+        .await?;
     assert!(read.is_some_and(|read| read.before.is_none() && !read.is_read));
+    library.stage.close().await
+}
+
+/// The pages of a model with many numbers are megabytes each dozen. Postgres writes down here how much each statement reads.
+#[tokio::test]
+async fn nobody_reads_the_numbers_of_hundreds_of_pages_at_once() -> Result<()> {
+    let library = Library::new().await?;
+    let (stage, a) = (&library.stage, &library.stage.world.a);
+    Tree::new(&stage.test_db, a)
+        .many(stage.pages.root, 60)
+        .await?;
+    for sql in [
+        // As much as a page has with 64 pieces of 4,096 numbers.
+        "INSERT INTO page_meaning (workspace_id, page_id, search_version, made_by, of_text, of_comments)
+         SELECT workspace_id, id, search_version, decode(repeat('07', 16), 'hex'),
+                decode(repeat('00', 263000), 'hex'), ''::bytea
+           FROM pages WHERE trashed_at IS NULL",
+        "ALTER TABLE page_meaning RENAME TO meaning_behind",
+        "CREATE TABLE read_by (statement TEXT, at TIMESTAMPTZ, bytes BIGINT)",
+        "CREATE FUNCTION noted(bytes BYTEA) RETURNS BYTEA LANGUAGE plpgsql AS $$ BEGIN
+           INSERT INTO read_by VALUES (current_query(), statement_timestamp(), octet_length(bytes)); RETURN bytes; END $$",
+        "CREATE VIEW page_meaning AS SELECT workspace_id, page_id, search_version, made_by,
+                noted(of_text) AS of_text, of_comments FROM meaning_behind",
+    ] {
+        stage.test_db.run(sql, &[]).await?;
+    }
+    let damaged = library.damaged().await?;
+    assert!(damaged.len() > 60, "none of it can be read");
+    // How long a value is Postgres says without reading it.
+    let most = "SELECT max(bytes)::text FROM (
+                  SELECT sum(bytes) AS bytes FROM read_by WHERE statement NOT LIKE '%octet_length%' GROUP BY at) AS each";
+    let most = stage.test_db.texts(most, &[]).await?;
+    let most: usize = most[0].as_ref().context("nothing was read")?.parse()?;
+    assert!(
+        most > 1 << 20 && most <= 4 << 20,
+        "{most} bytes in one statement"
+    );
     library.stage.close().await
 }

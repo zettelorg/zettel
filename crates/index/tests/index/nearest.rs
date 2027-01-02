@@ -11,8 +11,8 @@ use zettel_index::{
     Passages, People, Tag,
 };
 use zettel_meaning::{
-    NUMBERS, OfComments, OfText, PagePassages, Passage, PassageVector, Passages as Of, PieceHash,
-    QueryVector, cut, cut_comment,
+    MadeBy, OfComments, OfText, PagePassages, PassageVector, Passages as Of, PieceHash,
+    QueryVector, Size, cut, cut_comment,
 };
 
 use crate::support::{Sheet, day, id, index, lists, lists_without_comments};
@@ -21,7 +21,7 @@ use crate::support::{Sheet, day, id, index, lists, lists_without_comments};
 type Direction = [i8; 3];
 
 fn numbers(direction: Direction) -> Vec<f32> {
-    let mut numbers = vec![0.0; NUMBERS];
+    let mut numbers = vec![0.0; Size::BUILT_IN.numbers()];
     numbers[0] = 1.0;
     for (number, part) in numbers.iter_mut().skip(1).zip(direction) {
         *number = f32::from(part);
@@ -41,13 +41,21 @@ struct Read {
     is_unread: bool,
 }
 
+fn made_by() -> MadeBy {
+    MadeBy::model(Size::BUILT_IN, &["a model"])
+}
+
+fn query(direction: Direction) -> QueryVector {
+    QueryVector::of(made_by(), &numbers(direction)).unwrap()
+}
+
 fn passages<K>(directions: &[Direction], hash: impl Fn(usize) -> PieceHash<K>) -> Of<K> {
-    let all = directions.iter().enumerate();
-    let all = all.map(|(at, direction)| Passage {
-        hash: hash(at),
-        vector: PassageVector::of(&numbers(*direction)).unwrap(),
-    });
-    Of(all.collect())
+    let mut all = Of::none(made_by());
+    for (at, direction) in directions.iter().enumerate() {
+        let vector = PassageVector::of(made_by(), &numbers(*direction)).unwrap();
+        all.push(hash(at), &vector).unwrap();
+    }
+    all
 }
 
 fn of_text(says: &str) -> PieceHash<OfText> {
@@ -214,14 +222,14 @@ fn by_hand(
     let (mut texts, mut said) = (wanted.texts, Some(wanted.comments));
     for page in pages {
         let read = page.passages();
-        let size = read.as_ref().map_or(128, |read| read.text.memory());
+        let size = read.as_ref().map_or(192, |read| read.text.memory());
         let Some(left) = texts.checked_sub(size) else {
             nearest.coverage = Coverage::InPart;
             break;
         };
         texts = left;
         if comments == Comments::Told {
-            let size = read.as_ref().map_or(128, |read| read.comments.memory());
+            let size = read.as_ref().map_or(192, |read| read.comments.memory());
             said = said.and_then(|left| left.checked_sub(size));
             if said.is_none() {
                 nearest.coverage = Coverage::InPart;
@@ -231,17 +239,21 @@ fn by_hand(
             nearest.unread += 1;
             continue;
         };
-        let text = read.text.0.iter();
-        let mut all: Vec<(NearPiece, &PassageVector)> = text
-            .map(|it| (NearPiece::Text(it.hash), &it.vector))
-            .collect();
+        let vectors = |directions: &[Direction]| -> Vec<PassageVector> {
+            let vectors = directions
+                .iter()
+                .map(|direction| PassageVector::of(made_by(), &numbers(*direction)).unwrap());
+            vectors.collect()
+        };
+        let text = read.text.hashes().map(NearPiece::Text);
+        let mut all: Vec<(NearPiece, PassageVector)> = text.zip(vectors(&page.text)).collect();
         if comments == Comments::Told && said.is_some() {
-            let said = read.comments.0.iter();
-            all.extend(said.map(|it| (NearPiece::Comment(it.hash), &it.vector)));
+            let said = read.comments.hashes().map(NearPiece::Comment);
+            all.extend(said.zip(vectors(&page.said)));
         }
         let mut best: Option<Near> = None;
         for (piece, vector) in all {
-            let cosine = query.cosine(vector);
+            let cosine = query.cosine(&vector).unwrap();
             if cosine >= wanted.least && best.is_none_or(|best| cosine > best.cosine) {
                 best = Some(Near {
                     page: PageId(id(page.sheet.number)),
@@ -276,7 +288,7 @@ fn find(
     parts: usize,
     query: &QueryVector,
     (filters, wanted, comments): (&Filters, Nearness, Comments),
-    without: &HashSet<PageId>,
+    (without, left_out): (&HashSet<PageId>, &[SpaceId]),
 ) -> (Nearest, u64, HashSet<PageId>) {
     let sheets: Vec<Sheet> = pages.iter().map(|page| page.sheet.clone()).collect();
     let index = index(&sheets, parts);
@@ -288,7 +300,9 @@ fn find(
         .view_without(&lists, without, People::new([]))
         .unwrap();
     let mut keeper = Keeper::of(pages, 1 + parts * 5);
-    let nearest = view.nearest(query, &mut keeper, filters, wanted).unwrap();
+    let nearest = view
+        .nearest(query, &mut keeper, (filters, left_out), wanted)
+        .unwrap();
     if comments == Comments::Withheld {
         assert_eq!(keeper.asked_for_comments, 0, "the time would tell of them");
     }
@@ -308,12 +322,15 @@ proptest! {
         parts in 1..5_usize,
         told: bool,
         moved in prop::collection::hash_set(0..40_u32, 0..6),
+        left_out in prop::collection::vec(0..3_u32, 0..2),
     ) {
-        let query = QueryVector::of(&numbers(asked)).unwrap();
+        let query = query(asked);
         let comments = if told { Comments::Told } else { Comments::Withheld };
         let asks = (&filters, wanted, comments);
         let is_readable = |page: &Read| {
-            LISTS.contains(&page.sheet.list) && !moved.contains(&page.sheet.number)
+            LISTS.contains(&page.sheet.list)
+                && !moved.contains(&page.sheet.number)
+                && !left_out.contains(&page.sheet.space)
         };
         let mut all = pages;
         for page in &mut all {
@@ -322,10 +339,11 @@ proptest! {
             }
         }
         let readable: Vec<Read> = all.iter().filter(|page| is_readable(page)).cloned().collect();
+        let left_out: Vec<SpaceId> = left_out.iter().map(|space| SpaceId(id(*space))).collect();
         let without = moved.iter().map(|number| PageId(id(*number))).collect();
-        let (found, effort, touched) = find(&all, parts, &query, asks, &without);
+        let (found, effort, touched) = find(&all, parts, &query, asks, (&without, &left_out));
         prop_assert_eq!(&found, &by_hand(&readable, &query, asks));
-        let alone = find(&readable, 1, &query, asks, &HashSet::new());
+        let alone = find(&readable, 1, &query, asks, (&HashSet::new(), &[]));
         prop_assert_eq!((found, effort), (alone.0, alone.1));
         let may = readable.iter().map(|page| PageId(id(page.sheet.number))).collect();
         prop_assert!(touched.is_subset(&may));
@@ -338,7 +356,7 @@ proptest! {
         asked in direction(),
         (filters, wanted) in (filters(), wanted()),
     ) {
-        let query = QueryVector::of(&numbers(asked)).unwrap();
+        let query = query(asked);
         let asks = (&filters, wanted, Comments::Withheld);
         let silent: Vec<Read> = pages.iter().cloned().map(|mut page| {
             page.sheet.comments.clear();
@@ -346,8 +364,8 @@ proptest! {
             page
         }).collect();
         let nobody = HashSet::new();
-        let (found, effort, _) = find(&pages, 1, &query, asks, &nobody);
-        let (expected, as_much, _) = find(&silent, 1, &query, asks, &nobody);
+        let (found, effort, _) = find(&pages, 1, &query, asks, (&nobody, &[]));
+        let (expected, as_much, _) = find(&silent, 1, &query, asks, (&nobody, &[]));
         prop_assert_eq!((found, effort), (expected, as_much));
     }
 }
@@ -365,7 +383,7 @@ fn titles_have_no_meaning_of_their_own() {
         is_copy: false,
         is_unread: false,
     };
-    let query = QueryVector::of(&numbers([1, 0, 0])).unwrap();
+    let query = query([1, 0, 0]);
     let wanted = Nearness {
         least: 0.5,
         pages: 5,
@@ -383,7 +401,7 @@ fn titles_have_no_meaning_of_their_own() {
             1,
             &query,
             asks,
-            &HashSet::new(),
+            (&HashSet::new(), &[]),
         );
         assert_eq!(found.0.pages.len(), count);
     }
@@ -428,7 +446,15 @@ fn passages_are_compared_in_one_place() {
         });
         found.map(|(name, _)| name.as_str()).collect()
     };
-    assert_eq!(files(".cosine("), BTreeSet::from(["index/src/nearest.rs"]));
+    assert_eq!(files(".cosines("), BTreeSet::from(["index/src/nearest.rs"]));
+    // One passage at a time: only for made-up texts, which everybody may read, and where the cosine itself is made.
+    let made_up = BTreeSet::from([
+        "meaning/src/ruler/mod.rs",
+        "meaning/src/vector.rs",
+        "server/src/meaning/sample.rs",
+        "server/src/meaning/trying.rs",
+    ]);
+    assert_eq!(files(".cosine("), made_up);
     // Whoever asks says how near is near, and whom it shows what is near.
     let asks = BTreeSet::from([
         "index/src/lib.rs",

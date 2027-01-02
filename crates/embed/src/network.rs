@@ -4,9 +4,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use rten::{ModelOptions, NodeId, OpRegistry, RunOptions, ThreadPool, Value, op_registry};
-use zettel_meaning::NUMBERS;
 
 use super::graph::{ROWS_INPUT, WEIGHTS};
+
+/// How many numbers this model gives.
+const NUMBERS: usize = 384;
 
 /// The network, and the one thread that it runs on. Opening it uses the threads of `rten` itself, too: see the notes about
 /// what holds in `lib.rs`.

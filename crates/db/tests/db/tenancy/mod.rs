@@ -91,7 +91,9 @@ pub(crate) async fn furnish(db: &TestDb, workspace: &Fixture) -> Result<PageWorl
     let ids = [workspace.id.0.to_string(), pages.root.0.to_string()];
     let meaning = "INSERT INTO page_meaning (workspace_id, page_id, search_version, made_by, of_text, of_comments)
         VALUES ($1::uuid, $2::uuid, gen_random_uuid(), decode(repeat('00', 16), 'hex'), '\\x01', '\\x02')";
-    for statement in [again, meaning] {
+    let done = "INSERT INTO meaning_done (workspace_id, made_by)
+        SELECT workspace_id, made_by FROM page_meaning WHERE workspace_id = $1::uuid AND page_id = $2::uuid";
+    for statement in [again, meaning, done] {
         db.run(statement, &ids.each_ref().map(String::as_str))
             .await?;
     }

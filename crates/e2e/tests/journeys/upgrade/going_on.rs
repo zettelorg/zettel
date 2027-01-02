@@ -13,7 +13,16 @@ use zettel_test_support::{TestDb, until_some};
 use super::Shipped;
 use super::there::There;
 
-/// The mention of the guest in the plan, which every server since 0.1 has left there.
+/// The mention of the guest in the plan, which every server since 0.1 has left there. Up to 0.3.1 nobody was told of any, and
+/// that stays so. That of 0.3.2 still waits for the guest to be let in, which nobody does here.
+const fn of_the_guest(small: Shipped) -> &'static str {
+    match small {
+        Shipped::Tree | Shipped::V0_1 | Shipped::V0_3 | Shipped::V0_3_1 => "quiet t",
+        Shipped::V0_3_2 => "waiting t",
+    }
+}
+
+/// How it is stored: [`of_the_guest`].
 const OLD_MENTION: &str = "SELECT concat_ws(' ', m.state, m.stands) FROM page_mentions m
        JOIN users u ON u.id = m.user_id AND u.email = 'guest-a@example.org'
       WHERE m.page_id = $1::uuid";
@@ -26,23 +35,26 @@ const NOT_QUIET: &str = "SELECT mention_id FROM page_mentions WHERE state <> 'qu
 const TIME_GOES_BY: &str = "UPDATE page_mentions SET due_at = now() WHERE due_at > now()";
 
 impl There<'_> {
-    /// **Nobody is told of what a page had before the upgrade.** The mention is known, and quiet for good.
-    pub(super) async fn old_mentions(&self) -> Result<()> {
+    /// **Nobody is told of what a page had before the upgrade.** The mention is known, and as the older server left it.
+    pub(super) async fn old_mentions(&self, small: Shipped) -> Result<()> {
         let plan = self.page("Plan")?.0.to_string();
         until("the mention in the plan is known", async || {
             Ok(!self.db.texts(OLD_MENTION, &[&plan]).await?.is_empty())
         })
         .await?;
         let known = self.db.texts(OLD_MENTION, &[&plan]).await?;
-        ensure!(known == [Some("quiet t".to_owned())], "{known:?}");
+        ensure!(known == [Some(of_the_guest(small).to_owned())], "{known:?}");
+        // A server of 0.3.2 has told the guest of the one on their own page.
+        let expected = if small < Shipped::V0_3_2 { 0 } else { 2 };
         let told = self.db.texts(NOT_QUIET, &[]).await?;
-        ensure!(told.is_empty(), "somebody is told of {told:?}");
+        ensure!(told.len() == expected, "somebody is told of {told:?}");
         Ok(())
     }
 
     /// The owner writes the plan anew with the old mention in another place, and mentions the member in it. The member is
     /// told, and the guest is not.
-    async fn new_mention(&self) -> Result<()> {
+    async fn new_mention(&self, small: Shipped) -> Result<()> {
+        let loud = self.db.texts(NOT_QUIET, &[]).await?.len();
         let plan = self.page("Plan")?;
         let read = self.owner.call("read_page", &[&plan]);
         let read: serde_json::Value = read.get().await?;
@@ -67,10 +79,10 @@ impl There<'_> {
         })
         .await?;
         ensure!(told.page.page_id == plan, "{told:?}");
-        let loud = self.db.texts(NOT_QUIET, &[]).await?;
-        ensure!(loud.len() == 1, "{loud:?}");
+        let now = self.db.texts(NOT_QUIET, &[]).await?;
+        ensure!(now.len() == loud + 1, "{now:?}");
         let old = self.db.texts(OLD_MENTION, &[&plan.0.to_string()]).await?;
-        ensure!(old == [Some("quiet t".to_owned())], "{old:?}");
+        ensure!(old == [Some(of_the_guest(small).to_owned())], "{old:?}");
         Ok(())
     }
 
@@ -118,18 +130,28 @@ impl There<'_> {
 /// is told on the way.
 #[tokio::test]
 async fn people_go_on_after_an_upgrade_and_hear_of_nothing_old() -> Result<()> {
-    for small in [Shipped::V0_1, Shipped::V0_3, Shipped::V0_3_1] {
+    for small in [
+        Shipped::V0_1,
+        Shipped::V0_3,
+        Shipped::V0_3_1,
+        Shipped::V0_3_2,
+    ] {
         let db = TestDb::left_at(Some(small.last())).await?;
         db.load(small.data()).await?;
         let settings = Settings::new(&db.url())?.set("ZETTEL_SECRET_KEY", shipped::SECRET_KEY);
         let server = settings.start().await?;
         let there = There::new(&server, &db).await?;
-        let gone_on = async {
-            there.old_mentions().await?;
+        let gone_on: Result<()> = async {
+            there.old_mentions(small).await?;
             there.waiting_import().await?;
-            there.new_mention().await
-        };
-        gone_on.await.with_context(|| format!("from {small:?}"))?;
+            there.new_mention(small).await?;
+            if small >= Shipped::V0_3_2 {
+                there.bring_back().await?;
+            }
+            Ok(())
+        }
+        .await;
+        gone_on.with_context(|| format!("from {small:?}"))?;
         server.stop().await?;
         db.close().await?;
     }

@@ -286,7 +286,7 @@ fn result(checked: Checked) -> AiModelResult {
     }
 }
 
-fn failure(broken: Broken) -> AiFailure {
+pub(crate) fn failure(broken: Broken) -> AiFailure {
     AiFailure {
         why: match broken.trouble {
             Trouble::NotReached => AiTrouble::NotReached,
@@ -393,6 +393,7 @@ mod tests {
         let broken = Broken {
             trouble: Trouble::Refused,
             said: Some("no \u{202e}yek".to_owned()),
+            wait: None,
         };
         let said = failure(broken).said.unwrap();
         assert_eq!(said.as_str(), "no ‹U+202E›yek");

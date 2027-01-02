@@ -5,7 +5,7 @@ use std::net::{IpAddr, SocketAddr};
 use anyhow::Result;
 use zettel_db::Db;
 use zettel_fetch_mock::{Internet, Reply};
-use zettel_server::AppState;
+use zettel_server::{AppState, Cpu, Meaning};
 use zettel_test_support::{Seen, TestDb, until, until_seen};
 
 use crate::support::{App, config, fetcher_in};
@@ -24,6 +24,9 @@ const CHANGE_TEXT: [&str; 6] = [
 /// This one asks another server, so it gets an internet with one that has what it asks for.
 const FETCHES: &str = "POST /api/workspaces/{workspace_id}/pages/{page_id}/files/fetch";
 
+/// Needs a server that has search by meaning.
+const TRIES_A_MODEL: &str = "POST /api/admin/meaning/trial";
+
 /// Where that is.
 pub(super) const A_FILE: &str = "http://example.org/notes.txt";
 
@@ -39,6 +42,12 @@ pub(super) async fn app_for(op: &str, db: &TestDb) -> Result<App> {
     if op == FETCHES {
         let state = AppState::new(Db::from_pool(db.pool().clone()), config());
         return Ok(App::with_state(state.with_fetcher(fetcher_in(&internet()))));
+    }
+    if op == TRIES_A_MODEL {
+        let (db, config) = (Db::from_pool(db.pool().clone()), config());
+        let meaning = Meaning::without_a_model(db.clone(), Cpu::default(), &config);
+        let state = AppState::new(db, config);
+        return Ok(App::with_state(state.with_meaning(meaning)));
     }
     if !CHANGE_TEXT.contains(&op) {
         return Ok(App::new(db));

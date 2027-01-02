@@ -16,7 +16,7 @@ use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use zettel_api::PageId;
+use zettel_api::{PageId, SpaceId};
 use zettel_meaning::{OfComments, OfText, Passages as Of, PieceHash, QueryVector};
 
 use crate::bounds::Coverage;
@@ -90,15 +90,16 @@ pub struct Nearest {
 }
 
 impl ReadableView {
-    /// The pages that are nearest to what somebody looks for. Nothing if only titles are to be looked at.
+    /// The pages that are nearest to what somebody looks for. Nothing if only titles are to be looked at. What is in a space of
+    /// `left_out` is as if it were not there: no model reads it, so nobody waits for that.
     pub fn nearest<P: Passages>(
         &self,
         query: &QueryVector,
         passages: &mut P,
-        filters: &Filters,
+        (filters, left_out): (&Filters, &[SpaceId]),
         wanted: Nearness,
     ) -> Result<Nearest, P::Stop> {
-        let pages = self.newest(filters)?;
+        let pages = self.newest(filters, left_out)?;
         let mut found = Found {
             query,
             wanted,
@@ -144,7 +145,11 @@ impl ReadableView {
     }
 
     /// The readable pages that the filters let through, the last edited first, each with the number of its words.
-    fn newest(&self, filters: &Filters) -> Result<Vec<(PageId, u32)>, Broken> {
+    fn newest(
+        &self,
+        filters: &Filters,
+        left_out: &[SpaceId],
+    ) -> Result<Vec<(PageId, u32)>, Broken> {
         match filters.look_in {
             LookIn::Everything => {}
             LookIn::Titles => return Ok(Vec::new()),
@@ -152,7 +157,11 @@ impl ReadableView {
         let mut pages: Vec<(Reverse<Moment>, Key, u32)> = Vec::new();
         reading(|| {
             for segment in &self.segments {
-                let docs = filtered(segment, &self.fields, filters)?;
+                let mut docs = filtered(segment, &self.fields, filters)?;
+                if !left_out.is_empty() {
+                    let spaces: Vec<_> = left_out.iter().map(|space| space.0).collect();
+                    docs.leave_out(&segment.with_any(self.fields.space, &spaces)?);
+                }
                 let columns = &segment.columns;
                 pages.extend(docs.iter().map(|doc| {
                     (
@@ -224,7 +233,7 @@ impl Found<'_> {
             self.nearest.unread += 1;
             return true;
         };
-        self.compared += text.0.len() + comments.map_or(0, |comments| comments.0.len());
+        self.compared += text.len() + comments.map_or(0, Of::len);
         let text = self.best_of(page, text, NearPiece::Text);
         let comment = comments.and_then(|it| self.best_of(page, it, NearPiece::Comment));
         let best = [text, comment].into_iter().flatten().reduce(nearer);
@@ -245,19 +254,18 @@ impl Found<'_> {
         self.has_all_comments
     }
 
-    fn best_of<K>(
+    fn best_of<K: Copy>(
         &self,
         (page, words): (PageId, u32),
         passages: &Of<K>,
         piece: impl Fn(PieceHash<K>) -> NearPiece,
-    ) -> Option<Near>
-    where
-        PieceHash<K>: Copy,
-    {
-        let all = passages.0.iter().map(|passage| Near {
+    ) -> Option<Near> {
+        // Nothing if another model has made them, which whoever keeps them never gives out.
+        let all = self.query.cosines(passages)?;
+        let all = all.map(|(hash, cosine)| Near {
             page,
-            cosine: self.query.cosine(&passage.vector),
-            piece: piece(passage.hash),
+            cosine,
+            piece: piece(hash),
             words,
         });
         all.reduce(nearer)

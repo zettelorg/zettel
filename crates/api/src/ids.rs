@@ -108,6 +108,11 @@ wire_id! {
 }
 
 wire_id! {
+    /// What came of trying a model for search by meaning. The server knows the last one until it starts anew.
+    MeaningTrialId
+}
+
+wire_id! {
     /// A version of a page: an `undo_version_id`, or one of `list_versions`.
     VersionId
 }
@@ -207,6 +212,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     AiConversationId::export_all(config)?;
     AiTurnId::export_all(config)?;
     TextHelpId::export_all(config)?;
+    MeaningTrialId::export_all(config)?;
     PublicLinkId::export_all(config)?;
     ThreadId::export_all(config)?;
     CommentId::export_all(config)?;

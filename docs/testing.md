@@ -181,7 +181,33 @@ mise run fetch:model
 model**, and it says so in a line that begins with `SKIPPED`: the one exception to the rule that there are no skipped tests, for whoever works on something else. If `ZETTEL_MEANING_MODEL` names a folder, the model has to be there, and the tests fail if it is not. All
 other tests of that crate, and those of `crates/meaning`, need no file. Whoever only needs _a_ model for a test takes `MockModel` from `crates/embed-mock`.
 
-`scripts/dev/meaning-reference.py` writes those numbers again, for another revision of the model or with a text more. Its first lines say how to start it.
+### How near is near, for any model
+
+Each model has cosines of its own: what is near for one is far for another. So `crates/meaning/src/ruler` has 39 made-up pages and 102 questions, and a model that somebody wants to use reads them once. From where on a page is near is then as far
+above the questions that no page answers as it is for the model of the server, in their standard deviations, or as far on the way to the right pages, whichever is lower. Only English questions decide.
+
+**This rule was chosen after seeing the 100 questions of the table below.** So the numbers say how it does for these models, and are no proof for one that nobody has tried. That is why
+a model is tried before it is used, and why the page shows what it found. The threshold of the model of the server, .43, is older, and was not chosen with these pages.
+
+The first three columns are of 100 questions about other made-up pages, with what is found by words as well, and of 19 questions that none of them answers. "Right" means that the page is among those that are shown. Words alone find 75.
+
+| Model                | Threshold | Right of 100 | Nonsense of 19 | Ruler: right of 31 | Ruler: wrong in other languages, of 14 |
+| -------------------- | --------- | ------------ | -------------- | ------------------ | -------------------------------------- |
+| of the server        | .430      | 90           | 6              | 14                 | 0                                      |
+| embeddinggemma       | .357      | 95           | 1              | 19                 | 0                                      |
+| mxbai-embed-large    | .568      | 92           | 6              | 26                 | 11                                     |
+| qwen3-embedding:0.6b | .399      | 89           | 2              | 21                 | 2                                      |
+| bge-m3               | .538      | 86           | 1              | 13                 | 0                                      |
+| nomic-embed-text     | .642      | 84           | 1              | 14                 | 5                                      |
+
+With a model whose name says nothing, eight ways to put words in front of a text, or none, are tried with the same questions. One of eight is always a little better by chance, so words are taken only if they find two right pages more than none do.
+
+On 128 questions of an older set they found 83 to 113, and the model of the server 108. For 30 new questions without an answer they showed a page 1 to 8 times, and that one 4 times.
+
+`test:meaning` holds the numbers of this rule to the real model. Everything else about a model of somebody else is tested with `crates/ai-mock`, whose model knows which words go together: it can be exchanged, cut texts off, hang at one of them or be away.
+What is stored of several models is tried with random choices and kills in `crates/server/src/meaning/chaos_tests.rs`.
+
+`scripts/dev/meaning-reference.py` writes the numbers of the official implementation that the tests of `crates/embed` compare with, for another revision of the model or with a text more. It does not measure the table above. Its first lines say how to start it.
 
 ## A backup
 
@@ -227,7 +253,10 @@ row says that its address cannot be copied, and a test of its own gives it a new
 also an address that was kept, an inbox, a conversation with the assistant, a rule that an admin made in the browser, and
 somebody who came by the list of the provider (`upgrade/since_0_3.rs`). From 0.3.1 on there are
 also comments on words, of which some are not on the page any more, a page that came with an own export, and an address of a
-public link that is stored as it is, because the server had no key then (`upgrade/since_0_3_1.rs`). Then they go on: an import that
+public link that is stored as it is, because the server had no key then (`upgrade/since_0_3_1.rs`). From 0.3.2 on
+there are also a database with what was taken out of it, an answer of the assistant, somebody who was told of a mention in a page, a note
+from a folder, what the model behind search by meaning made of each page, and a second secret key
+(`upgrade/since_0_3_2.rs`). Then they go on: an import that
 waited is made, and whoever is mentioned from now on is told, but nobody of what was there before (`upgrade/going_on.rs`).
 
 **What a release owes this test.** Once a release is out, and before the next migration is merged:
@@ -236,7 +265,7 @@ waited is made, and whoever is mentioned from now on is told, but nobody of what
 bash scripts/dev/ship-migrations.sh release
 ```
 
-It needs Docker and takes a few minutes. It writes the checksums of all migrations to `migrations.sha384`, and a data
+It needs Docker, gets [the model](#the-model-behind-search-by-meaning) if it is not there, and takes a few minutes. It writes the checksums of all migrations to `migrations.sha384`, and a data
 file with the name of the last migration. Give that file a variant of `Shipped` in `upgrade.rs`, the last of them,
 run the tests of upgrades (`mise run test:rust:e2e`), and commit the list, the file and the variant together. From then
 on those migrations cannot change, and that file is never made again or edited: it is what a server of that release

@@ -53,7 +53,7 @@ mod vault;
 pub mod verify;
 
 pub use activity::keep_token_reads;
-pub use collab::Collab;
+pub use collab::{Beside, Collab};
 pub use config::{Ai, ByMeaning, Config, Embeds, Mcp, PublicLinks, PublicUrl};
 pub use cpu::{Cpu, CpuPanic, Lane};
 pub use error::ApiError;
@@ -63,7 +63,9 @@ pub use http::{Haste, Hurry, Taking};
 pub use imports::run_imports;
 pub use inbox::tell_of_mentions;
 pub use log_filter::log_filter_from_env;
-pub use meaning::{Meaning, MeaningPlan, MeaningRoom, ModelSource, NotUnderstood};
+pub use meaning::{
+    Asked, Fit, Fits, Meaning, MeaningPlan, NotUnderstood, Outcome, Scan, Stuck, Trial, Unfit, Wish,
+};
 pub use memory::Memory;
 pub use meta::VERSION;
 pub use openapi::{document, openapi_json};

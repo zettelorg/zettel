@@ -20,7 +20,13 @@ import { freeViewName } from "./view-tabs";
 /** Whether the person has set anything for themselves. */
 const isOwn = (own: OwnSetup) => Object.keys(own).length > 0;
 
-const counted = (word: string, count: number) => (count === 0 ? word : `${word} (${count})`);
+/** What a tool is called, with how many there are. Where a row is open beside the table there is room for its sign and the number alone. */
+const counted = (word: string, count: number) => (
+  <>
+    <span className="db-word">{word}</span>
+    {count > 0 && ` (${count})`}
+  </>
+);
 
 /**
  * What somebody has set for themselves is theirs alone until they save it: nobody else's screen changes because one person
@@ -53,8 +59,8 @@ export function OwnBar({ onMade }: { onMade: (view: ViewId) => void }) {
       .finally(() => setSaving(false));
   };
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-sm bg-sunken py-1 pr-1 pl-2.5 text-sm">
-      <p className="mr-auto text-ink-muted">Only you see the rows like this.</p>
+    <div className="db-own flex items-center gap-2 rounded-sm bg-sunken py-1 pr-1 pl-2.5 text-sm">
+      <p className="mr-auto min-w-0 truncate text-ink-muted">Only you see the rows like this.</p>
       <Button size="sm" variant="ghost" onClick={() => setOwn({})}>
         Reset
       </Button>
@@ -106,7 +112,7 @@ export function Toolbar({ filtering, setFiltering }: ToolbarProps) {
   const sorts = own.sorts ?? view.sorts;
   const change = (part: OwnSetup) => setOwn({ ...own, ...part });
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <div className="db-tools flex items-center gap-1">
       <Popover
         open={filtering}
         onOpenChange={setFiltering}
@@ -114,7 +120,7 @@ export function Toolbar({ filtering, setFiltering }: ToolbarProps) {
         title="Filters"
         className="db-panel"
         trigger={
-          <Button variant="ghost" iconStart={<Icon icon={ListFilter} />}>
+          <Button variant="ghost" title="Filter" iconStart={<Icon icon={ListFilter} />}>
             {counted("Filter", tests.length)}
           </Button>
         }
@@ -131,7 +137,7 @@ export function Toolbar({ filtering, setFiltering }: ToolbarProps) {
         title="Order of the rows"
         className="db-panel"
         trigger={
-          <Button variant="ghost" iconStart={<Icon icon={ArrowDownUp} />}>
+          <Button variant="ghost" title="Sort" iconStart={<Icon icon={ArrowDownUp} />}>
             {counted("Sort", sorts.length)}
           </Button>
         }
@@ -140,8 +146,14 @@ export function Toolbar({ filtering, setFiltering }: ToolbarProps) {
       </Popover>
       <ViewMenu />
       {editable && (
-        <Button variant="primary" className="ml-1" iconStart={<Icon icon={Plus} />} onClick={add}>
-          New row
+        <Button
+          variant="primary"
+          title="New row"
+          className="ml-1"
+          iconStart={<Icon icon={Plus} />}
+          onClick={add}
+        >
+          <span className="db-word">New row</span>
         </Button>
       )}
     </div>

@@ -20,6 +20,7 @@ mod usage;
 mod workspace;
 
 pub use asking::{Destination, GoOn, MaySend, Over};
+pub(crate) use connections::connection_of;
 pub use connections::{NewKey, StoredConnection, WantedConnection};
 pub use conversations::{MOST_CONVERSATIONS, StoredConversation};
 pub use end::TurnEnd;

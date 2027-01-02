@@ -13,7 +13,7 @@
 //! let asked = model.query("sick")?;
 //! for piece in cut("ill", []) {
 //!     let Read::Whole(passage) = model.passage(&piece.said())? else { continue };
-//!     assert!(asked.cosine(&passage) > 0.99);
+//!     assert!(asked.cosine(&passage) > Some(0.99));
 //! }
 //! # Ok(())
 //! # }
@@ -26,7 +26,7 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use sha2::{Digest as _, Sha256};
 use zettel_embed::{Embed, NoVector, Read};
-use zettel_meaning::{MadeBy, NUMBERS, PassageVector, QueryVector, Said};
+use zettel_meaning::{MadeBy, PassageVector, QueryVector, Said, Size};
 
 #[derive(Debug)]
 pub struct MockModel {
@@ -121,7 +121,7 @@ impl MockModel {
     fn numbers(&self, text: &str) -> Result<Vec<f32>, NoVector> {
         let text = text.to_lowercase();
         let words = text.split(|c: char| !c.is_alphanumeric());
-        let mut sum = vec![0.0; NUMBERS];
+        let mut sum = vec![0.0; Size::BUILT_IN.numbers()];
         // So that a text without a word has a direction as well.
         sum[0] = 0.01;
         for word in words.filter(|word| !word.is_empty()) {
@@ -149,7 +149,7 @@ fn direction(word: &str) -> impl Iterator<Item = f32> {
 
 impl Embed for MockModel {
     fn made_by(&self) -> MadeBy {
-        MadeBy::model(&[&self.name])
+        MadeBy::model(Size::BUILT_IN, &[&self.name])
     }
 
     fn passage(&self, said: &Said) -> Result<Read, NoVector> {
@@ -161,7 +161,7 @@ impl Embed for MockModel {
         {
             return Ok(Read::TooLong);
         }
-        let passage = PassageVector::of(&self.numbers(&said)?)?;
+        let passage = PassageVector::of(self.made_by(), &self.numbers(&said)?)?;
         Ok(Read::Whole(Box::new(passage)))
     }
 
@@ -169,7 +169,7 @@ impl Embed for MockModel {
         self.queries.fetch_add(1, Ordering::SeqCst);
         let open = self.opened.wait_while(self.is_shut(), |is_shut| *is_shut);
         drop(open);
-        Ok(QueryVector::of(&self.numbers(asked)?)?)
+        Ok(QueryVector::of(self.made_by(), &self.numbers(asked)?)?)
     }
 }
 
@@ -183,7 +183,7 @@ mod tests {
         let piece = cut(title, []).next().unwrap();
         let asked = model.query(asked).unwrap();
         match model.passage(&piece.said()).unwrap() {
-            Read::Whole(passage) => asked.cosine(&passage),
+            Read::Whole(passage) => asked.cosine(&passage).unwrap(),
             Read::TooLong => panic!("a title is short"),
         }
     }

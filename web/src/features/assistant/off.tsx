@@ -54,7 +54,10 @@ export function Off({ why }: { why: AiOff }) {
     case "not_chosen":
       return (
         <Says title="The assistant is not switched on yet">
-          <p>It answers questions from your pages. Nothing is sent anywhere until it is on.</p>
+          <p>
+            It answers questions from your pages. Until it is on, nothing is sent for that. Whether
+            a model reads the pages for search, and where, is in the settings under General.
+          </p>
           {role === "admin" || role === "owner" ? (
             <Link to="/w/$slug/settings/assistant" params={{ slug }} className={way}>
               Switch it on for {name}
@@ -82,7 +85,7 @@ export function Agree({ standing }: { standing: On }) {
       </p>
       <p>
         It reads what you can open yourself, in spaces that are open to the assistant. Nothing is
-        sent before you ask, and your name and email address never are.
+        sent for that before you ask, and your name and email address never are.
       </p>
       {agree.error !== null && <FormError>{refusalWords(agree.error)}</FormError>}
       <Button

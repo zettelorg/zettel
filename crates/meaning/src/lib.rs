@@ -8,9 +8,10 @@
 //! | all that is read of a page, and no more           | [`cut_page`]                        |
 //! | whether a piece says what it said before          | [`Piece::hash`]                     |
 //! | the numbers of a piece, and of what is looked for | [`PassageVector`], [`QueryVector`]  |
-//! | how near the two are                              | [`QueryVector::cosine`]             |
+//! | how near the two are                              | [`QueryVector::cosines`]            |
 //! | what is stored of a page                          | [`Passages`]                        |
 //! | whether it was made as it would be now            | [`MadeBy`]                          |
+//! | how near is near, for a model that nobody knows   | [`ruler`]                           |
 //!
 //! # Pieces
 //!
@@ -30,8 +31,9 @@
 //! show them. A vector is a direction and has no length that means something, so its numbers are stored as one byte
 //! each, the largest as 127.
 //!
-//! Numbers of two models say nothing about each other. So what was stored is only read by whoever says what it was made by
-//! and what makes it now ([`Stored::read`]).
+//! Numbers of two models say nothing about each other, also if there are as many of them. So every vector and every list of
+//! passages has with it what made it ([`MadeBy`]), which says how many numbers there are, and there is no cosine of two that
+//! were made by different ones. What was stored is only read by whoever says what makes it now ([`Stored::read`]).
 //!
 //! Nothing here knows who may read a page.
 
@@ -40,15 +42,16 @@ mod made_by;
 mod page;
 mod passages;
 mod piece;
+pub mod ruler;
 mod split;
 mod vector;
 
 pub use cut::{cut, cut_comment};
-pub use made_by::MadeBy;
+pub use made_by::{MadeBy, Size};
 pub use page::{CutPage, CutPiece, MOST_CHARACTERS, MOST_PIECES, PagePassages, cut_page};
-pub use passages::{Damaged, Passage, Passages, Stored};
+pub use passages::{Damaged, OfAnotherModel, Passages, Stored};
 pub use piece::{Kind, OfComments, OfText, Piece, PieceHash, Said};
-pub use vector::{NUMBERS, NoDirection, PassageVector, QueryVector};
+pub use vector::{NoDirection, PassageVector, QueryVector};
 
 /// The version of how a page is cut.
 ///

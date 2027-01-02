@@ -2,8 +2,8 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import type { AiStanding, Space, WorkspaceRole } from "@/api/types";
-import { mockApi, type MockHandlers } from "@/test/api-mock";
+import type { AiStanding, MeaningInfo, Space, WorkspaceRole } from "@/api/types";
+import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
 import { listOf } from "@/test/lists";
 import { aSpace } from "@/test/pages";
@@ -114,7 +114,7 @@ describe("the assistant of a workspace", () => {
       },
     });
     const agreement = await screen.findByRole("region", { name: "Your agreement" });
-    expect(agreement).toHaveTextContent("Until you agree, nothing of yours goes there.");
+    expect(agreement).toHaveTextContent("Until you agree, nothing of yours goes there for that.");
     expect(screen.queryByRole("region", { name: "In this workspace" })).not.toBeInTheDocument();
     await user.click(within(agreement).getByRole("button", { name: "I agree" }));
     expect(await within(agreement).findByRole("button", { name: "Take it back" })).toBeVisible();
@@ -193,6 +193,64 @@ describe("the spaces it may read", () => {
     await user.click(within(question).getByRole("button", { name: "Open to the assistant" }));
     expect(await screen.findByRole("button", { name: "Close Ana" })).toBeInTheDocument();
     expect(sent).toEqual([{ assistant: "open" }]);
+  });
+
+  it("says where the pages go at once if a model of somebody else reads them for search", async () => {
+    const { user } = open("member", {
+      [SPACES]: () => listOf([mine, team]),
+      "GET /api/workspaces/{workspace_id}/search/meaning": () => ({
+        read_by: "another_computer",
+        destination: cloud,
+        model: "bge-m3",
+      }),
+    });
+    await waitFor(async () =>
+      expect(await row("Ana")).toHaveTextContent("Search finds words only"),
+    );
+    expect(await row("Engineering")).not.toHaveTextContent("words only");
+    await user.click(screen.getByRole("button", { name: "Open Ana" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "The text of all its pages also goes to api.example.org at once",
+    );
+  });
+
+  it("asks where the pages go at the moment when somebody opens a space, and says if nobody knows", async () => {
+    let answer: MeaningInfo | null = { read_by: "this_server" };
+    const { user } = open("member", {
+      [SPACES]: () => listOf([mine]),
+      "GET /api/workspaces/{workspace_id}/search/meaning": () =>
+        answer ?? apiFailure("unavailable"),
+    });
+    const button = await screen.findByRole("button", { name: "Open Ana" });
+    // An admin of the server has chosen a model since the page was drawn.
+    answer = { read_by: "another_computer", destination: cloud, model: "bge-m3" };
+    await user.click(button);
+    let question = await screen.findByRole("alertdialog");
+    expect(question).toHaveTextContent("also goes to api.example.org at once");
+    await user.click(within(question).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+    answer = null;
+    await user.click(screen.getByRole("button", { name: "Open Ana" }));
+    question = await screen.findByRole("alertdialog");
+    expect(question).toHaveTextContent("could not be found out");
+  });
+
+  it("says at once when the pages go to another place for search", async () => {
+    const sockets = mockSockets();
+    let meaning: MeaningInfo = { read_by: "this_server" };
+    open("member", {
+      [SPACES]: () => listOf([mine]),
+      "GET /api/workspaces/{workspace_id}/search/meaning": () => meaning,
+    });
+    expect(await row("Ana")).not.toHaveTextContent("words only");
+    meaning = { read_by: "another_computer", destination: cloud, model: "bge-m3" };
+    for (const socket of workspaceSockets(sockets)) {
+      act(() => socket.deliver({ type: "workspace_changed" }));
+    }
+    await waitFor(async () =>
+      expect(await row("Ana")).toHaveTextContent("Search finds words only"),
+    );
   });
 
   it("says before a team space is opened that a page is read for whoever can open that page", async () => {

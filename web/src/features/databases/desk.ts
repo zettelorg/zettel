@@ -14,7 +14,16 @@ import type {
 } from "@/api/types";
 import { type CellAt, type Change, type ColumnId, TITLE, ValueWrites } from "@/features/properties";
 
-import { byPage, inParts, type MoveTo, newId, notMade, textOf, withValues } from "./desk-parts";
+import {
+  byPage,
+  holdTab,
+  inParts,
+  type MoveTo,
+  newId,
+  notMade,
+  textOf,
+  withValues,
+} from "./desk-parts";
 import { History, type Step, type Undone } from "./history";
 import type { Requests } from "./requests";
 import { RowNames } from "./row-names";
@@ -221,6 +230,7 @@ export class Desk {
         this.history.add(this.#steps.place(page, was, `the place of “${name || "Untitled"}”`), at);
     });
     this.#moved = sent.catch(() => undefined);
+    holdTab(sent, this.#database.id, row.title);
     try {
       await this.#do(sent);
       await sheet.rows.settled();

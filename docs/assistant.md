@@ -52,13 +52,13 @@ There is no such button on a server or in a workspace that has no assistant. The
 
 ## Who decides what
 
-| Who                      | What they decide                                                                              |
-| ------------------------ | --------------------------------------------------------------------------------------------- |
-| Server admin             | Which providers there are, with which key and which models, and which workspaces may use them |
-| Admin of a workspace     | Whether the workspace has the assistant, and which of these models it uses                    |
-| Full access to a space   | Whether the assistant may read that space                                                     |
-| Owner of a private space | The same for that one, and nobody else can                                                    |
-| Everybody                | Whether anything of theirs is sent. Nothing is before they have agreed                        |
+| Who                      | What they decide                                                                                                                                                                                |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server admin             | Which providers there are, with which key and which models, and which workspaces may use them. Alone, also whether [a model of somebody else reads the pages for search](#what-a-provider-gets) |
+| Admin of a workspace     | Whether the workspace has the assistant, and which of these models it uses                                                                                                                      |
+| Full access to a space   | Whether the assistant may read that space, and with it such a model for search                                                                                                                  |
+| Owner of a private space | The same for that one, and nobody else can                                                                                                                                                      |
+| Everybody                | Whether anything of theirs is sent for the assistant. Nothing is before they have agreed. For search nobody is asked                                                                            |
 
 **Only a server admin enters an address.** The server connects to it from inside your network, so whoever enters one could have it reach machines that they
 cannot reach themselves. For the same reason the admins of a workspace see where the text goes, but not the whole address.
@@ -183,7 +183,10 @@ again. The log of the workspace has a line for each of these, and for a move to 
 - When a server admin checks a connection: made-up text, and nothing of your notes.
 - The name `zettel`. Nothing about the machine that the server runs on, and nobody's name or email address.
 
-Nothing else is ever sent: no page is read in the background, and opening the panel or the card, or marking a text, asks nobody.
+For the assistant nothing else is ever sent: no page is read in the background, and opening the panel or the card, or marking a text, asks nobody.
+
+A server admin can use a connection for something else: to have [a model of their own read all pages for search](configuration.md#a-model-of-your-own). Then the text of every page in an open space goes there in the background, with what people say about it in comments, and whatever anybody searches for, whether
+they have agreed to the assistant or not. A closed space stays out of that as well. **Settings**, then **General**, says whether it is so, and where the text goes. A guest is told that it goes to another computer, and not to which.
 
 **What pages say to the model.** Somebody could write a page that tells the model what to do. It can do nothing but read what you can read, and its answer is shown
 as text: a link or a picture that it writes is there as characters, and your browser loads nothing from it. What is listed as a source was read by the server, whatever

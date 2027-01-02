@@ -19,32 +19,30 @@ use std::time::Duration;
 use tokio::time::{Instant, timeout};
 use zettel_api::{MeaningState, PageId, SearchHit, SearchResponse, UserId, WorkspaceId};
 use zettel_db::Scope;
+use zettel_db::meaning::ReadSpaces;
 use zettel_db::search::FoundPage;
 use zettel_index::{
     Coverage, Filters, Index, Kept, Near, NearPiece, Nearest, Nearness, Passages, People,
     ReadableLists,
 };
-use zettel_meaning::{OfComments, OfText, QueryVector};
+use zettel_meaning::{OfComments, OfText};
 
 use super::look::{Look, Stop};
 use super::passage::{Similar, hit};
 use super::wanted::Wanted;
 use crate::app_error::AppError;
 use crate::cpu::{Asking, InVain};
-use crate::meaning::{Meaning, NotUnderstood};
+use crate::meaning::{Asked, Meaning, NotUnderstood};
 use crate::{AppState, Lane};
 
 /// How long a search waits for this in all, when it has nothing else to wait for.
 const PATIENCE: Duration = Duration::from_millis(500);
-/// The least cosine of a page that says something similar. It was chosen by a hundred questions about made-up pages, and
-/// belongs to the model.
-const LEAST: f32 = 0.43;
 /// How many pages are taken to choose from. Some have all of the words, and are left out here.
 const NEAREST: usize = 50;
 
 /// What the question means.
 pub(super) struct Meant {
-    query: Result<Arc<QueryVector>, MeaningState>,
+    query: Result<Arc<Asked>, MeaningState>,
     /// One for the whole search, however often it begins again.
     pub(super) left: Patience,
 }
@@ -78,34 +76,47 @@ impl Patience {
 
 impl Meant {
     /// The question as numbers, or why there are none.
-    pub(super) fn query(&self) -> Result<Arc<QueryVector>, MeaningState> {
+    pub(super) fn query(&self) -> Result<Arc<Asked>, MeaningState> {
         self.query.clone()
     }
 }
 
 /// Has a model read what somebody looks for.
-pub(super) async fn read(state: &AppState, asker: UserId, wanted: &Wanted) -> Meant {
+pub(super) async fn read(
+    state: &AppState,
+    (asker, workspace): (UserId, WorkspaceId),
+    wanted: &Wanted,
+) -> Meant {
     let mut left = Patience(PATIENCE);
-    let query = understand(state, (asker, wanted), &mut left).await;
+    let query = understand(state, (asker, workspace, wanted), &mut left).await;
     let query = query.map(Arc::new);
     Meant { query, left }
 }
 
 async fn understand(
     state: &AppState,
-    (asker, wanted): (UserId, &Wanted),
+    (asker, workspace, wanted): (UserId, WorkspaceId, &Wanted),
     left: &mut Patience,
-) -> Result<QueryVector, MeaningState> {
+) -> Result<Asked, MeaningState> {
     let meaning = state.meaning().filter(|meaning| !meaning.is_off());
     let meaning = meaning.ok_or(MeaningState::Off)?;
     if let Some(state) = wanted.not_by_meaning() {
         return Err(state);
     }
-    match left.wait(meaning.query(asker, wanted.text.clone())).await {
+    let query = meaning.query(asker, workspace, wanted.text.clone());
+    match left.wait(query).await {
         Some(Ok(query)) => Ok(query),
         None => Err(MeaningState::Busy),
         Some(Err(NotUnderstood::TooMany)) => Err(MeaningState::Busy),
-        Some(Err(NotUnderstood::NotReady)) => Err(MeaningState::Building),
+        Some(Err(NotUnderstood::NotReady | NotUnderstood::NotWanted)) => {
+            Err(MeaningState::Building)
+        }
+        Some(Err(NotUnderstood::Away)) => Err(MeaningState::Busy),
+        // What a provider says can have the question in it.
+        Some(Err(NotUnderstood::Stuck(stuck))) => {
+            tracing::warn!(error = %stuck, "the model of somebody else does not read a question");
+            Err(MeaningState::Busy)
+        }
         Some(Err(error)) => {
             tracing::warn!(?error, "nobody knows what a search means");
             Err(MeaningState::Busy)
@@ -170,7 +181,7 @@ impl InView {
 pub(super) async fn nearby(
     state: &AppState,
     workspace: WorkspaceId,
-    query: Result<Arc<QueryVector>, MeaningState>,
+    query: Result<Arc<Asked>, MeaningState>,
     view: InView,
 ) -> Nearby {
     let query = match query {
@@ -180,6 +191,7 @@ pub(super) async fn nearby(
     let Some(meaning) = state.meaning() else {
         return MeaningState::Off.into();
     };
+    let is_of_before = query.is_of_before;
     let nearest = compare(state, meaning, workspace, (query, view)).await;
     let Nearest {
         pages,
@@ -196,7 +208,7 @@ pub(super) async fn nearby(
     };
     let state = match coverage {
         Coverage::InPart => MeaningState::InPart,
-        Coverage::Whole if unread > 0 => MeaningState::Building,
+        Coverage::Whole if unread > 0 || is_of_before => MeaningState::Building,
         Coverage::Whole => MeaningState::Ready,
     };
     Nearby { pages, state }
@@ -206,16 +218,21 @@ async fn compare(
     state: &AppState,
     meaning: &Meaning,
     workspace: WorkspaceId,
-    (query, view): (Arc<QueryVector>, InView),
+    (query, view): (Arc<Asked>, InView),
 ) -> Result<Result<Nearest, Stop>, AppError> {
     let (texts, comments) = meaning.compares();
     let wanted = Nearness {
-        least: LEAST,
+        least: query.least,
         pages: NEAREST,
         texts,
         comments,
     };
-    let scan = &meaning.scan(workspace);
+    // They are left out here, and not among what is read: whoever asks is told that everything was read that can be.
+    let left_out = match query.spaces {
+        ReadSpaces::All => Vec::new(),
+        ReadSpaces::OpenToAi => state.db().spaces_closed_to_ai(workspace).await?,
+    };
+    let scan = &meaning.scan(workspace, query.made_by);
     let cpu = &state.search().shared.cpu;
     cpu.converse(
         Lane::Search,
@@ -228,7 +245,8 @@ async fn compare(
                 filters,
             } = view;
             let view = index.view_without(&lists, &moved, people)?;
-            view.nearest(&query, &mut Numbers(asking), &filters, wanted)
+            let pages = (&filters, left_out.as_slice());
+            view.nearest(&query.vector, &mut Numbers(asking), pages, wanted)
         },
         |question| async move {
             let answer = match question {

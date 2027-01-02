@@ -104,6 +104,16 @@ describe("what the audit log says", () => {
     ["ai_connection_key_changed", "Claude", "Ana changed the key of the connection Claude."],
     ["ai_connection_deleted", "Claude", "Ana deleted the connection Claude."],
     [
+      "meaning_model_chosen",
+      "bge-m3 (http://ollama:11434)",
+      "Ana chose bge-m3 (http://ollama:11434) for search by meaning: the text of pages goes there.",
+    ],
+    [
+      "meaning_model_built_in",
+      null,
+      "Ana chose the model of this server for search by meaning: nothing leaves it.",
+    ],
+    [
       "assistant_switched_on",
       "large (https://api.example.org)",
       "Ana switched the assistant on. It uses large (https://api.example.org).",
@@ -210,7 +220,7 @@ describe("what the audit log says", () => {
   it("has a case above for every action there is", () => {
     // The compiler keeps `sentences` complete. This number keeps the table above complete: with
     // a new action, add its case there and count again.
-    expect(Object.keys(sentences)).toHaveLength(81);
+    expect(Object.keys(sentences)).toHaveLength(83);
   });
 
   it.each<[AuditAction, string | null, string | null, string]>([

@@ -362,6 +362,43 @@ async fn whoever_is_told_to_ask_again_gets_the_file_that_came_meanwhile() -> Res
     web.close().await
 }
 
+/// The file has come and is being stored when somebody has waited long enough. What they hear is what the server knows, and not
+/// that nobody knows whether their change was made.
+#[tokio::test]
+async fn whoever_waits_while_the_file_is_stored_hears_that_it_is_coming() -> Result<()> {
+    let web = Web::new(|_| Reply::ok("text/plain", b"notes")).await?;
+    let (member, page) = (&web.world.a.member, web.pages.child);
+    web.db.shut_door().await?;
+    for sql in [
+        "CREATE FUNCTION wait_to_store() RETURNS trigger LANGUAGE plpgsql
+         AS $$ BEGIN PERFORM wait_at_door(); RETURN NEW; END $$",
+        "CREATE TRIGGER wait_to_store BEFORE INSERT ON files
+         FOR EACH ROW EXECUTE FUNCTION wait_to_store()",
+    ] {
+        web.db.run(sql, &[]).await?;
+    }
+    let (body, key) = (
+        json!({ "url": "http://example.org/1.txt" }),
+        ChangeKey::generate(),
+    );
+    let ask = async || web.fetch(member, page, &body, key).await;
+    let meanwhile = async {
+        web.db.until_at_door(1).await?;
+        let told = ask().await?;
+        web.db.open_door().await?;
+        anyhow::Ok(told)
+    };
+    let (first, told) = tokio::try_join!(ask(), meanwhile)?;
+    assert_eq!(told.refused_as()?, (429, ApiErrorCode::StillFetching));
+    let first = first.json::<UploadedFile>()?;
+    let again = ask().await?;
+    assert_eq!(again.refused_as()?, (409, ApiErrorCode::AlreadyDone));
+    let made = Some(Made::File { file_id: first.id });
+    assert_eq!(again.error()?.made, made);
+    assert_eq!(web.files(page).await?.len(), 1);
+    web.close().await
+}
+
 /// Three servers that say nothing keep the places for fetches. The files that somebody sends have others.
 #[tokio::test]
 async fn slow_servers_keep_nobody_from_uploading() -> Result<()> {

@@ -12,12 +12,15 @@ admin list-accounts
 admin list-all-workspaces
 admin list-instance-audit [--after <ID>] [--limit <LIMIT>]
 admin list-sso-rules
+admin meaning-overview
 admin preview-sso-rules --edit <add|change|remove> [--effect <add|follow>] [--role <admin|member|guest>] [--rule.gives <workspace|group>] [--rule.group <GROUP>] [--rule.workspace <WORKSPACE>] [--rule.effect <add|follow>] [--rule.fills <FILLS>] [--rule.make <MAKE> | --no-rule.make] [--rule.role <admin|member|guest>] [--rule-id <RULE>]
 admin preview-use
 admin remove-scim-access
 admin scim-settings
+admin set-meaning-model [--origin <ORIGIN>] --reader <built_in|tried> [--trial-id <TRIAL>]
 admin sso-overview
 admin start-assistant-check <CONNECTION> (--model <MODEL> | --no-model)
+admin start-meaning-trial [--before-page <BEFORE_PAGE>] [--before-question <BEFORE_QUESTION>] --connection-id <CONNECTION> --model <MODEL> [--numbers <NUMBERS>]
 assistant cancel-text-help <PAGE> <HELP>
 assistant cancel-turn <CONVERSATION> <TURN>
 assistant confirm --origin <ORIGIN>
@@ -137,6 +140,7 @@ properties list
 properties list-page <PAGE>
 properties restore <PROPERTY>
 properties restore-option <PROPERTY> <OPTION>
+search meaning-info
 search rebuild
 search state
 server health

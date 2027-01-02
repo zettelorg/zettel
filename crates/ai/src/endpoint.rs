@@ -131,6 +131,29 @@ impl Endpoint {
         in_time(WHOLE_CHAT, self.say(chat, hear)).await
     }
 
+    /// What these texts mean to a model for that, as numbers: one list for each text, in their order. All lists are of one length.
+    /// `size` only asks for that length: a provider can ignore it, so whoever needs it compares. `None` leaves it to the model: many
+    /// refuse to be asked. It takes no longer than `limit`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the provider does not answer so, and [`Trouble::BadAnswer`] for one that is spoken to in another way: none of
+    /// those has such a model.
+    pub async fn vectors(
+        &self,
+        model: &str,
+        texts: &[String],
+        size: Option<usize>,
+        limit: Duration,
+    ) -> Result<Vec<Vec<f32>>, Broken> {
+        match &self.0 {
+            Spoken::Claude(_) => Err(Trouble::BadAnswer.into()),
+            Spoken::Compatible(compatible) => {
+                in_time(limit, compatible.vectors(model, texts, size)).await
+            }
+        }
+    }
+
     async fn say(
         &self,
         chat: &Chat<'_>,

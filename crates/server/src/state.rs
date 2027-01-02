@@ -9,6 +9,7 @@ use zettel_db::{Db, NewWorkspaceRules};
 use zettel_fetch::Fetcher;
 
 use crate::activity::ReadCounts;
+use crate::app_error::AppError;
 use crate::assistant::Assistant;
 use crate::auth::{PasswordHasher, SessionCookie};
 use crate::collab::Collab;
@@ -285,6 +286,20 @@ impl AppState {
     #[must_use]
     pub fn shutdown(&self) -> &CancellationToken {
         &self.parts.shutdown
+    }
+
+    /// Does all of `work`, also if whoever asked for it goes away meanwhile: for a change that something has to follow once it
+    /// is stored. What waits for the last sockets when the server stops waits for this as well.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `work` panics.
+    pub(crate) async fn to_its_end<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = T> + Send + 'static,
+    ) -> Result<T, AppError> {
+        let done = self.sockets().spawn(work).await;
+        done.map_err(|error| AppError::Internal(error.into()))
     }
 
     /// Tasks that serve upgraded connections, which axum does not wait for.

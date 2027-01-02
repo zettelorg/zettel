@@ -35,6 +35,22 @@ describe("the list of spaces", () => {
     expect(await row("Private")).toHaveTextContent("Your private space");
   });
 
+  it("says where search finds words only, because a model of somebody else reads the others", async () => {
+    const { api } = serveSpaces("owner", [general, { ...ops, assistant: "closed" }]);
+    api.mock({
+      [`GET ${W}/search/meaning`]: () => ({
+        read_by: "another_computer",
+        destination: { origin: "http://192.168.1.20:11434", place: "own_network" },
+        model: "bge-m3",
+      }),
+    });
+    renderApp(path);
+    await waitFor(async () =>
+      expect(await row("Ops")).toHaveTextContent("so search finds words only in it"),
+    );
+    expect(await row("General")).not.toHaveTextContent("words only");
+  });
+
   it("offers each space only what can be done with it", async () => {
     const user = userEvent.setup();
     serveSpaces("owner");

@@ -192,6 +192,9 @@ pub(crate) async fn set_assistant_settings(
 
 /// Opens a space to the assistant, or closes it, for everybody who can open the space.
 ///
+/// The same decides whether a model that an admin of the server has chosen for search by meaning reads the pages of the space.
+/// Nobody else is asked about that.
+///
 /// `conflict`: somebody else's private space. Only its owner decides about that.
 #[utoipa::path(
     put,
@@ -220,9 +223,17 @@ pub(crate) async fn set_space_assistant(
     PathParams(SpacePath { space_id }): PathParams<SpacePath>,
     Body(SpaceAssistantInput { assistant }): Body<SpaceAssistantInput>,
 ) -> Result<Json<Space>, AppError> {
-    let space = state
-        .db()
-        .set_space_assistant(&scope, space_id, assistant)
-        .await?;
-    Ok(Json(space))
+    let changing = state.clone();
+    let work = async move {
+        let space = changing
+            .db()
+            .set_space_assistant(&scope, space_id, assistant);
+        let space = space.await;
+        // A model of somebody else reads what is open to the assistant. Also if nobody knows whether it was stored.
+        if let Some(meaning) = changing.meaning() {
+            meaning.look_again(scope.workspace_id());
+        }
+        space
+    };
+    Ok(Json(state.to_its_end(work).await??))
 }

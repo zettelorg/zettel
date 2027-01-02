@@ -3,6 +3,9 @@
 //! It is set aside before the open pages get theirs (`collab/memory`), so nobody is promised the same twice. The model takes
 //! most of it, however few pages there are. The rest is for the numbers of pages that somebody searches among.
 //!
+//! A model of somebody else takes no memory here. While that one reads, the open pages have it, and it goes to and fro
+//! when an admin of the server chooses another model (`chosen.rs`).
+//!
 //! The open pages alone do without it, and keep at least half of what they would have. How large a page can be, and what
 //! whoever writes the search index has, stays as it is.
 
@@ -22,13 +25,18 @@ const LEAST_CACHE: usize = 16 * MIB;
 const CACHE_SHARE: usize = 32;
 const SHARE: usize = 4;
 
-/// The memory that search by meaning has set aside for the numbers of pages, beside that of the model.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MeaningRoom {
+/// Where somebody else's model reads, nothing but the numbers of pages is in memory, so there is room for more of them.
+const CACHE_SHARE_OF_THEIRS: usize = 16;
+
+/// The memory for search by meaning as long as one model reads: for the numbers of pages, and for the model that comes with the
+/// server if it is that one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct MeaningRoom {
+    model: usize,
     cache: usize,
 }
 
-/// This server has too little memory for search by meaning.
+/// This server has too little memory for the model that comes with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct TooLittle {
     /// What `ZETTEL_MEMORY` has to be at least.
@@ -39,7 +47,7 @@ impl MeaningRoom {
     /// What the model needs, whatever else there is.
     const MODEL: usize = Model::MEMORY.open + Model::MEMORY.text;
 
-    fn of(memory: Memory) -> Result<Self, TooLittle> {
+    fn with_model(memory: Memory) -> Result<Self, TooLittle> {
         let most = memory.bytes() / SHARE;
         let cache = most.saturating_sub(Self::MODEL);
         let cache = cache.min((memory.bytes() / CACHE_SHARE).max(LEAST_CACHE));
@@ -49,15 +57,47 @@ impl MeaningRoom {
                 needed: Memory::from_mib(needed.div_ceil(MIB)),
             });
         }
-        Ok(Self { cache })
+        Ok(Self {
+            model: Self::MODEL,
+            cache,
+        })
     }
 
-    pub(super) fn cache(&self) -> usize {
+    fn without_model(memory: Memory) -> Self {
+        let cache = (memory.bytes() / CACHE_SHARE_OF_THEIRS).max(LEAST_CACHE);
+        Self {
+            model: 0,
+            cache: cache.min(memory.bytes() / SHARE),
+        }
+    }
+
+    pub(super) fn cache(self) -> usize {
         self.cache
     }
 
-    pub(super) fn for_tests(cache: usize) -> Self {
-        Self { cache }
+    pub(super) fn bytes(self) -> usize {
+        self.model + self.cache
+    }
+}
+
+/// What there is to divide.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum MeaningMemory {
+    Of(Memory),
+    /// A test has so many bytes for the numbers of pages.
+    Fixed(usize),
+}
+
+impl MeaningMemory {
+    pub(super) fn room(self, with_model: bool) -> MeaningRoom {
+        match self {
+            Self::Of(memory) if with_model => {
+                let room = MeaningRoom::with_model(memory);
+                room.unwrap_or_else(|_too_little| MeaningRoom::without_model(memory))
+            }
+            Self::Of(memory) => MeaningRoom::without_model(memory),
+            Self::Fixed(cache) => MeaningRoom { model: 0, cache },
+        }
     }
 }
 
@@ -65,7 +105,12 @@ impl MeaningRoom {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MeaningPlan {
     Off,
-    On { room: MeaningRoom, folder: PathBuf },
+    /// `folder` has the model that comes with the server, if that can be used here. An admin of the server can choose another
+    /// one either way.
+    On {
+        memory: Memory,
+        folder: Option<PathBuf>,
+    },
 }
 
 impl MeaningPlan {
@@ -77,50 +122,57 @@ impl MeaningPlan {
             ByMeaning::On => true,
             ByMeaning::WherePossible => false,
         };
-        match (Self::find(config), is_asked_for) {
-            (Ok(plan), true) => plan,
-            (Ok(plan), false) => {
-                let mib = plan.memory() / MIB;
+        let folder = match (Self::find(config), is_asked_for) {
+            (Ok(folder), true) => Some(folder),
+            (Ok(folder), false) => {
                 tracing::info!(
-                    mib,
-                    "a model on this server reads the pages for search by meaning, and nothing leaves the server. ZETTEL_MEANING=off turns it off"
+                    "there is a model on this server for search by meaning. ZETTEL_MEANING=off turns it off"
                 );
-                plan
+                Some(folder)
             }
             // Nobody has asked for a model: one that is not there is no news.
-            (Err(NotPossible::NoFolder), false) => Self::Off,
+            (Err(NotPossible::NoFolder), false) => None,
             (Err(error), false) => {
                 tracing::warn!(
-                    "there is no search by meaning: {error}. Search finds words only. ZETTEL_MEANING=off ends this line"
+                    "there is no search by meaning: {error}. Search finds words only, unless an admin of the server has \
+                     chosen another model. ZETTEL_MEANING=off ends this line"
                 );
-                Self::Off
+                None
             }
             (Err(error), true) => {
-                tracing::error!("ZETTEL_MEANING is on, and {error}. Search finds words only");
-                Self::Off
+                tracing::error!(
+                    "ZETTEL_MEANING is on, and {error}. Search finds words only, unless an admin of the server has chosen \
+                     another model"
+                );
+                None
             }
-        }
+        };
+        let memory = config.memory;
+        Self::On { memory, folder }
     }
 
-    fn find(config: &Config) -> Result<Self, NotPossible> {
+    fn find(config: &Config) -> Result<PathBuf, NotPossible> {
         let folder = config.meaning_model.clone().ok_or(NotPossible::NoFolder)?;
         look_in(&folder).map_err(|error| NotPossible::NoModel {
             place: folder.display().to_string(),
             error: format!("{:#}", anyhow::Error::from(error)),
         })?;
-        let room = MeaningRoom::of(config.memory);
-        let room = room.map_err(|TooLittle { needed }| NotPossible::TooLittle {
+        let room = MeaningRoom::with_model(config.memory);
+        room.map_err(|TooLittle { needed }| NotPossible::TooLittle {
             has: config.memory.bytes() / MIB,
             needed: needed.bytes() / MIB,
         })?;
-        Ok(Self::On { room, folder })
+        Ok(folder)
     }
 
-    /// What it sets aside, in bytes.
+    /// What it sets aside before anybody knows which model reads, in bytes.
     pub(crate) fn memory(&self) -> usize {
         match self {
-            Self::Off => 0,
-            Self::On { room, .. } => MeaningRoom::MODEL + room.cache,
+            Self::Off | Self::On { folder: None, .. } => 0,
+            Self::On {
+                memory,
+                folder: Some(_),
+            } => MeaningMemory::Of(*memory).room(true).bytes(),
         }
     }
 }
@@ -145,14 +197,25 @@ mod tests {
     #[test]
     fn it_takes_a_quarter_of_the_memory_at_most() {
         for (mib, cache) in [(640, 16), (704, 22), (1024, 32), (4096, 128)] {
-            let room = MeaningRoom::of(Memory::from_mib(mib)).unwrap();
+            let room = MeaningRoom::with_model(Memory::from_mib(mib)).unwrap();
             assert_eq!(room.cache() / MIB, cache, "{mib}");
-            assert!(room.cache() + MeaningRoom::MODEL <= mib * MIB / 4);
+            assert!(room.bytes() <= mib * MIB / 4);
         }
         for mib in [256, 639] {
-            let TooLittle { needed } = MeaningRoom::of(Memory::from_mib(mib)).unwrap_err();
+            let TooLittle { needed } = MeaningRoom::with_model(Memory::from_mib(mib)).unwrap_err();
             assert_eq!(needed, Memory::from_mib(640));
         }
+    }
+
+    /// The memory of the model goes back to the open pages, and there is room for twice as many pages to search among.
+    #[test]
+    fn a_model_of_somebody_else_takes_none() {
+        for (mib, cache) in [(64, 16), (256, 16), (512, 32), (1024, 64), (4096, 256)] {
+            let room = MeaningMemory::Of(Memory::from_mib(mib)).room(false);
+            assert_eq!((room.cache() / MIB, room.bytes() / MIB), (cache, cache));
+        }
+        let with = |mib| MeaningMemory::Of(Memory::from_mib(mib)).room(true).bytes() / MIB;
+        assert_eq!((with(256), with(1024)), (16, 176));
     }
 
     /// Whoever has no model gets words, and keeps the memory.
@@ -175,8 +238,10 @@ mod tests {
         ] {
             assert_eq!(MeaningPlan::of(&config).memory(), 0);
         }
-        let room = MeaningRoom::for_tests(16 * MIB);
-        let folder = PathBuf::new();
-        assert_eq!(MeaningPlan::On { room, folder }.memory(), 160 * MIB);
+        let plan = MeaningPlan::On {
+            memory: Memory::from_mib(640),
+            folder: folder.map(PathBuf::from),
+        };
+        assert_eq!(plan.memory(), 160 * MIB);
     }
 }

@@ -260,4 +260,5 @@ export const settingsScreens: readonly Screen[] = [
     name: "a new connection",
     open: dialogOf("New connection"),
   },
+  { route: "/admin/meaning" },
 ];

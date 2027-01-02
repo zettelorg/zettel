@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import type { WorkspaceRole } from "@/api/types";
+import { keys } from "@/api/keys";
+import type { MeaningInfo, WorkspaceRole } from "@/api/types";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { aWorkspace, signedIn } from "@/test/people";
@@ -30,6 +31,93 @@ describe("the export", () => {
       expect(html).toHaveAttribute("href", `${address}?format=html`);
     },
   );
+});
+
+describe("where the text of the pages goes for search by meaning", () => {
+  const MEANING = `GET ${W}/search/meaning` as const;
+
+  it("is told with the address, and asked for anew each time", async () => {
+    const api = mockApi({
+      "GET /api/session": () => anaAs("member"),
+      [MEANING]: () => ({
+        read_by: "another_computer",
+        destination: { origin: "https://api.example.org", place: "outside" },
+        model: "bge-m3",
+      }),
+    });
+    const app = { user: userEvent.setup(), ...renderApp(path) };
+    const section = await screen.findByRole("region", { name: "Search by meaning" });
+    expect(section).toHaveTextContent(
+      "goes to api.example.org, to the model bge-m3. So does what people say about these pages, and whatever anybody searches for. That is outside of this server",
+    );
+    expect(section).toHaveTextContent("In a space that is closed to the assistant, search finds");
+    const { user, router } = app;
+    await user.click(screen.getByRole("link", { name: "Members" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/members$/));
+    await user.click(screen.getByRole("link", { name: "General" }));
+    await waitFor(() => expect(api.calls(MEANING)).toHaveLength(2));
+  });
+
+  it("is told to a guest without the address", async () => {
+    mockApi({
+      "GET /api/session": () => anaAs("guest"),
+      [MEANING]: () => ({ read_by: "another_computer_untold" }),
+    });
+    renderApp(path);
+    const section = await screen.findByRole("region", { name: "Search by meaning" });
+    expect(section).toHaveTextContent("goes to another computer, which reads it");
+  });
+
+  it("is not left out when nobody can say it", async () => {
+    let isDown = true;
+    mockApi({
+      "GET /api/session": () => anaAs("member"),
+      [MEANING]: () => (isDown ? apiFailure("unavailable") : { read_by: "this_server" }),
+    });
+    const user = userEvent.setup();
+    renderApp(path);
+    const section = await screen.findByRole("region", { name: "Search by meaning" });
+    expect(section).toHaveTextContent("Could not load where the text of the pages goes.");
+    isDown = false;
+    await user.click(within(section).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/nothing leaves it for that/)).toBeVisible();
+  });
+
+  it("is not told as it was before while somebody tries again", async () => {
+    let answer: () => MeaningInfo | Promise<MeaningInfo> = () => ({ read_by: "this_server" });
+    mockApi({ "GET /api/session": () => anaAs("member"), [MEANING]: () => answer() });
+    const user = userEvent.setup();
+    const { queryClient } = renderApp(path);
+    await screen.findByText(/nothing leaves it for that/);
+    answer = () => Promise.reject(new TypeError("no network"));
+    await act(() => queryClient.invalidateQueries({ queryKey: keys.meaning(workspace_id) }));
+    const again = await screen.findByRole("button", { name: "Try again" });
+    let arrive: (info: MeaningInfo) => void = () => undefined;
+    answer = () => new Promise((resolve) => (arrive = resolve));
+    await user.click(again);
+    await waitFor(() => expect(again).toHaveAttribute("aria-busy", "true"));
+    expect(screen.queryByText(/nothing leaves it for that/)).not.toBeInTheDocument();
+    act(() => arrive({ read_by: "another_computer_untold" }));
+    expect(await screen.findByText(/goes to another computer/)).toBeVisible();
+  });
+
+  it("is nowhere with the model of the server", async () => {
+    mockApi({ "GET /api/session": () => anaAs("member") });
+    renderApp(path);
+    const section = await screen.findByRole("region", { name: "Search by meaning" });
+    expect(section).toHaveTextContent("nothing leaves it for that");
+  });
+
+  it("is not spoken of where no model reads", async () => {
+    const api = mockApi({
+      "GET /api/session": () => anaAs("member"),
+      [MEANING]: () => ({ read_by: "nobody" }),
+    });
+    renderApp(path);
+    await screen.findByRole("region", { name: "Export" });
+    await waitFor(() => expect(api.calls(MEANING)).toHaveLength(1));
+    expect(screen.queryByRole("region", { name: "Search by meaning" })).not.toBeInTheDocument();
+  });
 });
 
 describe("the name", () => {

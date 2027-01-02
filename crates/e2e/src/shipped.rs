@@ -81,7 +81,7 @@ pub const LISTED: &str = "dora@example.org";
 /// workspace.
 pub const RULED_GROUP: &str = "tasters";
 
-/// The title of the member's conversation with the assistant, in which nothing was asked yet.
+/// The title of the member's conversation with the assistant, in which nothing was asked up to 0.3.1.
 pub const CONVERSATION: &str = "What to pack";
 
 // From here on: what no data file up to 0.3.0 has.
@@ -107,3 +107,29 @@ pub const ON_LOST_WORDS: (&str, &str) = ("the engine room", "It is too loud ther
 
 /// What the owner has called the copy of that page which came with an export of it: its threads came along.
 pub const COPY: &str = "Boat rules for guests";
+
+// From here on: what no data file up to 0.3.1 has.
+
+/// What the member asked in [`CONVERSATION`]. The assistant answered with [`PLAN`], and named the page that says so.
+pub const QUESTION: &str = "cabin lake";
+
+/// A database: its title, and its two rows.
+pub const GARDEN: (&str, [&str; 2]) = ("Garden", ["Order seeds", "Dig the beds"]);
+
+/// Its select, with the three options that it was made with. The first row has the third of them, which a program has put in
+/// the place of the second. The second row had the first one, which was deleted since.
+pub const STATUS: (&str, [&str; 3]) = ("Status", ["To do", "Doing", "Done"]);
+
+/// The name of a view of it, a board.
+pub const BOARD: &str = "By status";
+
+/// A note that the owner imported from a folder with Markdown, what it says, and a name with a number that stood at its
+/// beginning.
+pub const ANCHOR: (&str, &str, (&str, f64)) = (
+    "Dropping the anchor",
+    "Let out five times as much chain as it is deep.",
+    ("depth", 12.5),
+);
+
+/// What the owner wrote below `Notes for Gus`, before a mention of the guest, who was told of it.
+pub const ASKED_FOR: &str = "The boat is ready for";

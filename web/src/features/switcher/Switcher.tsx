@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import type { Favorite, PageId, RecentPage, WorkspaceSummary } from "@/api/types";
+import { wakeQuery } from "@/api/meaning";
 import { useMe, useSessionEnded, useWorkspace, WorkspaceScope } from "@/app/session";
 import { SidebarSlot } from "@/app/sidebar-slot";
 import { TopbarSlot } from "@/app/topbar-slot";
@@ -139,6 +140,13 @@ function SwitcherOf({ buttons }: { buttons: boolean }) {
   useEffect(() => {
     if (ended && open) closeSwitcher();
   }, [ended, open]);
+
+  // A model on another computer that nobody has used for a while is loaded again until something is typed. Without one the
+  // server is asked nothing here.
+  const { searched_elsewhere: elsewhere } = useMe();
+  useEffect(() => {
+    if (open && !ended && elsewhere) void client.query(wakeQuery(id)).catch(() => undefined);
+  }, [client, id, open, ended, elsewhere]);
 
   return (
     <>

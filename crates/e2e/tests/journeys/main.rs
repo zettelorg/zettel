@@ -25,6 +25,7 @@ mod mentions;
 mod new_server;
 mod once;
 mod operator;
+mod own_model;
 mod pages;
 mod previews;
 mod public;

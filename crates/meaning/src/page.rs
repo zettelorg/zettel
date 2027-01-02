@@ -53,7 +53,7 @@ pub fn cut_page<'a>(
 }
 
 /// What is known of a page: of its text, and by itself of what people say about it.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PagePassages {
     pub text: Passages<OfText>,
     pub comments: Passages<OfComments>,
@@ -63,7 +63,7 @@ impl PagePassages {
     /// How many there are in all.
     #[must_use]
     pub fn count(&self) -> usize {
-        self.text.0.len() + self.comments.0.len()
+        self.text.len() + self.comments.len()
     }
 }
 

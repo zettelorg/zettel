@@ -51,6 +51,7 @@ import type {
   PropertyId,
   ViewId,
   ViewVersion,
+  MeaningTrialId,
   TextHelpId,
   ThreadId,
   Timestamp,
@@ -102,6 +103,7 @@ export interface WireIds {
   PropertyId: PropertyId;
   ViewId: ViewId;
   ViewVersion: ViewVersion;
+  MeaningTrialId: MeaningTrialId;
   TextHelpId: TextHelpId;
   ThreadId: ThreadId;
   TokenActivityId: TokenActivityId;

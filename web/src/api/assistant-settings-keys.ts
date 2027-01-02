@@ -7,6 +7,8 @@ import type { WorkspaceId } from "./types";
  */
 export const assistantSettingsKeys = {
   ofServer: ["admin", "assistant"] as const,
+  /** Which model reads the pages for search by meaning. */
+  meaning: ["admin", "meaning"] as const,
   /** Below `keys.assistant`: whatever makes that one outdated reaches the settings, too. */
   ofWorkspace: (w: WorkspaceId) => ["w", w, "assistant", "settings"] as const,
 };

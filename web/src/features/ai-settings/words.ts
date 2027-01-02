@@ -1,4 +1,4 @@
-import type { AiDestination, AiModel, AiTools, AiTrouble } from "@/api/types";
+import type { AiModel, AiTools, AiTrouble } from "@/api/types";
 
 /** What went wrong at the provider, and what to do about it. */
 export const troubles: Record<AiTrouble, string> = {
@@ -18,20 +18,7 @@ export const troubles: Record<AiTrouble, string> = {
   refused: "The provider refused for a reason of its own.",
 };
 
-/** Where text goes, for whoever decides about it: "api.example.org". */
-export function hostOf({ origin }: AiDestination): string {
-  return origin.replace(/^https?:\/\//, "");
-}
-
-/** Whose machine that is, as a whole sentence. */
-export function whose({ place }: AiDestination): string {
-  switch (place) {
-    case "outside":
-      return "That is outside of this server: whoever runs it gets the text.";
-    case "own_network":
-      return "That is in the network of this server. Whoever runs it decides where the text goes from there.";
-  }
-}
+export { hostOf, whose } from "@/api/destination";
 
 export const toolWords: Record<AiTools, string> = {
   yes: "Can look things up",
