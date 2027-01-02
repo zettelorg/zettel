@@ -9,6 +9,7 @@ import { storedPage } from "../../fuzz/seed";
 import { fetched } from "../lazy";
 import { sharedContents } from "./contentsView";
 import type { PageDirectory } from "../pages/directory";
+import type { PeopleDirectory } from "../people/directory";
 import { NO_HEADINGS } from "./HeadingList";
 import { closePagesAfterEach, openStored } from "../testing";
 
@@ -83,6 +84,48 @@ it("has the title of a page that a heading links to, also when that page gets an
   entry.title = "Journey";
   act(() => listeners.forEach((listener) => listener()));
   expect(listed()).toEqual(["On Journey"]);
+});
+
+it("names the people in a heading as the heading does, also when one of them gets another name", () => {
+  const ana = testId("UserId", 1);
+  const listeners = new Set<() => void>();
+  let name = "Ana";
+  const people: PeopleDirectory = {
+    find: (id) => (id === ana ? name : null),
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    search: () => [],
+  };
+  const pages: PageDirectory = {
+    find: () => null,
+    subscribe: () => () => undefined,
+    search: () => [],
+    href: () => "/",
+    open: () => undefined,
+    createSubpage: () => Promise.resolve(testId("PageId", 1)),
+    people,
+  };
+  const mention = (id: string, userId: string) => ({ type: "mention", attrs: { id, userId } });
+  const { editor } = openStored(
+    storedPage([
+      { type: "contents", attrs: { id: "c" } },
+      { ...heading(1, ""), content: [{ type: "text", text: "With " }, mention("m1", ana)] },
+      { ...heading(2, "x"), content: [mention("m2", testId("UserId", 2))] },
+    ]),
+    { ui: [{ pages }] },
+  );
+  const shown = () =>
+    [...editor.view.dom.querySelectorAll("[data-kind=heading]")].map((one) =>
+      one.textContent.trim(),
+    );
+  expect(listed()).toEqual(["With @Ana", "@somebody"]);
+  expect(shown()).toEqual(listed());
+  name = "Anna";
+  act(() => listeners.forEach((listener) => listener()));
+  expect(listed()).toEqual(["With @Anna", "@somebody"]);
+  expect(shown()).toEqual(listed());
 });
 
 it("leads to a heading, with the caret at its end and the heading at the top", async () => {

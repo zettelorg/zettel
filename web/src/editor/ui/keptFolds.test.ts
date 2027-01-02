@@ -15,6 +15,7 @@ import { pageFrom } from "./testing";
 
 const page = testId("PageId", 1);
 const open: Editor[] = [];
+const docs = new WeakMap<Editor, Y.Doc>();
 afterEach(() => open.splice(0).forEach((editor) => editor.destroy()));
 
 /** The page as somebody finds it who opens it, in the browser that keeps what they have folded. */
@@ -26,7 +27,14 @@ function opened(...lines: string[]): Editor {
   );
   const editor = new Editor({ ...pageBodyOptions, element: document.body, extensions });
   open.push(editor);
+  docs.set(editor, doc);
   return editor;
+}
+
+function docOf(editor: Editor): Y.Doc {
+  const doc = docs.get(editor);
+  if (!doc) throw new Error("Nobody has opened that page here");
+  return doc;
 }
 
 const flip = ({ state, view }: Editor, index: number) =>
@@ -67,6 +75,38 @@ it("keeps what two tabs have folded, each something else, and what one of them o
   expect(before).not.toHaveBeenCalled();
   flip(other, 2);
   expect(closed(opened(...LINES))).toEqual(["b0"]);
+});
+
+/** Two tabs: in `other` a toggle was made and folded, which came to `behind` only after that had opened the page. */
+function openedLate() {
+  const other = opened(...LINES);
+  act(() => {
+    const { state, view } = other;
+    const { schema } = state;
+    const toggle = schema.node("textBlock", { kind: "toggle" }, schema.text("new"));
+    const inside = schema.node("textBlock", { indent: 1 }, schema.text("more"));
+    view.dispatch(state.tr.insert(state.doc.content.size, [toggle, inside]));
+  });
+  flip(other, 6);
+  const behind = opened(...LINES);
+  expect(closed(behind)).toEqual(closed(other));
+  act(() => Y.applyUpdate(docOf(behind), Y.encodeStateAsUpdate(docOf(other))));
+  expect(behind.state.doc.childCount).toBe(8);
+  return { behind, other };
+}
+
+it("knows a fold whose block came here later, and keeps that somebody has opened it", () => {
+  const { behind } = openedLate();
+  flip(behind, 6);
+  expect(closed(behind)).toEqual([]);
+  expect(pageFolds(page).read()).toEqual([]);
+});
+
+it("does not fold again what another tab has opened, for a block that came later", () => {
+  const late = openedLate();
+  flip(late.other, 6);
+  flip(late.behind, 0);
+  expect(pageFolds(page).read()).toEqual(["b0"]);
 });
 
 it("leaves what another tab has folded in a block that has not come here yet", () => {

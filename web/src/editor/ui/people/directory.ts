@@ -1,3 +1,4 @@
+import { parseId } from "@/api/boundary";
 import type { UserId } from "@/api/types";
 
 /** Somebody who can be mentioned, as the person who writes may see them. */
@@ -25,4 +26,10 @@ export interface PeopleDirectory {
 export type Names = Pick<PeopleDirectory, "find" | "subscribe">;
 
 /** What stands for a person whose name this reader may not know. */
-export const SOMEBODY = "somebody";
+const SOMEBODY = "somebody";
+
+/** What the person is called whom a mention names, by the id that it has in the text. */
+export function nameOf(userId: unknown, names: Pick<Names, "find"> | null | undefined): string {
+  const id = parseId("UserId", String(userId));
+  return (id && names?.find(id)) ?? SOMEBODY;
+}

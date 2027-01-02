@@ -97,12 +97,14 @@ const widget = (editor: Editor, at: number, source: string): Decoration =>
     },
   );
 
-function decorationsOf(editor: Editor, state: EditorState): DecorationSet {
+/** With `isEntered` somebody has been in the text. Until then its selection is only where a page begins. */
+function decorationsOf(editor: Editor, state: EditorState, isEntered: boolean): DecorationSet {
+  const canOpen = editor.isEditable && isEntered;
   const all: Decoration[] = [];
   state.doc.forEach((block, pos) => {
     for (const { from, to, source } of runsIn(block)) {
       const [start, end] = [pos + 1 + from, pos + 1 + to];
-      const isHidden = source.trim() !== "" && !(editor.isEditable && isOpen(state, start, end));
+      const isHidden = source.trim() !== "" && !(canOpen && isOpen(state, start, end));
       if (isHidden) all.push(widget(editor, start, source));
       const look = isHidden ? "formula-source is-drawn" : "formula-source";
       all.push(Decoration.inline(start, end, { class: look }));
@@ -113,10 +115,11 @@ function decorationsOf(editor: Editor, state: EditorState): DecorationSet {
 
 /** Draws each formula of a page in the place of its source, but for the one that the caret is in. */
 export function formulaDrawing(editor: Editor): Drawing {
+  let isEntered = editor.isFocused;
   return {
     draw: (state, was) => {
       if (was && !was.tr.docChanged && !was.tr.selectionSet) return was.now;
-      return decorationsOf(editor, state);
+      return decorationsOf(editor, state, isEntered);
     },
     begin: (again) => {
       // Whoever may not write any more has no source open. "update" comes with every change of the text, too, which
@@ -127,8 +130,20 @@ export function formulaDrawing(editor: Editor): Drawing {
         was = editor.isEditable;
         again();
       };
+      let soon = 0;
+      const enter = () => {
+        if (isEntered) return;
+        isEntered = true;
+        // A press gives the focus first and then the caret, which draws by itself: nothing may move below it before that.
+        soon = requestAnimationFrame(again);
+      };
       editor.on("update", look);
-      return () => editor.off("update", look);
+      editor.on("focus", enter);
+      return () => {
+        cancelAnimationFrame(soon);
+        editor.off("update", look);
+        editor.off("focus", enter);
+      };
     },
   };
 }
