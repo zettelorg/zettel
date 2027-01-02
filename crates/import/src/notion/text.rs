@@ -3,6 +3,8 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
+use zettel_api::Icon as PageIcon;
+
 /// The title of a page, which is the heading at its top, and what comes after it.
 pub(super) fn without_title(text: &str) -> (Option<&str>, &str) {
     let text = text.trim_start_matches(['\u{FEFF}', '\n', '\r']);
@@ -129,9 +131,12 @@ pub(super) fn with_callouts(text: &str) -> Cow<'_, str> {
     // Whether the icon of the last one is still to come.
     let (mut icon_comes, mut code): (bool, Option<&str>) = (false, None);
     for whole in text.split_inclusive('\n') {
-        let line = whole.trim_end();
-        let indent = line.len() - line.trim_start().len();
-        if code.is_none() && line.trim_start() == "<aside>" && open.len() < MOST_NESTED {
+        // What is indented in Markdown has spaces and tabs before it. Any wider space is a part of the text, and has more than one byte.
+        let line = whole
+            .trim_end_matches(['\r', '\n'])
+            .trim_end_matches([' ', '\t']);
+        let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
+        if code.is_none() && line.trim() == "<aside>" && open.len() < MOST_NESTED {
             let (outer, signs) = open.last().map_or((0, ""), |it| (it.indent, &*it.signs));
             let signs = format!("{signs}{}> ", " ".repeat(indent.saturating_sub(outer)));
             made.push_str(&format!("{signs}{CALLOUT}"));
@@ -139,13 +144,13 @@ pub(super) fn with_callouts(text: &str) -> Cow<'_, str> {
             icon_comes = true;
             continue;
         }
-        if code.is_none() && line.trim_start() == "</aside>" && open.pop().is_some() {
+        if code.is_none() && line.trim() == "</aside>" && open.pop().is_some() {
             icon_comes = false;
             continue;
         }
         match open.last() {
             Some(callout) => {
-                let inside = line.get(indent.min(callout.indent)..).unwrap_or_default();
+                let inside = line.get(indent.min(callout.indent)..).unwrap_or(line);
                 match callout.line(inside, icon_comes) {
                     Some(line) => made.push_str(&line),
                     None => continue,
@@ -196,15 +201,16 @@ enum Icon<'l> {
 
 fn icon(line: &str) -> Icon<'_> {
     let text = line.trim();
-    let is_own =
-        text.starts_with("<img ") && text.ends_with('>') && text.contains("notion.so/icons/");
+    let is_alone = text.find('>') == text.len().checked_sub(1);
+    let is_own = text.starts_with("<img ") && is_alone && text.contains("notion.so/icons/");
     if text.is_empty() || is_own {
         return Icon::Blank;
     }
     let (first, rest) = text.split_once(' ').unwrap_or((text, ""));
     let is_sign = first.chars().count() <= 10
         && !first.contains(|c: char| c.is_ascii_punctuation() || c.is_alphabetic())
-        && first.contains(|c: char| c >= '\u{2000}');
+        && first.contains(|c: char| c >= '\u{2000}')
+        && PageIcon::try_from(first.to_owned()).is_ok();
     match is_sign {
         true => Icon::Sign(first, rest),
         false => Icon::None,
@@ -255,6 +261,18 @@ mod tests {
         assert_eq!(with_callouts(own), "> [!NOTE]\n> A\n> \n");
         let listed = "- a\n    \n    <aside>\n    b\n    </aside>\n";
         assert_eq!(with_callouts(listed), "- a\n    \n    > [!NOTE]\n    > b\n");
+        // A space can be wider than one byte, and is no indentation then.
+        let wide = "- a\n    <aside>\n    b\n\u{3000}\u{3000}c\n  \u{a0}d\n    </aside>\n";
+        assert_eq!(
+            with_callouts(wide),
+            "- a\n    > [!NOTE]\n    > b\n    > \u{3000}\u{3000}c\n    > \u{a0}d\n"
+        );
+        let pictured =
+            "<aside>\n<img src=\"https://www.notion.so/icons/x.svg\"/> A <b>b</b>\n</aside>";
+        assert_eq!(
+            with_callouts(pictured),
+            "> [!NOTE]\n> <img src=\"https://www.notion.so/icons/x.svg\"/> A <b>b</b>\n"
+        );
         for kept in ["```\n<aside>\n```\n", "<aside class=x>\n"] {
             assert_eq!(with_callouts(kept), kept);
         }

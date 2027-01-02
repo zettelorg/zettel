@@ -271,6 +271,10 @@ impl Converter<'_> {
         if is_arrow && self.dom.excerpt(id, 64).trim() == "^" {
             return;
         }
+        // Two formulas directly beside each other would be one, and that one is broken: `\alpha` and `x` are no `\alphax`.
+        if self.dom.has_class(id, "math-tex") && flow.ends_in_formula() {
+            flow.text(" ", style);
+        }
         let style = self.styled(id, style);
         self.children(id, &style, flow);
     }

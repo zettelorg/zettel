@@ -282,7 +282,15 @@ fn all_md() -> Vec<File> {
         .zip(on_page)
         .map(|(sign, word)| format!("{sign}{}", inline_md(word)));
     let lines: Vec<String> = lines.collect();
-    let text = format!("# {}\n\n{}\n", inline_md("All"), lines.join("\n\n"));
+    let callout = format!(
+        "- above\n    \n    <aside>\n    🌱 {}\n    \n    second line\n    \n    </aside>",
+        inline_md("callout")
+    );
+    let text = format!(
+        "# {}\n\n{}\n\n{callout}\n",
+        inline_md("All"),
+        lines.join("\n\n")
+    );
     vec![
         file("All {all}.md", &text),
         file(

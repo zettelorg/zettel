@@ -68,6 +68,9 @@ What the report says:
       bulleted {"text":[{"marks":[],"text":"item ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/item","type":"link"}],"text":"a link","type":"text"}]}
       heading {"level":"two","text":[{"marks":[],"text":"heading ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/heading","type":"link"}],"text":"a link","type":"text"}]}
       paragraph {"text":[{"marks":[],"text":"line ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/line","type":"link"}],"text":"a link","type":"text"}]}
+      bulleted {"text":[{"marks":[],"text":"above","type":"text"}]}
+        callout {"color":"blue","icon":"🌱","text":[{"marks":[],"text":"callout ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/callout","type":"link"}],"text":"a link","type":"text"}]}
+          paragraph {"text":[{"marks":[],"text":"second line","type":"text"}]}
     # "Lists" a000000000000000000000000000000c imported
       - warned [{"count": 1, "warning": "property_kind_guessed"}]
         # "First $b^2$ @Ben May 4, 2026 a link" a000000000000000000000000000000d imported

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::document::{
-    Block, ImageAlign, ImageWidth, Inline, LinkTarget, Marks, TextBlock, TextKind, TextRun,
+    Block, ImageAlign, ImageWidth, Inline, LinkTarget, Mark, Marks, TextBlock, TextKind, TextRun,
 };
 
 /// The formatting in force at some point in the markup.
@@ -44,6 +44,12 @@ impl Flow {
         self.text(" ", &around);
         self.text(text, style);
         self.text(" ", &around);
+    }
+
+    /// Whether the last thing in the open line is a formula.
+    pub(super) fn ends_in_formula(&self) -> bool {
+        let last = self.line.inlines.last();
+        matches!(last, Some(Inline::Text(run)) if run.marks.contains(Mark::Math))
     }
 
     pub(super) fn line_break(&mut self) {

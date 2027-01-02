@@ -167,6 +167,8 @@ fn words(
     has_sign: impl Fn(NodeId) -> bool,
 ) -> String {
     let mut text = String::new();
+    // The formula that the last words are of.
+    let mut formula = None;
     let is_shown = |id: NodeId| {
         !matches!(dom.tag(id), "style" | "script" | "svg")
             && !dom.has_class(id, "property-icon")
@@ -175,10 +177,18 @@ fn words(
     };
     for inner in dom.subtree_pruned(id, is_shown) {
         match dom.node(inner).map(|node| &node.data) {
-            Some(NodeData::Text(piece)) if has_sign(inner) => {
-                text.push_str(piece.strip_prefix('@').unwrap_or(piece));
+            // Notion puts it behind each formula.
+            Some(NodeData::Text(piece)) if piece.trim_matches('\u{FEFF}').is_empty() => {}
+            Some(NodeData::Text(piece)) => {
+                let above = dom.node(inner).and_then(|node| node.parent);
+                let now = above.filter(|above| dom.tag(*above) == "annotation");
+                if now.is_some() && formula.is_some() && now != formula {
+                    text.push(' ');
+                }
+                formula = now;
+                let sign = piece.strip_prefix('@').filter(|_| has_sign(inner));
+                text.push_str(sign.unwrap_or(piece));
             }
-            Some(NodeData::Text(piece)) => text.push_str(piece),
             Some(NodeData::Element { .. }) if dom.tag(inner) == "br" => text.push('\n'),
             _ => {}
         }

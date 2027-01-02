@@ -157,27 +157,38 @@ fn assert_none(wrong: &[String]) {
     );
 }
 
-/// A word, and a sign that is none.
-fn is_each_there_once(files: &[File]) -> Result<()> {
-    for word in ["zq7x", "§"] {
-        let put = |_: &str, _: &str, _| Some(word.to_owned());
-        assert_none(&wrong(files, put, |before, made| match made.count(word) {
-            0 if !made.has(word) && made.told == before.told => Err("gone".to_owned()),
-            0 | 1 => Ok(()),
-            more => Err(format!("{more} times")),
+/// Puts this at each place of both forms. The word in it is there once then, or the report says what became of it.
+fn is_there_once(put: &str, word: &str) -> Result<()> {
+    for files in [markdown(), html()] {
+        let put = |_: &str, _: &str, _| Some(put.to_owned());
+        assert_none(&wrong(&files, put, |before, made| {
+            match made.count(word) {
+                0 if !made.has(word) && made.told == before.told => Err("gone".to_owned()),
+                0 | 1 => Ok(()),
+                more => Err(format!("{more} times")),
+            }
         })?);
     }
     Ok(())
 }
 
+// Each of them by itself, because they take a while.
+
 #[test]
-fn every_word_of_markdown_is_there_once() -> Result<()> {
-    is_each_there_once(&markdown())
+fn every_word_is_there_once() -> Result<()> {
+    is_there_once("zq7x", "zq7x")
 }
 
 #[test]
-fn every_word_of_html_is_there_once() -> Result<()> {
-    is_each_there_once(&html())
+fn every_sign_is_there_once() -> Result<()> {
+    is_there_once("§", "§")
+}
+
+/// Spaces that are wider than one byte, and signs that other programs take for the end of a line.
+#[test]
+fn every_word_between_odd_spaces_is_there_once() -> Result<()> {
+    let put = "\u{3000}\u{3000}\u{a0}\u{2003}zq7x\u{2028}\u{85}";
+    is_there_once(put, "zq7x")
 }
 
 /// A formula, a person, a day and a link, as the form of the file has them. `None` where Notion has only plain text.
@@ -187,12 +198,14 @@ fn all_of_a_line(path: &str, text: &str, place: usize) -> Option<String> {
     if path.ends_with(".csv") {
         // The name of the titles is in the report alone.
         let is_first = before.trim_start_matches('\u{FEFF}').is_empty();
-        return (!is_first).then(|| "$zf7^2$ @zu7 zt7 zl7 (https://example.org/za7)".to_owned());
+        return (!is_first)
+            .then(|| "$zf7^2$ $zg7$ @zu7 zt7 zl7 (https://example.org/za7)".to_owned());
     }
     if path.ends_with(".md") {
         let is_plain =
             is_in("[", "](") || is_in("](", ")") || before.matches("```").count() % 2 == 1;
-        return (!is_plain).then(|| " $zf7^2$ @zu7 zt7 [zl7](https://example.org/za7) ".to_owned());
+        return (!is_plain)
+            .then(|| " $zf7^2$$zg7$ @zu7 zt7 [zl7](https://example.org/za7) ".to_owned());
     }
     // The name of a column, of an option and of a link, code, and the source of a formula.
     let plain = [
@@ -213,7 +226,9 @@ fn all_of_a_line(path: &str, text: &str, place: usize) -> Option<String> {
         ("<title>", "</title>"),
     ];
     let is_plain = plain.iter().any(|(from, to)| is_in(from, to));
-    let formula = formula("zf7^2").replace("drawn", "zd7");
+    // One directly beside the other.
+    let formula = formula("zf7^2") + &formula("zg7");
+    let formula = formula.replace("drawn", "zd7");
     (!is_plain).then(|| {
         format!("{formula}<span class=\"user\">@zu7</span><time>@zt7</time><a href=\"https://example.org/za7\">zl7</a>")
     })
@@ -223,8 +238,11 @@ fn all_of_a_line(path: &str, text: &str, place: usize) -> Option<String> {
 fn whatever_stands_in_a_line_is_there_once() -> Result<()> {
     for files in [markdown(), html()] {
         assert_none(&wrong(&files, all_of_a_line, |_, made| {
-            let counts = ["zf7^2", "zu7", "zt7", "zl7", "za7", "zd7"].map(|it| made.count(it));
-            match counts == [1, 1, 1, 1, 1, 0] {
+            let counts = [
+                "zf7^2", "zg7", "zf7^2zg7", "zu7", "zt7", "zl7", "za7", "zd7",
+            ]
+            .map(|it| made.count(it));
+            match counts == [1, 1, 0, 1, 1, 1, 1, 0] {
                 true => Ok(()),
                 false => Err(format!("{counts:?}")),
             }
