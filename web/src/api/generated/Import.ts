@@ -7,6 +7,6 @@ import type { Timestamp } from "./Timestamp";
 
 export type Import = { id: ImportId, file: ImportFile, created_at: Timestamp, 
 /**
- * `null` once that account is deleted.
+ * `null` if nobody knows.
  */
 by: Person | null, status: ImportStatus, };

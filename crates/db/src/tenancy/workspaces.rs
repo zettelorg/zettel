@@ -41,29 +41,38 @@ async fn count_pages(conn: &mut PgConnection, workspace: WorkspaceId) -> Result<
         .await?)
 }
 
-/// Marks the workspace as deleted, puts everybody out of it and writes that down for the server, in the name of `by`.
-/// The caller holds its lock, has found out that `by` may do this, and announces it.
+/// Ends the workspace in the name of `by`, who has typed its address as `confirm`. The caller holds its lock, has found out
+/// that `by` may do this, and announces it.
 pub(super) async fn end_workspace(
     conn: &mut PgConnection,
     workspace: WorkspaceId,
     confirm: &WorkspaceSlug,
     by: UserId,
 ) -> Result<(), DbError> {
-    let (name, slug): (String, String) =
-        sqlx::query_as("SELECT name, slug FROM workspaces WHERE id = $1")
-            .bind(workspace.0)
-            .fetch_one(&mut *conn)
-            .await?;
+    let slug: String = sqlx::query_scalar("SELECT slug FROM workspaces WHERE id = $1")
+        .bind(workspace.0)
+        .fetch_one(&mut *conn)
+        .await?;
     if slug != confirm.as_str() {
         let wrong = "`confirm` is not the address of this workspace";
         let wrong = Refusal::new(ApiErrorCode::BadRequest, wrong);
         return Err(wrong.in_field("confirm").into());
     }
+    mark_deleted(conn, workspace, by).await
+}
+
+/// Marks the workspace as deleted, puts everybody out of it and writes that down for the server.
+pub(super) async fn mark_deleted(
+    conn: &mut PgConnection,
+    workspace: WorkspaceId,
+    by: UserId,
+) -> Result<(), DbError> {
     let pages = decode(count_pages(conn, workspace).await?)?;
-    sqlx::query("UPDATE workspaces SET deleted_at = now() WHERE id = $1")
-        .bind(workspace.0)
-        .execute(&mut *conn)
-        .await?;
+    let name: String =
+        sqlx::query_scalar("UPDATE workspaces SET deleted_at = now() WHERE id = $1 RETURNING name")
+            .bind(workspace.0)
+            .fetch_one(&mut *conn)
+            .await?;
     // Nobody gets into a workspace without being a member, not even to look. With them go their tokens, and
     // what was given to them.
     sqlx::query("DELETE FROM invites WHERE workspace_id = $1")

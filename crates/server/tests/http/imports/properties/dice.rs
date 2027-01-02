@@ -127,7 +127,10 @@ impl Garden<'_, '_> {
                 let pages = self.pages.clone();
                 let some = self.dice.some(&pages, 3);
                 let some = some.iter().map(|page| {
-                    json!({ "id": id(*page), "title": title(*page, self.from), "icon": null, "state": "live" })
+                    // The garden and the house are the databases.
+                    let is_database = [2, 3].contains(&(page - self.from));
+                    let kind = if is_database { "database" } else { "page" };
+                    json!({ "id": id(*page), "title": title(*page, self.from), "icon": null, "kind": kind, "state": "live" })
                 });
                 let some: Vec<_> = some.collect();
                 (!some.is_empty()).then(|| json!({ "pages": some, "has_hidden": false }))?
@@ -279,10 +282,38 @@ fn settled(pages: &[Page], strays: &[(Property, String)]) -> Vec<Page> {
     pages
 }
 
+/// What an export says of the pages that a relation names.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Related {
+    /// Also whether each of them is a database.
+    WithKinds,
+    /// As all exports did up to 0.3.3.
+    WithoutKinds,
+}
+
+fn without_kinds(pages: &mut [Page]) {
+    for page in pages {
+        let properties = page.json["properties"].as_array_mut();
+        for property in properties.into_iter().flatten() {
+            let related = property["value"]
+                .get_mut("pages")
+                .and_then(Value::as_array_mut);
+            for page in related
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_object_mut)
+            {
+                page.shift_remove("kind");
+            }
+        }
+    }
+}
+
 /// The garden with this number, whose people are all this one. With what it is to be in another workspace.
 pub(super) fn garden(
     dice: &mut Dice<'_>,
     (nth, importer): (u32, UserId),
+    related: Related,
 ) -> Result<(Vec<u8>, Vec<u8>)> {
     let from = nth * 1_000;
     let [before, garden, house, after] = [1, 2, 3, 4].map(|page| from + page);
@@ -386,5 +417,8 @@ pub(super) fn garden(
         others => (property, format!("{twin} ({})", others + 1)),
     });
     let settled = settled(&pages, &strays.collect::<Vec<_>>());
+    if let Related::WithoutKinds = related {
+        without_kinds(&mut pages);
+    }
     Ok((zip(pages)?, zip(settled)?))
 }

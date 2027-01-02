@@ -14,6 +14,7 @@ fn shown(title: &str, above: Option<&str>) -> ImportedNote {
     ImportedNote::Shown {
         title: title.to_owned(),
         above: above.map(str::to_owned),
+        details: Vec::new(),
     }
 }
 

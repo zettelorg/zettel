@@ -223,3 +223,4 @@ export type { GivenLevel } from "../generated/GivenLevel";
 export type { GroupList } from "../generated/GroupList";
 export type { HelpLanguage } from "../generated/HelpLanguage";
 export type { HelpWish } from "../generated/HelpWish";
+export type { AccountDeletion } from "../generated/AccountDeletion";

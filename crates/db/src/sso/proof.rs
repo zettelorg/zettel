@@ -11,7 +11,7 @@ use crate::identity::sessions::lock_if_unchanged;
 use crate::{DbError, SessionPrincipal};
 
 /// How old a session, or the login at the provider behind it, may be for a change to the ways into
-/// the account. `$1` is the session.
+/// the account, and for its end. `$1` is the session.
 ///
 /// A session that began at the provider without a new login there does not count: nobody proved
 /// anything then but that the browser was left open.
@@ -83,7 +83,7 @@ impl Connecting {
 }
 
 /// Whether the person has proven a moment ago who they are. See [`IS_RECENT`].
-pub(super) async fn is_recent(
+pub(crate) async fn is_recent(
     conn: &mut PgConnection,
     principal: &SessionPrincipal,
 ) -> Result<bool, DbError> {

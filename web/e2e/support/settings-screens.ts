@@ -216,12 +216,26 @@ export const settingsScreens: readonly Screen[] = [
 
   // ── The account, and the server ─────────────────────────────────────────────────────────────────
   { route: "/account/profile" },
+  {
+    route: "/account/profile",
+    name: "deleting the account",
+    open: async (page) => {
+      const dialog = await dialogOf("Delete account…")(page);
+      await dialog.getByRole("list", { name: "Your workspaces" }).waitFor();
+      return dialog;
+    },
+  },
   { route: "/account/security" },
   { route: "/admin/users" },
   {
     route: "/admin/users",
     name: "disabling somebody",
     open: rowDialog("Bob", "Disable account…", "alertdialog"),
+  },
+  {
+    route: "/admin/users",
+    name: "deleting somebody",
+    open: rowDialog("Bob", "Delete account…", "dialog"),
   },
   {
     route: "/admin/users",

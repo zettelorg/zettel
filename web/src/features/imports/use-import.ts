@@ -9,6 +9,7 @@ import type {
   Import,
   ImportId,
   ImportItemFilter,
+  ImportWarning,
   ItemOrdinal,
   PublicConsent,
   StartImport,
@@ -306,23 +307,27 @@ export function useDropRecord() {
 /** Nothing comes before the first item. */
 const fromTheTop: ItemOrdinal | null = null;
 
-/** The notes of an import in one state, five hundred at a time, in the order of the export. */
-export function useItems(id: ImportId, state: ImportItemFilter, enabled: boolean) {
+/** Which notes of an import: those in one state, or those that a line of the report is about. */
+export type WhichItems = { state: ImportItemFilter } | { warning: ImportWarning };
+
+/** Some notes of an import, five hundred at a time, in the order of the export. */
+export function useItems(id: ImportId, which: WhichItems) {
+  const state = "state" in which ? which.state : null;
+  const warning = "warning" in which ? which.warning : null;
   const workspace = useWorkspace();
   return useInfiniteQuery({
-    queryKey: [...keys.importItems(workspace.id, id), state],
+    queryKey: [...keys.importItems(workspace.id, id), which],
     queryFn: ({ signal, pageParam }) =>
       request(
         `GET ${W}/imports/{import_id}/items`,
         {
           path: { workspace_id: workspace.id, import_id: id },
-          query: { state, warning: null, after: pageParam },
+          query: { state, warning, after: pageParam },
         },
         signal,
       ),
     initialPageParam: fromTheTop,
     getNextPageParam: nextPart,
-    enabled,
     // The list says in its own place that it could not be loaded.
     meta: { handles: "all" },
   });

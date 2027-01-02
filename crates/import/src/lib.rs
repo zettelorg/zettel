@@ -28,6 +28,7 @@ mod language;
 mod limits;
 mod links;
 mod listed;
+mod map;
 mod plan;
 mod program;
 mod report;

@@ -2,6 +2,7 @@
 
 mod accounts;
 mod admin;
+mod deleting;
 pub(crate) mod disabling;
 pub(crate) mod locks;
 mod own_sessions;

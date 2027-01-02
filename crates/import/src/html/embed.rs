@@ -49,7 +49,7 @@ impl Converter<'_> {
             }
             Address::File(_)
             | Address::External(_)
-            | Address::SamePage
+            | Address::SamePage(_)
             | Address::MissingAttachment
             | Address::Elsewhere { .. }
             | Address::Unknown

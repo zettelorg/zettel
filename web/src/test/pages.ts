@@ -85,6 +85,7 @@ export const pagesInTrash = ({ page_ids }: TrashPages): TrashedPages => ({
     id,
     title: "",
     icon: null,
+    kind: "page",
     at: testTime("2026-12-22T10:00:00Z"),
     by: null,
     level: "edit",

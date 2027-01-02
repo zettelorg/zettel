@@ -146,6 +146,19 @@ export const DEEDS: Deed[] = [
     phone: true,
   },
   {
+    what: "a page is not turned into a database after all",
+    at: quote,
+    act: async (page) => {
+      await press(button(page, "Page actions"));
+      await opened(page);
+      await page.getByRole("menuitem", { name: "Turn into a database…" }).click();
+      await expect(page.getByRole("alertdialog")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    },
+    phone: true,
+  },
+  {
     what: "the dialog for sharing is opened and closed",
     at: quote,
     act: async (page) => {

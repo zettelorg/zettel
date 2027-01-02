@@ -7,7 +7,7 @@ import type { Timestamp } from "./Timestamp";
 
 export type ScimAccess = { 
 /**
- * Who made the secret. `null` once that account is deleted.
+ * Who made the secret. `null` if nobody knows.
  */
 made_by: DisplayName | null, made_at: Timestamp, 
 /**

@@ -1,3 +1,5 @@
+import type { LucideIcon } from "lucide-react";
+
 import type {
   Block,
   FileDisposition,
@@ -41,6 +43,8 @@ export interface LinkedPage {
   /** Empty for a page without a title. */
   title: string;
   icon: Icon | null;
+  /** What it is drawn with if it has no icon of its own. Left out, a sheet of paper. */
+  sign?: LucideIcon;
   /** Its address in this app. */
   href: string;
 }

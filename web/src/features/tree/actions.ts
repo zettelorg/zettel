@@ -1,5 +1,3 @@
-import type { QueryClient } from "@tanstack/react-query";
-
 import { behaviourOf, errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { limits } from "@/api/limits";
@@ -21,30 +19,28 @@ import type {
 } from "@/api/types";
 
 import type {
+  ActionContext,
   CreateInput,
   MoveConsent,
   MoveInput,
   MoveQuestion,
   RenameInput,
+  TreeAction,
 } from "./action-inputs";
 import { questions, reasons, together, type Refusal } from "./batch";
 import { besideTheOthers, standing } from "./drop-several";
 import { subtreesOf } from "./model";
 import { placeholder, type PendingOp } from "./pending";
-import type { TreeStore } from "./store";
 import { savedTitle } from "./unsaved-titles";
 
-export type { CreateInput, MoveConsent, MoveInput, MoveQuestion } from "./action-inputs";
-
-/**
- * One kind of change to the pages. `mutate` sends it and leaves a failure to whoever shows
- * failures: the change is undone on screen, and a toast or a dialog says why. `mutateAsync` is for
- * a caller that goes on with the answer, and has to catch.
- */
-export interface TreeAction<Input, Output> {
-  mutate: (input: Input) => void;
-  mutateAsync: (input: Input) => Promise<Output>;
-}
+export type {
+  ActionContext,
+  CreateInput,
+  MoveConsent,
+  MoveInput,
+  MoveQuestion,
+  TreeAction,
+} from "./action-inputs";
 
 const unasked: MoveConsent = { access_change: "ask", public: "ask" };
 
@@ -79,32 +75,15 @@ export interface TreeActions {
   trashAll: TreeAction<readonly PageId[], null>;
   duplicate: TreeAction<{ page: PageId; subpages: SubpageCopy }, DuplicatedPage>;
   /**
+   * Turns a page into a database: the pages right inside it are its rows from then on, and leave the tree. There is no way
+   * back. Whoever asks the person first says why it failed.
+   */
+  turnIntoDatabase: TreeAction<{ page: PageId }, Page>;
+  /**
    * The move with the person's yes to what was asked. The server may then ask the other thing:
    * that is a question again, and no failure.
    */
   accept: (question: MoveQuestion) => Promise<readonly Page[]>;
-}
-
-/** What the actions need of the app around them. */
-export interface ActionContext {
-  client: QueryClient;
-  workspace: WorkspaceId;
-  store: TreeStore;
-  /** A page was made and is to be shown. */
-  opened: (node: PageNode) => void;
-  /** A move needs the person's consent first: to who can open the page then, or to it being public. */
-  ask: (question: MoveQuestion) => void;
-  /**
-   * The server refused a change: it was not made, and this is why. `typed` is the title that the
-   * person had typed for it, or `null` for a change without one: it is shown with the reason.
-   */
-  refused: (error: unknown, typed: PageTitle | null) => void;
-  /**
-   * No answer came to a change, or none that says what happened: it may have been made. The tree
-   * is being read again, and the person is told to look before doing anything else. `typed`: as for
-   * `refused`.
-   */
-  lost: (error: unknown, typed: PageTitle | null) => void;
 }
 
 /** What an answer says about the tree. */
@@ -376,6 +355,23 @@ export function treeActions(context: ActionContext): TreeActions {
       say,
     );
 
+  const turnIntoDatabase = ({ page }: { page: PageId }) =>
+    run(
+      {
+        name: "turn_into_database",
+        typed: null,
+        // What is inside it is moved by nobody meanwhile.
+        queue: structure,
+        op: null,
+        send: () =>
+          request("POST /api/workspaces/{workspace_id}/pages/{page_id}/database", {
+            path: { ...path, page_id: page },
+          }),
+        landed: onePage,
+      },
+      () => undefined,
+    );
+
   return {
     create: action(create),
     rename: action(rename),
@@ -390,6 +386,7 @@ export function treeActions(context: ActionContext): TreeActions {
     trash: action(trash),
     trashAll: action(trashAll),
     duplicate: action(duplicate),
+    turnIntoDatabase: action(turnIntoDatabase),
     accept: ({ moves, batch, about, agreed }) =>
       move(
         besideTheOthers(store.view().tree, moves, batch),

@@ -21,6 +21,7 @@ export function trashed(n: number, title: string, changes: Partial<TrashedPage> 
     id: testId("PageId", n),
     title,
     icon: null,
+    kind: "page",
     at: daysFromNow(-3),
     by: { user_id: ben, display_name: "Ben" },
     level: "full",

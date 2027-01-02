@@ -244,11 +244,7 @@ impl TryFrom<PageRow> for PageLine {
 
     fn try_from(row: PageRow) -> Result<Self, DbError> {
         Ok(Self {
-            kind: if row.is_database {
-                PageKind::Database
-            } else {
-                PageKind::Page
-            },
+            kind: PageKind::new(row.is_database),
             id: PageId(row.id),
             title: decode(row.title)?,
             icon: row.icon.map(decode).transpose()?,

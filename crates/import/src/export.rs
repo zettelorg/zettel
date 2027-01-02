@@ -8,9 +8,10 @@ use crate::archive::{Archive, ArchiveError, EntryPath, META_FILE, Names};
 use crate::convert::{Context, ConvertedNote, convert};
 use crate::error::ImportError;
 use crate::limits::Limits;
+use crate::map;
 use crate::plan::Plan;
 use crate::report::SkipReason;
-use crate::tree::{Broken, NoteId, NoteTree};
+use crate::tree::{Broken, MetaError, NoteId, NoteTree, Relations};
 
 /// A Trilium export whose archive has been vetted and whose metadata has been read.
 ///
@@ -21,6 +22,7 @@ pub struct Export<R> {
     meta: EntryPath,
     tree: NoteTree,
     plan: Plan,
+    relations: Relations,
     elsewhere: HashSet<NoteId>,
     max_body_bytes: u64,
 }
@@ -56,8 +58,14 @@ impl<R: Read + Seek> Export<R> {
         let tree = with_meta(&mut archive, &meta, |content, names| {
             NoteTree::read(content, &limits, &|path| names.known(path))
         })?;
+        let plan = Plan::new(&tree, &archive, limits.max_body_bytes);
+        let relations = relations(&mut archive, &meta, (&tree, &plan))?;
+        if tree.held_bytes() + relations.held_bytes() > limits.max_held_bytes {
+            return Err(MetaError::TooManyDetails.into());
+        }
         Ok(Self {
-            plan: Plan::new(&tree, &archive, limits.max_body_bytes),
+            plan,
+            relations,
             tree,
             archive,
             meta,
@@ -91,6 +99,7 @@ impl<R: Read + Seek> Export<R> {
         let context = Context {
             tree: &self.tree,
             plan: &self.plan,
+            relations: &self.relations,
             elsewhere: &self.elsewhere,
             max_body_bytes: self.max_body_bytes,
             room,
@@ -128,6 +137,49 @@ impl<R: Read + Seek> Export<R> {
     ) -> Result<u64, ArchiveError> {
         self.archive.copy_to(entry, out)
     }
+}
+
+/// The most notes that all relation maps together may have on them, and the most maps that are looked at for that.
+const MOST_ON_MAPS: usize = 100_000;
+const MOST_MAPS: usize = 2_000;
+
+/// What the notes on relation maps are to each other. An export without such a map costs nothing more, and one with a thousand
+/// of them one more look at the metadata.
+fn relations<R: Read + Seek>(
+    archive: &mut Archive<R>,
+    meta: &EntryPath,
+    (tree, plan): (&NoteTree, &Plan),
+) -> Result<Relations, ImportError> {
+    let mut on_maps = HashSet::new();
+    for (looked_at, place) in plan.maps().enumerate() {
+        if looked_at >= MOST_MAPS || on_maps.len() > MOST_ON_MAPS {
+            return Ok(Relations::too_many());
+        }
+        let Some(path) = tree
+            .notes()
+            .get(place)
+            .and_then(|map| map.data_file.as_ref())
+        else {
+            continue;
+        };
+        let content = match archive.read(path, map::MOST_BYTES) {
+            Ok(content) => content,
+            Err(error @ (ArchiveError::Read(_) | ArchiveError::ReadTooMuch)) => {
+                return Err(error.into());
+            }
+            // Its page says what is wrong with it.
+            Err(_unreadable) => continue,
+        };
+        let ids = map::notes_on(&String::from_utf8_lossy(&content)).unwrap_or_default();
+        let ids = ids.iter().filter_map(|id| NoteId::parse(id).ok());
+        on_maps.extend(ids.filter_map(|id| tree.index(&id)));
+    }
+    if on_maps.is_empty() {
+        return Ok(Relations::default());
+    }
+    with_meta(archive, meta, |content, _names| {
+        tree.relations(content, &on_maps)
+    })
 }
 
 fn with_meta<R: Read + Seek, T>(
@@ -169,6 +221,6 @@ impl<R> Export<R> {
     /// How much memory this takes, about, without what [`Export::know`] was told.
     #[must_use]
     pub fn held_bytes(&self) -> usize {
-        self.tree.held_bytes() + self.archive.held_bytes()
+        self.tree.held_bytes() + self.relations.held_bytes() + self.archive.held_bytes()
     }
 }

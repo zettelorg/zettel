@@ -43,8 +43,9 @@ const CONVERTING_PER_BYTE: usize = 16;
 
 /// The attributes that mean something to the conversion. The rest are dropped at once: there can be
 /// millions of them.
-const ATTRIBUTES: [&str; 23] = [
+const ATTRIBUTES: [&str; 27] = [
     "alt",
+    "aria-hidden",
     "checked",
     "class",
     "color",
@@ -53,12 +54,15 @@ const ATTRIBUTES: [&str; 23] = [
     "data-description",
     "data-href",
     "data-note-id",
+    "data-src",
+    "data-srcset",
     "data-title",
     "data-trilium-h1",
     "data-trilium-task-state",
     "data-url",
     "href",
     "reversed",
+    "role",
     "rowspan",
     "src",
     "srcset",

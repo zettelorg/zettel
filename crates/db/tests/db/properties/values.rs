@@ -241,6 +241,13 @@ async fn a_relation_never_names_what_its_reader_cannot_open() -> Result<()> {
     assert!(!cleared.to_string().contains(&made.payroll.0.to_string()));
     let left = &stage.values(&stage.member, made.seeds).await?["Goes with"];
     assert_eq!(left["pages"][0]["title"], "Payroll");
+    assert_eq!(left["pages"][0]["kind"], "page");
+    stage
+        .db
+        .turn_into_database(&stage.member, made.payroll)
+        .await?;
+    let left = &stage.values(&stage.member, made.seeds).await?["Goes with"];
+    assert_eq!(left["pages"][0]["kind"], "database");
     assert_eq!(left["has_hidden"], false);
     let hidden = set(json!({ "Goes with": [made.payroll] }))?;
     let nowhere = set(json!({ "Goes with": [PageId::generate()] }))?;

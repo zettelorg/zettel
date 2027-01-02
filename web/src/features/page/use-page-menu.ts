@@ -74,7 +74,7 @@ export function usePageMenu(node: PageNode) {
   // offered what may only be refused.
   const mayCopy = useMayAddBeside(node) && role !== "guest";
   const inside = { in: "page", page_id: node.id } as const;
-  const hasSubpages = tree.status === "ready" && tree.tree.childrenOf(inside).length > 0;
+  const subpages = tree.status === "ready" ? tree.tree.childrenOf(inside).length : 0;
   const address = (page: Pick<PageNode, "id" | "title">) =>
     router.buildLocation({ to: "/w/$slug/p/$pageRef", params: { slug, pageRef: pageRef(page) } });
 
@@ -92,7 +92,13 @@ export function usePageMenu(node: PageNode) {
   return {
     mayEdit,
     mayCopy,
-    hasSubpages,
+    /** How many pages are right inside it, of those that the reader can open. */
+    subpages,
+    /** Turns it into a database, for whoever has full access to it. */
+    turnIntoDatabase:
+      node.kind === "page" && atLeastLevel(node.level, "full")
+        ? () => actions.turnIntoDatabase.mutateAsync({ page: node.id })
+        : null,
     favorite,
     // A failure of these is said by whoever shows failed requests: here it must not go unheard.
     duplicate: (subpages: SubpageCopy) => void duplicate(subpages).catch(() => undefined),

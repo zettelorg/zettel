@@ -39,7 +39,7 @@ use zettel_api::ApiErrorCode;
 use crate::Refusal;
 
 pub use crate::comments::{ImportedComment, ImportedThread, ResolvedBy};
-pub use analysis::{NewItem, NewItemState, ReadNote, UnreadNote};
+pub use analysis::{NewItem, NewItemState, NoteDetails, ReadNote, UnreadNote};
 pub use job::{
     ChosenTag, ImportArchive, ImportChoices, ImportJob, ImportPlaces, ImportStage, MOST_TRIES,
     NotePlace, PendingNote,

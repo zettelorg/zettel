@@ -87,6 +87,7 @@ describe("the list of accounts", () => {
       "Make a reset link…",
       "Make server admin…",
       "Disable account…",
+      "Delete account…",
     ]);
     await user.keyboard("{Escape}");
     // A reset link can be made for a disabled account as well.
@@ -94,15 +95,17 @@ describe("the list of accounts", () => {
       "Make a reset link…",
       "Make server admin…",
       "Enable account…",
+      "Delete account…",
     ]);
     await user.keyboard("{Escape}");
     expect(await actionsFor(user, "Dee")).toEqual([
       "Make a reset link…",
       "Remove server admin…",
       "Disable account…",
+      "Delete account…",
     ]);
     await user.keyboard("{Escape}");
-    // Nobody disables the account they are signed in with.
+    // Nobody disables the account they are signed in with. They delete it in its own settings.
     expect(await actionsFor(user, "Ana")).toEqual(["Make a reset link…", "Remove server admin…"]);
   });
 
@@ -118,6 +121,7 @@ describe("the list of accounts", () => {
       "Make server admin…",
       "Remove server admin…",
       "Disable account…",
+      "Delete account…",
     ]);
     await user.click(screen.getByRole("menuitem", { name: "Remove server admin…" }));
     const taking = await screen.findByRole("alertdialog", {

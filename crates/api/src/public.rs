@@ -122,7 +122,7 @@ pub struct PublicLink {
     pub settings: PublicLinkSettings,
     pub standing: PublicLinkStanding,
     pub address: PublicLinkAddress,
-    /// `null` once that account is deleted.
+    /// `null` if nobody knows.
     pub made_by: Option<Person>,
     pub made_at: Timestamp,
     /// Who answers for it: whoever made it, or changed it last. It ends when they have no full access to the
