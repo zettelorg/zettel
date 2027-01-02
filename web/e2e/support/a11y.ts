@@ -137,6 +137,13 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
   const thread = await startThreadOn(page, onDates, "Tuesday", "Which one?");
   await importInto(page, path, general, plan);
   const database = await makeTasks(page, general.space_id);
+  const withRows = await makePage(page, "What the garden needs", general);
+  const rows = `[Garden](zettel:page/${database} "database")`;
+  const shown = await call(page, `PUT ${W}/pages/{page_id}/markdown`, {
+    path: { ...path, page_id: withRows },
+    body: { mode: "replace", markdown: `What is to do:\n\n${rows}` },
+  });
+  expect(shown.status, JSON.stringify(shown.body)).toBe(200);
   // Last, because no program may put a page where a public link shows it.
   const shared = await publish(page, path, { plan, budget, hidden: mine });
   return {
@@ -145,6 +152,7 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
     invite: pathOf(read(invite.body, "link", "url")),
     page: pageAddress(plan),
     database: pageAddress(database),
+    withRows: pageAddress(withRows),
     trashed: pageAddress(old),
     restricted: pageAddress(mine),
     loose: pageAddress(notes),
