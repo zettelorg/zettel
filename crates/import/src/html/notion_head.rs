@@ -16,6 +16,8 @@ const BODY: &str = "<div class=\"page-body\"";
 pub(crate) struct PageHead {
     pub(crate) id: Option<String>,
     pub(crate) title: String,
+    /// Where the links in the title lead on the web. A title here has none.
+    pub(crate) title_links: Vec<String>,
     pub(crate) icon: Option<String>,
     /// Each with its name, and the class that says its kind.
     pub(crate) properties: Vec<(String, String, Raw)>,
@@ -56,7 +58,13 @@ fn read(dom: &Dom) -> PageHead {
             "article" => head.id = dom.attribute(id, "id").and_then(id_of),
             // That of the file, if there is no better one.
             "title" if head.title.is_empty() => head.title = text(dom, id),
-            "h1" if dom.has_class(id, "page-title") => head.title = text(dom, id),
+            "h1" if dom.has_class(id, "page-title") => {
+                head.title = text(dom, id);
+                let links = dom.subtree(id).filter(|id| dom.tag(*id) == "a");
+                let links = links.filter_map(|id| dom.attribute(id, "href"));
+                let links = links.filter(|link| is_web(link) && !head.title.contains(*link));
+                head.title_links = links.map(str::to_owned).collect();
+            }
             "div" if dom.has_class(id, "page-header-icon") => {
                 let sign = text(dom, id);
                 head.icon = Some(sign).filter(|sign| !sign.is_empty());
@@ -136,6 +144,22 @@ pub(super) fn text_but(dom: &Dom, id: NodeId, is_other: impl Fn(NodeId) -> bool)
     words(dom, id, is_other, |_| false)
 }
 
+/// Whether this is how a formula looks, and its source stands beside it: as MathML, and once more as boxes. Only the source is what
+/// somebody has written.
+fn is_drawing(dom: &Dom, id: NodeId) -> bool {
+    let Some(above) = dom.node(id).and_then(|node| dom.node(node.parent?)) else {
+        return false;
+    };
+    let is_source = |id: NodeId| dom.tag(id) == "annotation";
+    if let Some(last) = above.last_child.filter(|last| is_source(*last)) {
+        return last != id;
+    }
+    let first = above
+        .first_child
+        .filter(|_| dom.has_class(id, "katex-html"));
+    first.is_some_and(|first| first != id && dom.subtree(first).any(is_source))
+}
+
 fn words(
     dom: &Dom,
     id: NodeId,
@@ -146,6 +170,7 @@ fn words(
     let is_shown = |id: NodeId| {
         !matches!(dom.tag(id), "style" | "script" | "svg")
             && !dom.has_class(id, "property-icon")
+            && !is_drawing(dom, id)
             && !is_other(id)
     };
     for inner in dom.subtree_pruned(id, is_shown) {
@@ -200,8 +225,7 @@ fn raw(dom: &Dom, cell: NodeId) -> Raw {
     let pictures = all().filter(|id| dom.tag(*id) == "img" && !dom.has_any_class(*id, &ICONS));
     let pictures = pictures.filter_map(|id| dom.attribute(id, "src"));
     for link in links.iter().map(String::as_str).chain(pictures) {
-        let is_web = link.starts_with("http://") || link.starts_with("https://");
-        if is_web && !words.contains(link) && in_address(link).is_none() {
+        if is_web(link) && !words.contains(link) && in_address(link).is_none() {
             words.push_str(&format!(" ({link})"));
         }
     }
@@ -212,6 +236,10 @@ fn raw(dom: &Dom, cell: NodeId) -> Raw {
         has_more: text_but(dom, cell, |id| dom.tag(id) == "a")
             .contains(|c: char| !c.is_whitespace() && c != ','),
     }
+}
+
+pub(super) fn is_web(link: &str) -> bool {
+    link.starts_with("http://") || link.starts_with("https://")
 }
 
 /// The pictures that Notion puts beside a name.

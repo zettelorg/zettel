@@ -78,8 +78,11 @@ pub(super) fn of<R>(
     let (properties, rest) = in_database(export, note, beside, tally);
     let title = sheet.and_then(|sheet| sheet.long_title.clone());
     let title = title.map(|title| ("Title".to_owned(), title));
-    let beside_it = title.into_iter().chain(says).chain(rest);
-    (properties, beside_it.collect())
+    let links = sheet.map(|sheet| sheet.title_links.join(" "));
+    let links = links.filter(|links| !links.is_empty());
+    let links = links.map(|links| ("Link in the title".to_owned(), links));
+    let on_page = title.into_iter().chain(links).chain(says).chain(rest);
+    (properties, on_page.collect())
 }
 
 fn in_database<R>(

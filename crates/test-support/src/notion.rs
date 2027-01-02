@@ -19,6 +19,10 @@ pub const BASIL: &str = "a0000000000000000000000000000005";
 pub const BEDS: &str = "a0000000000000000000000000000006";
 pub const NORTH: &str = "a0000000000000000000000000000007";
 pub const DIARY: &str = "a0000000000000000000000000000008";
+/// A page and a database that have a formula, a person, a day and a link wherever text can stand.
+pub const ALL: &str = "a000000000000000000000000000000b";
+pub const LISTS: &str = "a000000000000000000000000000000c";
+pub const FIRST: &str = "a000000000000000000000000000000d";
 
 fn file(path: &str, text: &str) -> File {
     let ids = [
@@ -30,6 +34,9 @@ fn file(path: &str, text: &str) -> File {
         ("{beds}", BEDS),
         ("{north}", NORTH),
         ("{diary}", DIARY),
+        ("{all}", ALL),
+        ("{lists}", LISTS),
+        ("{first}", FIRST),
     ];
     let named = |text: &str| {
         ids.iter()
@@ -134,6 +141,7 @@ pub fn markdown() -> Vec<File> {
             "# Diary\n\nNothing happened.\n",
         ),
     ];
+    files.extend(all_md());
     files.push(file(&format!("{garden}/plan.pdf"), "%PDF-1.7 the plan"));
     files.push(file(&format!("{garden}/birds.mp3"), BIRDS));
     files.push(file(&format!("{garden}/seeds.csv"), "a,b\n1,2\n"));
@@ -160,7 +168,8 @@ fn body(text: &str) -> String {
 }
 
 /// A formula, which Notion draws and keeps the source of.
-fn formula(source: &str) -> String {
+#[must_use]
+pub fn formula(source: &str) -> String {
     format!(
         "<style>@import url('https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css')</style><span data-token-index=\"0\" class=\"notion-text-equation-token\" style=\"user-select:all\"><span></span><span><span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>drawn</mi></mrow><annotation encoding=\"application/x-tex\">{source}</annotation></semantics></math></span><span class=\"katex-html\" aria-hidden=\"true\">drawn</span></span></span><span>\u{FEFF}</span></span>"
     )
@@ -251,6 +260,108 @@ fn plants_html() -> String {
         rows.concat()
     );
     page(PLANTS, &title("Plants"), &table)
+}
+
+/// What can stand in any line, with a word before it.
+fn inline(word: &str) -> String {
+    format!(
+        "{word} {} <span class=\"user\">@Ben</span> <time>@May 4, 2026</time> <a href=\"https://example.org/{word}\">a link</a>",
+        formula("b^2")
+    )
+}
+
+fn inline_md(word: &str) -> String {
+    format!("{word} $b^2$ @Ben May 4, 2026 [a link](https://example.org/{word})")
+}
+
+fn all_md() -> Vec<File> {
+    let on_page = ["quote", "item", "heading", "line"];
+    let signs = ["> ", "- ", "## ", ""];
+    let lines = signs
+        .iter()
+        .zip(on_page)
+        .map(|(sign, word)| format!("{sign}{}", inline_md(word)));
+    let lines: Vec<String> = lines.collect();
+    let text = format!("# {}\n\n{}\n", inline_md("All"), lines.join("\n\n"));
+    vec![
+        file("All {all}.md", &text),
+        file(
+            "Lists {lists}.csv",
+            "\u{FEFF}Name,Text\r\n\"First $b^2$ @Ben May 4, 2026 a link\",\"cell $b^2$ @Ben May 4, 2026 a link (https://example.org/cell)\"\r\n",
+        ),
+        file(
+            "Lists {lists}/First b^2 {first}.md",
+            "# First $b^2$ @Ben May 4, 2026 a link\n\nText: cell $b^2$ @Ben May 4, 2026 a link (https://example.org/cell)\n\nIn it.\n",
+        ),
+    ]
+}
+
+fn all_html() -> Vec<File> {
+    let head = format!(
+        "<h1 class=\"page-title\">{}</h1><p class=\"page-description\">{}</p><table class=\"properties\"><tbody>{}</tbody></table>",
+        inline("All"),
+        inline("about"),
+        row("Text", "text", &inline("property"))
+    );
+    let blocks = [
+        format!("<p class=\"\">{}</p>", inline("line")),
+        format!("<h2 class=\"\">{}</h2>", inline("heading")),
+        format!("<blockquote class=\"\">{}</blockquote>", inline("quote")),
+        format!(
+            "<ul class=\"bulleted-list\"><li style=\"list-style-type:disc\">{}</li></ul>",
+            inline("item")
+        ),
+        format!(
+            "<ol type=\"1\" class=\"numbered-list\" start=\"1\"><li>{}</li></ol>",
+            inline("number")
+        ),
+        format!(
+            "<ul class=\"to-do-list\"><li><div class=\"checkbox checkbox-off\"></div> <span class=\"to-do-children-unchecked\">{}</span></li></ul>",
+            inline("todo")
+        ),
+        format!(
+            "<ul class=\"toggle\"><li><details open=\"\"><summary>{}</summary><p class=\"\">Below</p></details></li></ul>",
+            inline("toggle")
+        ),
+        format!(
+            "<figure class=\"block-color-gray_background callout\" style=\"white-space:pre-wrap;display:flex\"><div style=\"font-size:1.5em\"><span class=\"icon\">🌱</span></div><div style=\"width:100%\"><p class=\"\">{}</p></div></figure>",
+            inline("callout")
+        ),
+        format!(
+            "<table class=\"simple-table\"><tbody><tr><td class=\"\">{}</td></tr></tbody></table>",
+            inline("square")
+        ),
+        format!(
+            "<figure class=\"image\"><img src=\"https://example.org/x.png\"/><figcaption>{}</figcaption></figure>",
+            inline("caption")
+        ),
+    ];
+    let first = [inline("First"), inline("cell")];
+    let lists = format!(
+        "<table class=\"collection-content\"><thead><tr>{}{}</tr></thead><tbody><tr id=\"a0000000-0000-0000-0000-00000000000d\"><td class=\"cell-title\">{}</td><td>{}</td></tr></tbody></table>",
+        column("Name", "Title"),
+        column("Text", "Text"),
+        first[0],
+        first[1]
+    );
+    let of_first = format!(
+        "<h1 class=\"page-title\">{}</h1><table class=\"properties\"><tbody>{}</tbody></table>",
+        first[0],
+        row("Text", "text", &first[1])
+    );
+    let view = format!(
+        "<div id=\"a0000000-0000-0000-0000-00000000000c\" class=\"collection-content\"><h4 class=\"collection-title\">{}</h4><table class=\"collection-content\"><tbody></tbody></table></div>",
+        inline("view")
+    );
+    let blocks = blocks.concat() + &view;
+    vec![
+        file("All {all}.html", &page(ALL, &head, &body(&blocks))),
+        file("Lists {lists}.html", &page(LISTS, &title("Lists"), &lists)),
+        file(
+            "Lists {lists}/First {first}.html",
+            &page(FIRST, &of_first, &body("<p class=\"\">In it.</p>")),
+        ),
+    ]
 }
 
 /// The same workspace as HTML.
@@ -363,6 +474,7 @@ pub fn html() -> Vec<File> {
             ),
         ),
     ];
+    files.extend(all_html());
     files.push(file(&format!("{garden}/plan.pdf"), "%PDF-1.7 the plan"));
     files.push(file(&format!("{garden}/birds.mp3"), BIRDS));
     files.push((file(&format!("{garden}/map.png"), "").0, PIXEL.to_vec()));

@@ -1,10 +1,10 @@
 What the report says:
-2 database
+3 database
 1 folder
-3 page
-5 row
+4 page
+6 row
 1 link_unresolved
-10 property_kind_guessed
+11 property_kind_guessed
 
 # "Imported from Notion" the root made
     # "The garden: what we grow" a0000000000000000000000000000001 imported
@@ -63,13 +63,24 @@ What the report says:
     # "Private & Shared" 8e365f6b8270128cda1d0ae54edccda9 imported
         # "Diary" a0000000000000000000000000000008 imported
           paragraph {"text":[{"marks":[],"text":"Nothing happened.","type":"text"}]}
+    # "All $b^2$ @Ben May 4, 2026 [a link](https://example.org/All)" a000000000000000000000000000000b imported
+      quote {"text":[{"marks":[],"text":"quote ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/quote","type":"link"}],"text":"a link","type":"text"}]}
+      bulleted {"text":[{"marks":[],"text":"item ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/item","type":"link"}],"text":"a link","type":"text"}]}
+      heading {"level":"two","text":[{"marks":[],"text":"heading ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/heading","type":"link"}],"text":"a link","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"line ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/line","type":"link"}],"text":"a link","type":"text"}]}
+    # "Lists" a000000000000000000000000000000c imported
+      - warned [{"count": 1, "warning": "property_kind_guessed"}]
+        # "First $b^2$ @Ben May 4, 2026 a link" a000000000000000000000000000000d imported
+          paragraph {"text":[{"marks":[],"text":"In it.","type":"text"}]}
 
 What they have beside that:
 
 What is in the databases:
 Beds has Size text
+Lists has Text text
 Plants has Amount number; Ready checkbox; Kind select [Fruit amber, Herb blue]; Tags multi_select [warm violet, tall violet, wide blue]; Sown date; Bed relation; Shop url; Notes text; Seen text
 Basil: Amount = 3.5; Bed = -> North; Kind = Herb; Shop = https://example.org/basil; Sown = 2026-04-09 to 2026-05-01; Tags = warm
+First $b^2$ @Ben May 4, 2026 a link: Text = cell $b^2$ @Ben May 4, 2026 a link (https://example.org/cell)
 North: Size = 2 x 4
 Pumpkin: Amount = 1; Kind = Fruit; Notes = A plain one; Tags = warm; Tags = wide
 Thyme: Amount = 2; Kind = Herb; Ready = ticked; Tags = warm

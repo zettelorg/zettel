@@ -72,10 +72,10 @@ fn page<R>(export: &NotionExport<R>, place: usize) -> Option<NewItem> {
     if export.sheet(place).is_some_and(|sheet| sheet.is_too_deep) {
         tally.once(ImportWarning::NestedTooDeep);
     }
-    let long = export
+    if export
         .sheet(place)
-        .and_then(|sheet| sheet.long_title.as_ref());
-    if long.is_some() {
+        .is_some_and(|sheet| sheet.long_title.is_some())
+    {
         tally.once(ImportWarning::TitleShortened);
     }
     let files = note.attachments.iter().filter_map(|file| {
