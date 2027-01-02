@@ -605,6 +605,8 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   the text of a page, and `focusStill` or `focusShown` (`lib/focus.ts`) for everything else, where `bringIntoView` and `leadThere` scroll. eslint refuses a bare `.focus()` or `scrollIntoView(…)`
   (`web/tooling/view-rule.js`). `web/e2e/view-stays.ts` presses each kind of thing on a long page in all three engines, and `view-stays-deeds.ts` does there what
   somebody does while the caret is out of sight, also in a random order (`ZETTEL_SEED` repeats one): a new thing to press, menu, panel or field is one line there.
+  Until somebody has been in a text its selection is in front of the first block, where no letter can be: `editor/ui/text/firstPlace.ts` says where the caret is for
+  whoever comes in by the keyboard alone, and `web/e2e/first-place.ts` tries it with each thing that a page can begin with.
 - **Text goes where its neighbours go.** Yjs cannot move text: an Enter, a join, a page link in a line and a program delete it and write
   it again. What somebody types into it meanwhile follows the letters that it was typed beside: `leftBehind.ts` and
   `beside.ts` in `web/src/editor/collab`, and the caret by the same (`caretKeeper.ts`). Whatever is about some letters of the page and

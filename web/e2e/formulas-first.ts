@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+import { tabIntoText } from "./first-place.ts";
 import { write } from "./public-links-page.ts";
 import { makePage, pageAddress, teamSpace } from "./support/pages.ts";
 import { arrive, goTo, movesDuring, press, text } from "./view-stays-page.ts";
@@ -171,15 +172,13 @@ export function formulaFirst(): void {
     await expectDrawn(page);
   });
 
-  test("the keyboard alone comes into the text in front of it, and its first step into it", async ({
+  test("the keyboard alone that comes into the text is in it, where the next letters go", async ({
     page,
   }) => {
     await open(page);
-    await staysDrawn(page, () => text(page).focus());
-    await page.keyboard.press("ArrowRight");
+    await tabIntoText(page);
     await expectSource(page);
-    // That step has led to its end, as a press does.
-    await page.keyboard.type("+y");
-    await expectSource(page, `${SOURCE}+y`);
+    await page.keyboard.type("So ");
+    await expect(text(page).locator(":scope > *").first()).toContainText(`So ${SOURCE}`);
   });
 }

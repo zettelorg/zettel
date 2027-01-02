@@ -53,6 +53,7 @@ import { type BlockMakers, slashSource } from "./slash/source";
 import { Suggest, type Source } from "./suggest/suggest";
 import { SuggestMenu } from "./suggest/SuggestMenu";
 import { TableLook } from "./table/tableLook";
+import { FirstPlace } from "./text/firstPlace";
 import { SelectText } from "./text/selectText";
 import { TypedLinks } from "./text/typedLinks";
 
@@ -247,6 +248,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
   };
   return [
     ViewStays,
+    FirstPlace,
     PlaceStays,
     BlockViews.configure({ more: views }),
     PageLinks.configure({ pages }),
