@@ -11,6 +11,38 @@ use zettel_import::{ConvertedNote, Counted, CountedWarning, LossKind, SkipReason
 const MOST_TEXTS: usize = 20;
 const MOST_CHARS: usize = 200;
 
+/// How much of the words of a link is kept beside its address.
+const MOST_WORDS: usize = 50;
+
+/// What a link that leads nowhere says and where it led, in [`MOST_CHARS`]. Whoever repairs it needs the address, so that has the room.
+/// Of a long one both ends are kept: two that stand behind the same words are still two.
+fn about_link(words: &str, address: &str) -> String {
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let address = address.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = match words == address {
+        true => String::new(),
+        false => shortened(&words, MOST_WORDS, 0),
+    };
+    if words.is_empty() {
+        return shortened(&address, MOST_CHARS / 2, MOST_CHARS / 2 - 1);
+    }
+    // The brackets, the space before them, and the sign for what is missing.
+    let room = MOST_CHARS - words.chars().count() - 4;
+    let address = shortened(&address, room - room / 2, room / 2);
+    format!("{words} ({address})")
+}
+
+/// So many characters of the beginning and of the end, if there are more.
+fn shortened(text: &str, begin: usize, end: usize) -> String {
+    let count = text.chars().count();
+    if count <= begin + end {
+        return text.to_owned();
+    }
+    let begin: String = text.chars().take(begin).collect();
+    let end: String = text.chars().skip(count - end).collect();
+    format!("{begin}…{end}")
+}
+
 /// How often there is a reason for each warning, and what the reasons are for those about which somebody can do something.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Tally {
@@ -34,11 +66,7 @@ impl Tally {
             tally.add_counted(counted);
         }
         for link in &note.unresolved_links.items {
-            let text = link.text.trim();
-            let about = match text.is_empty() || text == link.address {
-                true => link.address.clone(),
-                false => format!("{text} ({})", link.address),
-            };
+            let about = about_link(&link.text, &link.address);
             tally.tell(ImportWarning::LinkUnresolved, &about, 1);
         }
         tally.add(ImportWarning::LinkUnresolved, note.unresolved_links.omitted);
@@ -247,6 +275,43 @@ mod tests {
             .into_iter()
             .flat_map(|(_, texts)| texts);
         texts.map(|it| (it.text, it.count)).collect()
+    }
+
+    #[test]
+    fn the_address_of_a_link_is_kept_whatever_it_says() {
+        let words = "a very long text ".repeat(40);
+        let one = about_link(&words, "../Trips/Rome.html");
+        assert!(
+            one.starts_with("a very long text") && one.ends_with("… (../Trips/Rome.html)"),
+            "{one}"
+        );
+        // Of two long ones behind the same words, each is there.
+        let long = |end: &str| format!("https://example.org/{}{end}", "deep/".repeat(60));
+        let (rome, oslo) = (
+            about_link(&words, &long("rome")),
+            about_link(&words, &long("oslo")),
+        );
+        assert!(
+            rome.ends_with("/rome)") && oslo.ends_with("/oslo)"),
+            "{rome} {oslo}"
+        );
+        for about in [
+            &one,
+            &rome,
+            &about_link("", &long("rome")),
+            &about_link(&long("a"), &long("b")),
+        ] {
+            assert!(about.chars().count() <= MOST_CHARS, "{about}");
+        }
+        let mut tally = Tally::default();
+        for about in [&rome, &oslo, &rome] {
+            tally.tell(ImportWarning::LinkUnresolved, about, 1);
+        }
+        let details = tally.details();
+        let texts: Vec<_> = details[0].1.iter().map(|it| (&it.text, it.count)).collect();
+        assert_eq!(texts, [(&rome, 2), (&oslo, 1)]);
+        assert_eq!(about_link(" x ", "x"), "x");
+        assert_eq!(about_link("Rome", "a b.html"), "Rome (a b.html)");
     }
 
     #[test]

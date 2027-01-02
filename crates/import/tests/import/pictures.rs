@@ -109,3 +109,60 @@ fn a_picture_has_other_files_for_its_image() -> Result<()> {
     assert_eq!(warnings(&note), [Warning::UnsupportedElement { element }]);
     Ok(())
 }
+
+/// Whatever an image and the sources beside it say of where it is, and in which attribute: it is there, or nobody has said anything.
+/// None goes without a word.
+#[test]
+fn no_way_to_say_an_address_is_forgotten() -> Result<()> {
+    const NAMES: [&str; 4] = ["src", "srcset", "data-src", "data-srcset"];
+    let written = |values: [Option<&str>; 4]| {
+        let pairs = NAMES.iter().zip(values);
+        let pairs = pairs.filter_map(|(name, value)| Some(format!(" {name}=\"{}\"", value?)));
+        pairs.collect::<String>()
+    };
+    let says = [None, Some(" "), Some("https://img.example/a.png")];
+    let all = (0..81_usize).map(|at| [at / 27, at / 9 % 3, at / 3 % 3, at % 3].map(|it| says[it]));
+    let all: Vec<_> = all.collect();
+    let has_any = |values: &[Option<&str>; 4]| values.contains(&says[2]);
+    // Of the sources one attribute at a time, and two beside each other.
+    let sources = all
+        .iter()
+        .filter(|values| values.iter().flatten().count() <= 1);
+    let sources: Vec<_> = sources.collect();
+    for image in &all {
+        let alone = format!("<p>a</p><img{}>", written(*image));
+        let mut cases = vec![(alone, has_any(image))];
+        for source in &sources {
+            let html = format!(
+                "<p>a</p><picture><source><source{}><img{}></picture>",
+                written(**source),
+                written(*image)
+            );
+            cases.push((html, has_any(image) || has_any(source)));
+        }
+        for (html, has_address) in cases {
+            let note = convert(&html)?;
+            let found = sources_of_note(&note);
+            assert_eq!(found, usize::from(has_address), "{html}");
+            assert!(note.warnings.is_empty(), "{html}: {:?}", note.warnings);
+        }
+    }
+    // An address that leads nowhere is reported from each of these places.
+    for html in [
+        "<img data-src=\"\" data-srcset=\"gone.png 2x\">",
+        "<picture><source data-srcset=\"gone.png\"><img></picture>",
+        "<picture><source src=\"gone.png\"><img src=\"\"></picture>",
+    ] {
+        let address = "gone.png".to_owned();
+        assert_eq!(
+            warnings(&convert(html)?),
+            [Warning::MissingImage { address }],
+            "{html}"
+        );
+    }
+    Ok(())
+}
+
+fn sources_of_note(note: &zettel_import::ConvertedNote) -> usize {
+    sources(&note.document.blocks).len()
+}

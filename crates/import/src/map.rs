@@ -211,10 +211,14 @@ fn diagram(
                 let name = label(&relation.name);
                 writeln!(source, "  n{number} -->|\"{name}\"| n{to}").ok()?;
                 arrows += 1;
+                // A small map can have a hundred thousand.
+                if arrows > MOST_ARROWS || source.len() > MOST_SOURCE {
+                    return None;
+                }
             }
         }
     }
-    (arrows <= MOST_ARROWS && source.len() <= MOST_SOURCE).then_some(source)
+    (source.len() <= MOST_SOURCE).then_some(source)
 }
 
 /// A title as the text of a box. Whoever has written it can have meant anything, and the language of these diagrams gives nearly

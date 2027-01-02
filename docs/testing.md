@@ -278,8 +278,8 @@ variant or a word that is gone, one that has to be sent now, and a value of anot
 so the test fails for each that is not in `accepted.rs` there, with the reason why it has to go. What can stay a while is marked as `deprecated`
 instead: it works as before, no AI assistant is shown it, and `ztl` says so in its help. After a release that list is empty again.
 
-The script fills the server of the checkout, so the checkout has to have the schema of the release. If a migration has
-landed since, run it in a checkout of the release's tag and bring `crates/e2e/shipped/` over.
+The checksums and the name of the data file come from the migrations of the checkout, so the checkout has to have the schema of the release. If a migration has
+landed since, run the script in a checkout of the release's tag and bring `crates/e2e/shipped/` over.
 
 **Where the data comes from.** `crates/e2e/src/bin/shipped-data/` starts the real server with the people and pages of
 the fixtures, and they use it through its routes as people do. So the rows are those that the server writes. A few
@@ -296,7 +296,7 @@ somebody deleted words unseen, because only then are they still noted.
   route. The check names the new variant of `Shipped`, and so does the title of a new page in `TITLES`: the older files
   never get those rows, and are not asked for them. A check has to fail on a server without those rows: try it once
   with the variant of the file before.
-- **A table that no server of the release writes** goes into `NEVER_WRITTEN` in `upgrade.rs`, with the variant of its
+- **A table that no server of the release writes** goes into `NEVER_WRITTEN` in `upgrade/small.rs`, with the variant of its
   file and the reason. The test fails on a listed table that has rows after all. When a later release begins to write
   there, its file gets no entry, and the entries of the older files stay: those never get rows.
-- `ship-migrations.sh data` writes only the data file anew, for a migration that has not shipped yet.
+- `ship-migrations.sh data` writes only the data file anew, for a migration that has not shipped yet. It fills the server of the checkout, and not that of a published image.

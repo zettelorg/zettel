@@ -124,18 +124,27 @@ interface GroupProps extends RowsProps {
   group: PublicRowsGroup;
   /** Those that came with all groups. */
   first: readonly PublicRow[];
+  /** Asks for all groups anew. */
+  onAnew: () => Promise<unknown>;
 }
 
 /** One group with its rows. Those that did not come with the others are asked for when the visitor wants them. */
-function Group({ by, group, first, ...of }: GroupProps) {
+function Group({ by, group, first, onAnew, ...of }: GroupProps) {
   const [isWanted, setWanted] = useState(false);
-  const more = useRows(of, { group: group.group, from: group.next, isWanted });
+  // A group that was asked for anew can have come as a whole.
+  const isWhole = first.length >= group.count;
+  const more = useRows(of, {
+    group: group.group,
+    from: group.next,
+    isWanted: isWanted && !isWhole,
+  });
   const rows = [...first, ...more.rows];
   const name = nameOfGroup(group, by);
   const isMore = more.data === undefined ? rows.length < group.count : more.hasNextPage;
   const onMore = () => {
     if (!isWanted) setWanted(true);
-    else if (more.data === undefined) void more.refetch();
+    // The row after which they go on can be gone, and only the groups say after which one they go on now.
+    else if (more.isError) void onAnew().then(() => more.refetch());
     else void more.fetchNextPage();
   };
   return (
@@ -159,6 +168,8 @@ function View(of: RowsProps) {
   }
   if (all === undefined) return <Skeleton shape="block" className="h-24 w-full" />;
   if (all.count === 0) return <p className="py-3 text-sm text-ink-muted">No rows here.</p>;
+  // The last row that came can be gone by now, and nothing goes on after it: then the list is read anew.
+  const onMore = () => void (query.isError ? query.refetch() : query.fetchNextPage());
   const by = view.group_by;
   if (by !== null) {
     return all.groups.map((group) => (
@@ -168,13 +179,14 @@ function View(of: RowsProps) {
         by={by}
         group={group}
         first={all.items.filter((row) => row.group === group.group)}
+        onAnew={query.refetch}
       />
     ));
   }
   return (
     <>
       <Table secret={secret} view={view} rows={query.rows} caption={view.name} />
-      {query.hasNextPage && <MoreRows query={query} onMore={() => void query.fetchNextPage()} />}
+      {query.hasNextPage && <MoreRows query={query} onMore={onMore} />}
     </>
   );
 }

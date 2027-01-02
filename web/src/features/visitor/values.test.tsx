@@ -61,7 +61,6 @@ describe("a database behind a link that shows values", () => {
       [`GET ${S}`]: () => tasks(view()),
       [ROWS]: () =>
         list([{ ...first, values: [...first.values, { property_id: who, value: people }] }]),
-      [`GET ${S}/pages/{page_id}/below`]: () => ({ items: [], next: null }),
     });
     open(`/shared/${secret}`);
     const table = await screen.findByRole("table", { name: "Everything" });
@@ -92,7 +91,6 @@ describe("a database behind a link that shows values", () => {
           ? list([row(10, "Order seeds")], { count: 2, next: testId("PageId", 10) })
           : list([row(11, "Dig the beds")], { count: 2 });
       },
-      [`GET ${S}/pages/{page_id}/below`]: () => ({ items: [], next: null }),
     });
     open(`/shared/${secret}`);
     await user.click(await screen.findByRole("button", { name: "Show more rows" }));
@@ -123,7 +121,6 @@ describe("a database behind a link that shows values", () => {
                 { group: "none", name: null, count: 1, next: null },
               ],
             }),
-      [`GET ${S}/pages/{page_id}/below`]: () => ({ items: [], next: null }),
     });
     open(`/shared/${secret}`);
     const first = await screen.findByRole("table", { name: "Someone" });
@@ -140,13 +137,69 @@ describe("a database behind a link that shows values", () => {
     const api = mockApi({
       [`GET ${S}`]: () => tasks(view()),
       [ROWS]: () => apiFailure("bad_request"),
-      [`GET ${S}/pages/{page_id}/below`]: () => ({ items: [], next: null }),
     });
     open(`/shared/${secret}`);
     expect(await screen.findByRole("alert")).toHaveTextContent("These rows could not be loaded.");
     api.mock({ [ROWS]: () => list([row(10, "Order seeds")]) });
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("link", { name: "Order seeds" })).toBeVisible();
+  });
+
+  it("goes on when the last row that had come is gone, which no row comes after any more", async () => {
+    const user = userEvent.setup();
+    const gone = testId("PageId", 10);
+    let isGone = false;
+    mockApi({
+      [`GET ${S}`]: () => tasks(view()),
+      [ROWS]: ({ query }) => {
+        if (query["after"] === gone) return apiFailure("bad_request");
+        return isGone
+          ? list([row(11, "Dig the beds")])
+          : list([row(10, "Order seeds")], { count: 2, next: gone });
+      },
+    });
+    open(`/shared/${secret}`);
+    const button = await screen.findByRole("button", { name: "Show more rows" });
+    isGone = true;
+    await user.click(button);
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("link", { name: "Dig the beds" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Order seeds" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    ["and has more rows", true],
+    ["and has all of its rows now", false],
+  ])("does so in a group as well, which is read anew %s", async (_how, isLong) => {
+    const user = userEvent.setup();
+    const [gone, next, last] = [10, 11, 12].map((number) => testId("PageId", number));
+    const group = "true";
+    let isGone = false;
+    const api = mockApi({
+      [`GET ${S}`]: () => tasks(view({ group_by: { name: "Paid", kind: "checkbox" } })),
+      [ROWS]: ({ query }) => {
+        if (query["after"] === gone) return apiFailure("bad_request");
+        if (query["group"] === group) return list([row(12, "Compost", { group })], { count: 2 });
+        const first = isGone
+          ? row(11, "Dig the beds", { group })
+          : row(10, "Order seeds", { group });
+        const count = isGone && !isLong ? 1 : 2;
+        const on = isGone ? (isLong ? next : null) : gone;
+        return list([first], { count, groups: [{ group, name: null, count, next: on ?? null }] });
+      },
+    });
+    open(`/shared/${secret}`);
+    const button = await screen.findByRole("button", { name: "Show more rows" });
+    isGone = true;
+    await user.click(button);
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("link", { name: "Dig the beds" })).toBeVisible();
+    if (isLong) expect(await screen.findByRole("link", { name: "Compost" })).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.getAllByRole("link", { name: "Dig the beds" })).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: "Order seeds" })).toBeNull();
+    expect(api.calls(ROWS).every(({ query }) => query["after"] !== last)).toBe(true);
   });
 
   it("has what a row has below its title", async () => {
