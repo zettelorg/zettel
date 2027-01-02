@@ -152,8 +152,8 @@ fn gone<'c>(
     let CellValue::Pages(pages) = value else {
         return None;
     };
-    let there = |page: &&usize| beside.places.page(ordinal(**page)).is_none();
-    let gone = pages.iter().filter(there).count();
+    let is_gone = |page: &&usize| beside.places.page(ordinal(**page)).is_none();
+    let gone = pages.iter().filter(is_gone).count();
     (gone > 0).then_some((column?.name.as_str(), gone))
 }
 

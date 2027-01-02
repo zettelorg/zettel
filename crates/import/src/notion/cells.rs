@@ -33,7 +33,7 @@ impl Raw {
     }
 
     /// How much memory it takes, about.
-    pub(super) fn bytes(&self) -> usize {
+    pub(crate) fn bytes(&self) -> usize {
         let options = self
             .options
             .iter()

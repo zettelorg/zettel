@@ -33,6 +33,9 @@ pub(super) const DATABASE: &str = "own-database";
 
 /// What is around a page in its export.
 pub(crate) trait Pages {
+    /// Whether the title, the properties and the table of this page were read from its head. If not, they stay on the page.
+    fn has_head(&self) -> bool;
+
     /// Where an address leads if it is that of a page of the export: as the address of a note there.
     fn address(&self, address: &str) -> Option<String>;
 
@@ -103,7 +106,7 @@ pub(super) fn translate(dom: &mut Dom, pages: &dyn Pages) -> Vec<Warning> {
             break;
         }
         // What was in something that is gone is gone as well.
-        if work.is_there(id) {
+        if work.dom.is_there(id) {
             work.node(id);
         }
     }
@@ -111,11 +114,6 @@ pub(super) fn translate(dom: &mut Dom, pages: &dyn Pages) -> Vec<Warning> {
 }
 
 impl Work<'_> {
-    fn is_there(&self, id: NodeId) -> bool {
-        let above = |id: &NodeId| self.dom.node(*id).and_then(|node| node.parent);
-        std::iter::successors(Some(id), above).last() == Some(DOCUMENT)
-    }
-
     fn lost_layout(&mut self, layout: &str) {
         let layout = shorten(layout);
         self.lost.push(Warning::LayoutLost { layout });
@@ -185,6 +183,9 @@ impl Work<'_> {
     /// The title, the icon and the properties of a page are known by now: see [`super::notion_head`]. Anything else is text, such as
     /// its description, or what Notion puts there some day.
     fn header(&mut self, id: NodeId) {
+        if !self.pages.has_head() {
+            return self.lost_layout("head of the page");
+        }
         const KNOWN: [&str; 4] = [
             "page-title",
             "page-header-icon",
@@ -209,7 +210,10 @@ impl Work<'_> {
     fn rows(&mut self, id: NodeId) {
         let parent = self.dom.node(id).and_then(|node| node.parent);
         if parent.is_some_and(|parent| self.dom.tag(parent) == "article") {
-            return self.dom.cut_out(id);
+            if self.pages.has_head() {
+                self.dom.cut_out(id);
+            }
+            return;
         }
         let shown = shown_rows(self.dom, id);
         let Some(database) = self.pages.database(&shown) else {
