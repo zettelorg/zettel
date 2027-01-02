@@ -7,6 +7,7 @@ import type { Node } from "@tiptap/pm/model";
 import { type EditorState, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
+import { together } from "@/lib/together";
 import { drawInto } from "@/ui/shown/formula/element";
 
 import { focusText } from "../../focusText";
@@ -20,26 +21,31 @@ interface Run {
   source: string;
 }
 
-const isFormula = (node: Node): boolean => node.marks.some(({ type }) => type.name === "math");
+const isFormula = (node: Node): boolean =>
+  node.isText && node.marks.some(({ type }) => type.name === "math");
 
 /** The formulas of a block that changes never again: what changes is another node. */
 const known = new WeakMap<Node, readonly Run[]>();
 
-/** The formulas in a block. Pieces that touch are one, also where a part of it is bold. */
+/** The formulas in a block. Pieces that touch are one, also where a part of it is bold: for a reader as well (`InlineText`). */
 function runsIn(block: Node): readonly Run[] {
   const before = known.get(block);
   if (before) return before;
   const runs: Run[] = [];
-  const add = (node: Node, pos: number) => {
-    const last = runs.at(-1);
-    const text = node.text ?? "";
-    if (last?.to === pos) {
-      last.to += text.length;
-      last.source += text;
-    } else runs.push({ from: pos, to: pos + text.length, source: text });
+  const line = (text: Node, start: number) => {
+    let from = start;
+    for (const nodes of together(text.children, isFormula)) {
+      const to = nodes.reduce((end, { nodeSize }) => end + nodeSize, from);
+      const source = nodes.map(({ text: words }) => words ?? "").join("");
+      if (nodes.some(isFormula)) runs.push({ from, to, source });
+      from = to;
+    }
   };
+  if (block.inlineContent) line(block, 0);
+  // The cells of a table.
   block.descendants((node, pos) => {
-    if (node.isText && isFormula(node)) add(node, pos);
+    if (node.inlineContent) line(node, pos + 1);
+    return !node.inlineContent;
   });
   known.set(block, runs);
   return runs;

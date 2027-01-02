@@ -130,7 +130,9 @@ function foldedBelow(doc: Node, closed: ReadonlySet<string>): Map<string, string
 function stillClosed(closed: ReadonlySet<string>, { before, doc }: Transaction) {
   const [was, is] = [foldedBelow(before, closed), foldedBelow(doc, closed)];
   const isOther = (id: string) => is.has(id) && is.get(id) !== was.get(id);
-  return new Set([...closed].filter((id) => !isOther(id)));
+  const still = [...closed].filter((id) => !isOther(id));
+  // The same set while nothing opens: whoever keeps it looks at it only when it is another one.
+  return still.length === closed.size ? closed : new Set(still);
 }
 
 export const closedToggles = (state: EditorState): ReadonlySet<string> =>
@@ -164,17 +166,31 @@ export const flipToggleHere: Command = (state, dispatch) =>
 /** Where it is kept which toggles and headings of one page this person has closed. */
 export interface KeptFolds {
   read: () => readonly string[];
-  write: (ids: readonly string[]) => void;
+  /** What was closed and opened here. Another tab can have closed something else meanwhile, which stays. */
+  change: (closed: readonly string[], opened: readonly string[]) => void;
 }
 
-/** Keeps what is closed whenever this person has closed or opened something, without what the page no longer has. */
-function keepFolds({ write }: KeptFolds) {
+const foldingIn = (doc: Node): ReadonlySet<string | null> =>
+  new Set(doc.children.filter(isFoldable).map(idOf));
+
+/** Keeps what this person closes, until they open it or the page no longer has it. */
+function keepFolds({ state }: EditorView, { change }: KeptFolds) {
+  /** What is closed and was on the page. What another tab has closed can be a block that has not come here yet. */
+  const among = (closed: Iterable<string>, doc: Node) => {
+    const folding = foldingIn(doc);
+    return new Set([...closed].filter((id) => folding.has(id)));
+  };
+  let kept = among(closedToggles(state), state.doc);
   return {
-    update: ({ state }: { state: EditorState }, before: EditorState) => {
-      const now = closedToggles(state);
-      if (now === closedToggles(before)) return;
-      const folding = state.doc.children.filter(isFoldable).map(idOf);
-      write(folding.flatMap((id) => (id !== null && now.has(id) ? [id] : [])));
+    update: ({ state: { doc }, state: now }: EditorView, before: EditorState) => {
+      if (closedToggles(now) === closedToggles(before)) return;
+      const closed = among(closedToggles(now), doc);
+      const isNew = (id: string) => !kept.has(id);
+      change(
+        [...closed].filter(isNew),
+        [...kept].filter((id) => !closed.has(id)),
+      );
+      kept = closed;
     },
   };
 }
@@ -201,7 +217,7 @@ export const Outline = Extension.create<{ folds: KeptFolds | null }>({
       new Plugin<OutlineState>({
         key: outlineKey,
         state: { init: (_, { doc }) => build(doc, new Set(folds?.read())), apply },
-        ...(folds && { view: () => keepFolds(folds) }),
+        ...(folds && { view: (view: EditorView) => keepFolds(view, folds) }),
         props: {
           decorations: (state) => outlineKey.getState(state)?.decorations,
           handleDOMEvents: { beforematch: showFound },

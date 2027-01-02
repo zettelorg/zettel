@@ -1,9 +1,10 @@
 //! The list of the headings of a page, for a page that has a block which shows it.
 
-use zettel_api::{Block, BlockContent, HeadingLevel};
+use zettel_api::{Block, BlockContent, HeadingLevel, Inline};
 use zettel_doc::blocks::plain;
 
 use crate::html::Html;
+use crate::page::PageDoc;
 
 /// The headings of a page in their order, and how many of them are written by now.
 #[derive(Debug, Default)]
@@ -14,7 +15,7 @@ pub(crate) struct Headings {
 }
 
 impl Headings {
-    pub(crate) fn of(blocks: &[Block]) -> Self {
+    pub(crate) fn of(blocks: &[Block], doc: &PageDoc<'_>) -> Self {
         let is_list = |block: &Block| matches!(block.content, BlockContent::Contents);
         if !blocks.iter().any(is_list) {
             return Self::default();
@@ -23,7 +24,7 @@ impl Headings {
             let BlockContent::Heading { level, text } = &block.content else {
                 return None;
             };
-            Some((*level, plain(text)))
+            Some((*level, words(text, doc)))
         };
         Self {
             listed: blocks.iter().filter_map(heading).collect(),
@@ -53,6 +54,22 @@ impl Headings {
         }
         out.close("ul").close("nav");
     }
+}
+
+/// What a heading says, with the names that it is written with where it stands.
+fn words(line: &[Inline], doc: &PageDoc<'_>) -> String {
+    let named = |inline: &Inline| {
+        let text = match inline {
+            Inline::PageLink { page_id } => doc.names.page(*page_id).to_owned(),
+            Inline::Mention { user_id, .. } => format!("@{}", doc.names.person(*user_id)),
+            Inline::Text { .. } | Inline::LineBreak => return inline.clone(),
+        };
+        Inline::Text {
+            text,
+            marks: Vec::new(),
+        }
+    };
+    plain(&line.iter().map(named).collect::<Vec<_>>())
 }
 
 fn name(at: usize) -> String {

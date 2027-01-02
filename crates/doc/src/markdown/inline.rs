@@ -13,7 +13,7 @@ use zettel_api::{
 use super::formula::formulas;
 use super::shown::Title;
 use super::{Losses, Names, OtherWords, Reading, SEPARATOR, USER};
-use crate::blocks::{Line, ShownAs, single_line};
+use crate::blocks::{Line, ShownAs, single_line, whole_formulas};
 
 /// The most bytes of addresses in the text of one page. A long address on every other word of a
 /// long text would take thousands of times the memory of its Markdown, and no document could hold
@@ -192,7 +192,7 @@ pub(super) fn read_line(pieces: Vec<Piece<'_>>, state: &mut State<'_>) -> ReadLi
             None => reader.piece(piece, index == 0, index == last),
         }
     }
-    let mut text = reader.line.finish();
+    let mut text = whole_formulas(reader.line.finish());
     // The last of them only shows that there is a line.
     if text.iter().all(|inline| *inline == Inline::LineBreak) {
         text.pop();

@@ -1,6 +1,6 @@
 //! The text of a page, for search.
 
-use zettel_api::{Block, BlockContent, Inline};
+use zettel_api::{Block, BlockContent, Inline, Mark};
 use zettel_text::BlockKind;
 
 use super::line::{clean, single_line};
@@ -143,6 +143,29 @@ impl Draft {
 /// A line without the character that would make it a heading. It shows nothing.
 fn unmarked(line: &str) -> String {
     line.replace(HEADING, "")
+}
+
+/// The line with each formula as one piece, as it is drawn: its source can have a mark on a part of it, which is then
+/// several pieces that are no formulas by themselves. The marks that all of them have stay.
+#[must_use]
+pub fn whole_formulas(line: Vec<Inline>) -> Vec<Inline> {
+    let mut whole: Vec<Inline> = Vec::with_capacity(line.len());
+    for inline in line {
+        if let Inline::Text { text, marks } = &inline
+            && marks.contains(&Mark::Math)
+            && let Some(Inline::Text {
+                text: before,
+                marks: shared,
+            }) = whole.last_mut()
+            && shared.contains(&Mark::Math)
+        {
+            before.push_str(text);
+            shared.retain(|mark| marks.contains(mark));
+            continue;
+        }
+        whole.push(inline);
+    }
+    whole
 }
 
 /// A line of text as search has it: without its marks, and with a space for each mention and each link to a page.

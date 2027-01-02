@@ -1,11 +1,13 @@
 import { Editor } from "@tiptap/core";
 import * as Y from "yjs";
 import { act } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { testId } from "@/test/ids";
 
 import { openBody, pageBodyOptions } from "../collab/body";
+import { readBlocks } from "../flat/model";
+import { splitBlock } from "../flat/text";
 import { closedToggles, flipToggle, Outline } from "../flat/outlinePlugin";
 import { madeId } from "../schema/ids";
 import { pageFolds } from "./pageFolds";
@@ -49,4 +51,27 @@ it("keeps nothing of a block that folds nothing any more", () => {
   act(() => before.view.dispatch(before.state.tr.setNodeAttribute(0, "kind", "quote")));
   flip(before, 4);
   expect(pageFolds(page).read()).toEqual(["b4"]);
+});
+
+it("keeps what two tabs have folded, each something else, and what one of them opens is open", () => {
+  const [one, other] = [opened(...LINES), opened(...LINES)];
+  flip(one, 0);
+  flip(other, 2);
+  expect(closed(opened(...LINES))).toEqual(["b0", "b2"]);
+  // Nobody folds anything with a new line, in the tab that knows nothing of the other's fold.
+  const before = vi.spyOn(Storage.prototype, "setItem");
+  act(() => {
+    one.commands.setTextSelection(readBlocks(one.state.doc)[3]?.end ?? 0);
+    splitBlock(one.state, (tr) => one.view.dispatch(tr));
+  });
+  expect(before).not.toHaveBeenCalled();
+  flip(other, 2);
+  expect(closed(opened(...LINES))).toEqual(["b0"]);
+});
+
+it("leaves what another tab has folded in a block that has not come here yet", () => {
+  const behind = opened(...LINES);
+  flip(opened(...LINES, "toggle:new", ">more"), 6);
+  flip(behind, 0);
+  expect(pageFolds(page).read()).toEqual(["b6", "b0"]);
 });

@@ -40,6 +40,26 @@ describe("the blocks with more in them, to read", () => {
     expect(led.mock.contexts.at(-1)).toBe(container.querySelectorAll(".rb-blk")[3]);
   });
 
+  it("draws one formula where a part of it has a mark of its own", async () => {
+    const { container } = show([
+      of({
+        type: "paragraph",
+        text: [
+          marked("So "),
+          marked(String.raw`\frac{`, { type: "math" }, { type: "italic" }),
+          marked("a", { type: "math" }, { type: "bold" }, { type: "italic" }),
+          marked("}{b}", { type: "math" }, { type: "italic" }),
+          marked(" it is"),
+        ],
+      }),
+    ]);
+    await waitFor(() => expect(container.querySelectorAll("math")).toHaveLength(1));
+    // With the mark that all of it has, and without the one of a part.
+    expect(container.querySelector("em mfrac")).not.toBeNull();
+    expect(container.querySelector("strong")).toBeNull();
+    expect(container.querySelector("code")).toBeNull();
+  });
+
   it("draws a formula in a line and on its own, and says what is wrong with one", async () => {
     const { container } = show([
       of({ type: "paragraph", text: [marked("x^2", { type: "math" }, { type: "bold" })] }),

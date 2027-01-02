@@ -6,8 +6,8 @@ use zettel_api::{
 use zettel_doc::markdown::{self, Names, Places, RelativeAddress, render, render_at};
 
 use crate::markdown_support::{
-    assert_both_ways, bulleted, callout, cell, code, heading, line, numbered, one, page, parse,
-    quote, read, table, todo, toggle,
+    assert_both_ways, bulleted, callout, cell, code, heading, line, names, numbered, one, page,
+    parse, quote, read, table, todo, toggle,
 };
 use crate::support::{
     FILE, PAGE, USER, file_id, link, marked, page_id, paragraph, text, user_id, without_ids,
@@ -491,6 +491,22 @@ fn a_formula_is_code_between_two_signs_and_money_is_text() {
         &line(vec![text("$"), marked("x", &[Mark::Code]), text("$")]),
         "\\$<!-- -->`x`$\n",
     );
+}
+
+#[test]
+fn a_formula_is_one_where_a_part_of_it_has_a_mark() {
+    let pieces = line(vec![
+        marked("\\frac{", &[Mark::Italic, Mark::Math]),
+        marked("a", &[Mark::Bold, Mark::Italic, Mark::Math]),
+        marked("}{b}", &[Mark::Italic, Mark::Math]),
+    ]);
+    let whole = line(vec![marked("\\frac{a}{b}", &[Mark::Italic, Mark::Math])]);
+    let markdown = "_$`\\frac{a}{b}`$_\n";
+    assert_eq!(render(&pieces, &names()).unwrap().markdown, markdown);
+    assert_both_ways(&whole, markdown);
+    // Two that touch are one as well, whoever wrote them.
+    let two = line(vec![marked("ab", &[Mark::Math])]);
+    assert_eq!(read("$`a`$**$`b`$**"), without_ids(&two));
 }
 
 #[test]

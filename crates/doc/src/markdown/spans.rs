@@ -7,7 +7,7 @@ use super::formula::FORMULA;
 use super::merge::loss_of;
 use super::names::Book;
 use super::{Losses, SEPARATOR, USER};
-use crate::blocks::{Line, OneLink};
+use crate::blocks::{Line, OneLink, whole_formulas};
 
 /// Where a line is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,7 +59,8 @@ fn write(
     writer.out
 }
 
-/// The line without the marks that Markdown does not have.
+/// The line without the marks that Markdown does not have. A mark on a part of a formula is one of them, and no loss
+/// that anybody is told of: nobody sees it.
 pub(super) fn expressible(inlines: &[Inline], lost: &mut Losses) -> Vec<Inline> {
     let mut line = Line::default();
     for inline in inlines {
@@ -70,7 +71,7 @@ pub(super) fn expressible(inlines: &[Inline], lost: &mut Losses) -> Vec<Inline> 
         }
         line.push(inline);
     }
-    line.finish()
+    whole_formulas(line.finish())
 }
 
 /// A mark that is written around text. From the outside to the inside.

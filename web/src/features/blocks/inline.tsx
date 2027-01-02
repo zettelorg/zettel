@@ -2,6 +2,7 @@ import { ExternalLink, FileText } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { PageId } from "@/api/types";
+import { together } from "@/lib/together";
 import { Icon } from "@/ui";
 
 import { addressOf, fileAddress, pageAddress } from "./address";
@@ -119,14 +120,41 @@ function mentioned(piece: Extract<ReadInline, { type: "mention" }>, sources: Blo
   return piece.person === null ? null : sources.mentioned(piece.person);
 }
 
+const marksOf = (piece: ReadInline): readonly ReadMark[] =>
+  piece.type === "text" ? piece.marks : [];
+const isFormula = (piece: ReadInline): boolean =>
+  marksOf(piece).some(({ type }) => type === "math");
+
+/**
+ * The pieces of one formula, with the marks that all of them have: one that is bold in the middle is stored as three,
+ * which are no formulas by themselves.
+ */
+function WholeFormula({
+  pieces,
+  sources,
+}: {
+  pieces: readonly ReadInline[];
+  sources: BlockSources;
+}) {
+  const source = pieces.map((piece) => (piece.type === "text" ? piece.text : "")).join("");
+  const [first = [], ...others] = pieces.map((piece) => marksOf(piece));
+  const isIn = (mark: ReadMark, marks: readonly ReadMark[]) =>
+    marks.some((one) => JSON.stringify(one) === JSON.stringify(mark));
+  return first
+    .filter((mark) => others.every((marks) => isIn(mark, marks)))
+    .reduce<ReactNode>(
+      (inner, mark) => marked(mark, inner, sources),
+      <FormulaText source={source} />,
+    );
+}
+
 function Piece({ piece, sources }: { piece: ReadInline; sources: BlockSources }) {
   switch (piece.type) {
-    case "text": {
-      const marks: readonly ReadMark[] = piece.marks;
-      const isFormula = marks.some(({ type }) => type === "math");
-      const words = isFormula ? <FormulaText source={piece.text} /> : piece.text;
-      return marks.reduce<ReactNode>((inner, mark) => marked(mark, inner, sources), words);
-    }
+    case "text":
+      return marksOf(piece).reduce<ReactNode>(
+        (inner, mark) => marked(mark, inner, sources),
+        piece.text,
+      );
     case "line_break":
       return <br />;
     case "mention":
@@ -149,5 +177,13 @@ export function InlineText({
   sources: BlockSources;
 }) {
   // The pieces of a stored text have no names, and their order never changes while it is shown.
-  return text.map((piece, at) => <Piece key={at} piece={piece} sources={sources} />);
+  return together(text, isFormula).map((pieces, at) => {
+    const [piece] = pieces;
+    if (piece === undefined) return null;
+    return isFormula(piece) ? (
+      <WholeFormula key={at} pieces={pieces} sources={sources} />
+    ) : (
+      <Piece key={at} piece={piece} sources={sources} />
+    );
+  });
 }
