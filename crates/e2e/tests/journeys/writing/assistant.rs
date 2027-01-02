@@ -7,8 +7,8 @@ use anyhow::anyhow;
 use proptest::prelude::Rng;
 use serde_json::{Value, json};
 use zettel_api::{
-    AiConnection, AiConnectionId, AiConversation, AiConversationId, AiConversationTurns, AiTurnNow,
-    AiTurnState, Space, SpaceAssistant, SpaceId,
+    AiConnection, AiConnectionId, AiConversation, AiConversationId, AiConversationTurns,
+    AiRevision, AiTurnNow, AiTurnState, Space, SpaceAssistant, SpaceId,
 };
 use zettel_e2e::{CallError, Member, Person};
 use zettel_test_support::fixtures::AssistantWorld;
@@ -275,7 +275,8 @@ pub(super) struct Hands<'a> {
     pub(super) space: SpaceId,
 }
 
-/// One question of a person is answered at a time. The last one ends by itself, or has ended with its server.
+/// One question of a person is answered at a time. The last one ends by itself, or has ended with its server, or is stopped
+/// here if the answer to its `COMMIT` was lost.
 async fn until_nothing_runs(notes: &Notes, member: &Member) -> Result<(), CallError> {
     for talk in notes.talks.values().filter_map(|it| it.id) {
         loop {
@@ -287,7 +288,12 @@ async fn until_nothing_runs(notes: &Notes, member: &Member) -> Result<(), CallEr
             };
             // It answers when there is something new.
             let next = member.call("get_assistant_turn", &[&talk, &running.id]);
-            next.query("seen", "1").get::<AiTurnNow>().await?;
+            let next: AiTurnNow = next.query("seen", "1").get().await?;
+            if next.turn.state == AiTurnState::Running && next.revision == AiRevision::MIN {
+                // Nobody answers it: it is stored, and the server never heard that it is. Its person stops it.
+                let stop = member.call("cancel_assistant_turn", &[&talk, &running.id]);
+                stop.done().await?;
+            }
         }
     }
     Ok(())
