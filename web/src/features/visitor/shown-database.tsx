@@ -202,20 +202,21 @@ export interface ShownDatabaseProps {
  * one with its groups: nothing can be moved, and every column can be read. A name leads to the page of its row.
  */
 export function ShownDatabase({ secret, page, database: { views } }: ShownDatabaseProps) {
-  const [chosen, setChosen] = useState(0);
-  const view = views[chosen] ?? views[0];
+  // By its id: the views can have another order when the page is read again.
+  const [chosen, setChosen] = useState<PublicView["id"] | null>(null);
+  const view = views.find(({ id }) => id === chosen) ?? views[0];
   if (view === undefined) return null;
   return (
     <section aria-label="Rows" className="mt-6">
       {views.length > 1 && (
         <div role="group" aria-label="Views" className="mb-3 flex flex-wrap gap-1">
-          {views.map(({ id, name }, at) => (
+          {views.map(({ id, name }) => (
             <Button
               key={id}
               size="sm"
               variant={view.id === id ? "outline" : "ghost"}
               aria-pressed={view.id === id}
-              onClick={() => setChosen(at)}
+              onClick={() => setChosen(id)}
             >
               <bdi>{name}</bdi>
             </Button>
