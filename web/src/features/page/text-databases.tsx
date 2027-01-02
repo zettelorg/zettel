@@ -19,7 +19,7 @@ import { atLeastLevel, pageQuery } from "@/features/sharing";
 import { PageGlyph, pageRef, useTree } from "@/features/tree";
 import { Button, Dialog, Icon, TextField } from "@/ui";
 
-import { databasesIn } from "./directory";
+import { databasesIn, noDatabase } from "./directory";
 import { shownName } from "./names";
 import { Peek } from "./peek";
 import { pageView } from "./view";
@@ -226,9 +226,7 @@ function Choose({ onChosen }: ChooseProps) {
       </ul>
       {found.length === 0 && (
         <p role="status" className="py-3 text-sm text-ink-muted">
-          {words.trim() === ""
-            ? "There is no database that you can open yet."
-            : "No database is called that."}
+          {noDatabase(tree, words)}
         </p>
       )}
     </Dialog>

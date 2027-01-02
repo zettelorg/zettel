@@ -83,7 +83,8 @@ export class RowMoves {
     const send = async () => {
       const { was } = await this.#requests.moveMany(pages, place);
       changed(pages);
-      did(this.#steps.places(was, `the place of ${pages.length} rows`), at);
+      const back = this.#steps.places(was, `the place of ${pages.length} rows`);
+      if (back !== null) did(back, at);
     };
     await this.#sent(sheet, send, `${pages.length} rows`, rows);
   }

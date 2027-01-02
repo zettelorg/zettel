@@ -14,9 +14,10 @@ import type { PageId } from "@/api/types";
 import { idOf, readBlocks } from "../../flat/model";
 import { belowFamily } from "../steps";
 
-/** The block of a page, and a line below it to go on writing in where there would be none. */
+/** As what a page is shown in the text. */
 type Shown = "pageBlock" | "databaseBlock";
 
+/** The block of a page, and a line below it to go on writing in where there would be none. */
 const pageBlocks = (
   schema: Schema,
   [as, pageId]: readonly [Shown, PageId],
