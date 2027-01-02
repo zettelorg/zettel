@@ -202,12 +202,16 @@ async fn look_at_all(stage: &Stage, secret: &str, shown: &BTreeSet<&str>) -> Res
 #[tokio::test]
 async fn a_link_shows_what_is_shared_like_its_page_and_nothing_else() -> Result<()> {
     for itself in [Itself::Inherited, Itself::Extended, Itself::Restricted] {
-        for shows in [PublicReach::PageAndBelow, PublicReach::Page] {
+        for shows in [
+            PublicReach::PageAndBelow,
+            PublicReach::PageBelowAndValues,
+            PublicReach::Page,
+        ] {
             let stage = Stage::new(itself).await?;
             let secret = stage.publish(shows).await?;
             let shown: BTreeSet<&str> = match shows {
                 PublicReach::Page => BTreeSet::from(["Shared"]),
-                PublicReach::PageAndBelow => {
+                PublicReach::PageAndBelow | PublicReach::PageBelowAndValues => {
                     let shown = PAGES.iter().filter(|(.., is_shown)| *is_shown);
                     shown.map(|(title, ..)| *title).collect()
                 }

@@ -6,8 +6,8 @@ use anyhow::{Context as _, Result};
 use serde_json::json;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, ChangePublicLink, GrantChange, Grantee,
-    NewPlace, PageDraft, PageMove, ParentRef, PartOf, PublicAbove, PublicLinkEdit,
-    PublicLinkEnding, PublicLinkPage, PublicLinkSettings, PublicLinksSwitch, PublicReach, SetGrant,
+    NewPlace, PageDraft, PageMove, ParentRef, PartOf, PublicAbove, PublicLinkEdit, PublicLinkPage,
+    PublicLinkSettings, PublicLinksSwitch, PublicReach, SetGrant,
 };
 use zettel_db::{Db, Scope};
 use zettel_test_support::fixtures::{PageWorld, PublicLinks, Tree};
@@ -369,7 +369,6 @@ async fn an_admin_sees_every_link_and_names_no_page_that_they_cannot_open() -> R
         page_id: pages.shared,
         title: "Minutes".to_owned().try_into()?,
         icon: None,
-        ending: PublicLinkEnding::Allowed,
     };
     assert_eq!(shown, [&minutes, &PublicLinkPage::HiddenPage]);
     assert_eq!(all.items[0].link.settings, settings);

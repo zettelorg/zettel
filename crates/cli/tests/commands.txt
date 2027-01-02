@@ -145,6 +145,7 @@ properties list
 properties list-page <PAGE>
 properties restore <PROPERTY>
 properties restore-option <PROPERTY> <OPTION>
+public list-rows <SECRET> <PAGE> --view-id <VIEW> [--group <GROUP>] [--today <TODAY>] [--after <ID>] [--limit <LIMIT>]
 search meaning-info
 search rebuild
 search state
@@ -202,5 +203,6 @@ versions rename <PAGE> <VERSION> --name <NAME>
 versions restore <PAGE> <VERSION>
 workspaces create --name <NAME> --slug <SLUG>
 workspaces delete --confirm <CONFIRM>
+workspaces end-public-link <LINK>
 workspaces get
 workspaces rename --name <NAME>

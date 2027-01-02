@@ -45,4 +45,8 @@ page_id: PageId | null, } | { "type": "link_preview", href: WebLink,
  * What the server found behind the link when somebody who writes the page asked it to look. Nothing is
  * fetched because a visitor reads the page.
  */
-shown: PublicLinkPreview, } | { "type": "table", rows: Array<PublicTableRow>, } | { "type": "unsupported", text: string, };
+shown: PublicLinkPreview, } | { "type": "embed", href: WebLink, 
+/**
+ * What stands there until then, to download like one of `files`. It is not in that list.
+ */
+picture: FileId | null, } | { "type": "table", rows: Array<PublicTableRow>, } | { "type": "unsupported", text: string, };

@@ -1,0 +1,96 @@
+/* A database, and the values of a row, as a visitor reads them. */
+@layer components {
+  /* It scrolls by itself, and may be wider than the text of a page. */
+  .vd-scroll {
+    position: relative;
+    overflow-x: auto;
+    border-block: 1px solid var(--line);
+  }
+
+  .vd-table {
+    min-inline-size: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.8125rem;
+    text-align: start;
+  }
+
+  .vd-table th,
+  .vd-table td {
+    min-inline-size: 7rem;
+    max-inline-size: 24rem;
+    border-block-end: 1px solid var(--line);
+    padding: 0.5rem 0.625rem;
+    text-align: start;
+    vertical-align: top;
+  }
+
+  .vd-table thead th {
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--ink-muted);
+  }
+
+  /* The name of a row stays while the others are scrolled under it. */
+  .vd-table .vd-name {
+    position: sticky;
+    inset-inline-start: 0;
+    min-inline-size: 11rem;
+    background: var(--canvas);
+    font-weight: 500;
+  }
+
+  .vd-table tr:hover > * {
+    background: var(--sunken);
+  }
+
+  .vd-link {
+    border-radius: 2px;
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 2px;
+    overflow-wrap: anywhere;
+  }
+
+  .vd-several {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+  }
+
+  .vd-group {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-block: 1.5rem 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  /* The values of a row, below its title: a name beside each where there is room. */
+  .vd-values {
+    display: grid;
+    gap: 0.125rem 1rem;
+    margin-block-end: 1.5rem;
+    font-size: 0.875rem;
+  }
+
+  .vd-values > dt {
+    color: var(--ink-muted);
+  }
+
+  .vd-values > dd {
+    margin-block-end: 0.5rem;
+  }
+
+  @media (width >= 30rem) {
+    .vd-values {
+      grid-template-columns: minmax(6rem, 10rem) minmax(0, 1fr);
+      gap: 0.5rem 1rem;
+    }
+
+    .vd-values > dd {
+      margin-block-end: 0;
+    }
+  }
+}

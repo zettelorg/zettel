@@ -141,6 +141,14 @@ everything else, also what nobody sees at the moment.
 `GET …/databases/{page_id}/csv?view_id=…&today=2026-05-01` gives the rows of a view as a file for a spreadsheet, with the columns that it
 shows. `today` is the day that its filters mean by that, or else the one in UTC.
 
+### Behind a public link
+
+A link with `"shows": "page_below_and_values"` gives whoever has it the views of each database that it shows, with its page
+(`GET /api/shared/{secret}/pages/{page_id}`, in `database`), what a row has (`values`, with the page of the row), and the rows of one view:
+`GET /api/shared/{secret}/pages/{page_id}/rows?view_id=…`. They go on behind a row, with its `page_id` as `after`, and in groups each group does by
+itself. These answers have types of their own: no id of a person, no filter and no order that a view asks for, and nothing about what
+the link does not show. [tables.md](tables.md#a-public-link) says it for people.
+
 ## With `ztl`
 
 What is a list or an object in a request is JSON here:

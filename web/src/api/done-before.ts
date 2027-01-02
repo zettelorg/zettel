@@ -157,6 +157,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/public-links/{link_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": ({ ask, input }) =>
     tagsOf(ask, input.path),
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}": nothing,

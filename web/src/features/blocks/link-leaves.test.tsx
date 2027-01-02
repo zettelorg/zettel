@@ -49,12 +49,12 @@ describe("a link that a page shows as a preview or as an embed, to read", () => 
     expect(container.querySelector("iframe, img, [data-link-card]")).toBeNull();
   });
 
-  it("is a card for a visitor, from what came with the page, with the picture of this server", () => {
+  it("is a card for a visitor, from what came with the page, with the picture of this server", async () => {
     const { container } = show(
       [shared({ type: "link_preview", href: TRIP, shown: found })],
       visitor,
     );
-    const card = screen.getByRole("link", { name: /A trip/ });
+    const card = await screen.findByRole("link", { name: /A trip/ });
     expect(card).toHaveAttribute("href", TRIP);
     expect(card).toHaveAttribute("target", "_blank");
     expect(card).toHaveAttribute("rel", "noopener noreferrer nofollow");
@@ -66,13 +66,13 @@ describe("a link that a page shows as a preview or as an embed, to read", () => 
     );
   });
 
-  it("names the host that the link leads to, whatever host answered when it was fetched", () => {
+  it("names the host that the link leads to, whatever host answered when it was fetched", async () => {
     const sent = { ...found, title: "A bank", host: "www.bank.example" };
     show(
       [shared({ type: "link_preview", href: "https://sender.example/x", shown: sent })],
       visitor,
     );
-    const card = screen.getByRole("link", { name: /A bank/ });
+    const card = await screen.findByRole("link", { name: /A bank/ });
     expect(card).toHaveAttribute("href", "https://sender.example/x");
     expect(card).toHaveTextContent("sender.example (sent on to bank.example)");
   });
@@ -102,13 +102,13 @@ describe("a link that a page shows as a preview or as an embed, to read", () => 
     expect(container.querySelector("img, [data-link-card]")).toBeNull();
   });
 
-  it("has no picture that did not come with the page", () => {
+  it("has no picture that did not come with the page", async () => {
     const other = { ...found, picture: testId("FileId", 8) };
     const { container } = show(
       [shared({ type: "link_preview", href: TRIP, shown: other })],
       visitor,
     );
-    expect(screen.getByRole("link", { name: /A trip/ })).toBeVisible();
+    expect(await screen.findByRole("link", { name: /A trip/ })).toBeVisible();
     expect(container.querySelector("img")).toBeNull();
   });
 });

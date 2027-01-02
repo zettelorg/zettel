@@ -86,7 +86,7 @@ export async function linkAction(page: Page, part: Locator, called: string, item
   await page.getByRole("menuitem", { name: item }).click();
 }
 
-export type Reach = "page" | "page_and_below";
+export type Reach = "page" | "page_and_below" | "page_below_and_values";
 
 /** Makes a link by the API, and answers with its address and its id. */
 export async function link(page: Page, page_id: string, shows: Reach, name: string | null = null) {

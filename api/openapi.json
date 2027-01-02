@@ -13400,6 +13400,53 @@
         ],
         "type": "object"
       },
+      "PublicCell": {
+        "description": "A value in the line of a row.",
+        "properties": {
+          "property_id": {
+            "$ref": "#/components/schemas/PropertyId"
+          },
+          "value": {
+            "$ref": "#/components/schemas/PublicValue"
+          }
+        },
+        "required": [
+          "property_id",
+          "value"
+        ],
+        "type": "object"
+      },
+      "PublicColumn": {
+        "description": "What a column holds and what it is called.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PropertyKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/PropertyName"
+          },
+          "property_id": {
+            "$ref": "#/components/schemas/PropertyId"
+          },
+          "width": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Pixels",
+                "description": "`null` is the usual for its kind."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "property_id",
+          "name",
+          "kind"
+        ],
+        "type": "object"
+      },
       "PublicConsent": {
         "description": "What the caller says to a page that anybody could read afterwards, because of the public link of a page above it. `ask`,\nand nothing at all, refuses that with `would_be_public`. `accept` agrees, for a person: a program cannot.",
         "enum": [
@@ -13786,7 +13833,7 @@
             "type": "object"
           },
           {
-            "description": "A line that is one link to another site, as a card. Where the server has nothing to show on one, or\nshows no previews, such a block is a paragraph with its line, and so is one that shows a player: a visitor\ngets no player.",
+            "description": "A line that is one link to another site, as a card. Where the server has nothing to show on one, or\nshows no previews, such a block is a paragraph with its line.",
             "properties": {
               "href": {
                 "$ref": "#/components/schemas/WebLink"
@@ -13805,6 +13852,36 @@
             "required": [
               "href",
               "shown",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A line that is one link to a video, a map or music of another site, which is shown in a frame of that site once the\nvisitor asks for it, and not before. On a server that shows none, such a block is a paragraph with its line.",
+            "properties": {
+              "href": {
+                "$ref": "#/components/schemas/WebLink"
+              },
+              "picture": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileId",
+                    "description": "What stands there until then, to download like one of `files`. It is not in that list."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "enum": [
+                  "embed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "href",
               "type"
             ],
             "type": "object"
@@ -13850,6 +13927,38 @@
             "type": "object"
           }
         ]
+      },
+      "PublicDatabase": {
+        "description": "A database, for a visitor. Its rows are asked for by themselves, for one of its views.",
+        "properties": {
+          "views": {
+            "description": "In their order. There is one at least.",
+            "items": {
+              "$ref": "#/components/schemas/PublicView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "views"
+        ],
+        "type": "object"
+      },
+      "PublicGrouping": {
+        "description": "By what rows are in groups, which need be no column that the view shows.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PropertyKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/PropertyName"
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "type": "object"
       },
       "PublicInline": {
         "description": "A piece of a line of text, for a visitor.",
@@ -14017,14 +14126,6 @@
         "format": "moment-or-never",
         "type": "string"
       },
-      "PublicLinkEnding": {
-        "description": "Whether the reader may end a public link.",
-        "enum": [
-          "allowed",
-          "takes_full_access"
-        ],
-        "type": "string"
-      },
       "PublicLinkId": {
         "description": "A public link (not its secret).",
         "format": "id",
@@ -14050,9 +14151,6 @@
         "oneOf": [
           {
             "properties": {
-              "ending": {
-                "$ref": "#/components/schemas/PublicLinkEnding"
-              },
               "icon": {
                 "oneOf": [
                   {
@@ -14079,7 +14177,6 @@
             "required": [
               "page_id",
               "title",
-              "ending",
               "kind"
             ],
             "type": "object"
@@ -14378,6 +14475,38 @@
           }
         ]
       },
+      "PublicNamedValue": {
+        "description": "A value with the name of its column.",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/PropertyName"
+          },
+          "value": {
+            "$ref": "#/components/schemas/PublicValue"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
+      "PublicOption": {
+        "description": "One of the options of a select, or a tag.",
+        "properties": {
+          "color": {
+            "$ref": "#/components/schemas/BlockColor"
+          },
+          "name": {
+            "$ref": "#/components/schemas/OptionName"
+          }
+        },
+        "required": [
+          "name",
+          "color"
+        ],
+        "type": "object"
+      },
       "PublicPage": {
         "description": "A page as a visitor reads it: the text as it was some seconds after the last edit.",
         "properties": {
@@ -14387,6 +14516,17 @@
               "$ref": "#/components/schemas/PublicBlock"
             },
             "type": "array"
+          },
+          "database": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PublicDatabase",
+                "description": "What a database is made of, for a link that shows that. `null` for any other page, and with any other link."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "files": {
             "description": "The pictures and files in the text, each once.",
@@ -14422,6 +14562,13 @@
           "shows": {
             "$ref": "#/components/schemas/PublicReach",
             "description": "Whether the link shows pages below. With `page` there is no use in asking for them."
+          },
+          "values": {
+            "description": "What a row has in the columns of its database, in their order. Empty unless the link shows values, and the database too.",
+            "items": {
+              "$ref": "#/components/schemas/PublicNamedValue"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -14431,7 +14578,8 @@
           "blocks",
           "linked",
           "people",
-          "files"
+          "files",
+          "values"
         ],
         "type": "object"
       },
@@ -14474,6 +14622,9 @@
               }
             ]
           },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
           "page_id": {
             "$ref": "#/components/schemas/PageId"
           },
@@ -14483,7 +14634,8 @@
         },
         "required": [
           "page_id",
-          "title"
+          "title",
+          "kind"
         ],
         "type": "object"
       },
@@ -14491,9 +14643,138 @@
         "description": "Which pages a public link shows. Of the pages below only those that are shared like the page, or with more\npeople. A restricted one is not shown, nor is anything below that.\n\nThey are in order: the later one shows more.",
         "enum": [
           "page",
-          "page_and_below"
+          "page_and_below",
+          "page_below_and_values"
         ],
         "type": "string"
+      },
+      "PublicRow": {
+        "description": "A row: its page, and its values in the columns that the view shows.",
+        "properties": {
+          "group": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GroupKey",
+                "description": "The group that it is under here. `null` if the rows are in no groups."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "page_id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          },
+          "values": {
+            "description": "Without those that have none.",
+            "items": {
+              "$ref": "#/components/schemas/PublicCell"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "page_id",
+          "title",
+          "kind",
+          "values"
+        ],
+        "type": "object"
+      },
+      "PublicRowList": {
+        "description": "Rows of a database that a public link shows, as one of its views has them. In groups, the first 25 of each of the first 40\ngroups, one group after the other.",
+        "properties": {
+          "count": {
+            "description": "How many rows the view has in all, of those that the link shows.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "groups": {
+            "description": "Every group with a row. Empty if the rows are in no groups, or if one group was asked for.",
+            "items": {
+              "$ref": "#/components/schemas/PublicRowsGroup"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicRow"
+            },
+            "type": "array"
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "count",
+          "groups",
+          "items"
+        ],
+        "type": "object"
+      },
+      "PublicRowsGroup": {
+        "description": "The rows of one option, of one person, or that are ticked.",
+        "properties": {
+          "count": {
+            "description": "How many rows it has that the link shows.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "group": {
+            "$ref": "#/components/schemas/GroupKey",
+            "description": "`none`, `true`, `false`, or what stands for an option or a person: good for asking this list and for nothing else."
+          },
+          "name": {
+            "description": "What the option or the person is called. `null` for a checkbox, for rows without a value, and for people who are not in\nthe workspace.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "Where the group goes on: send it as `after`, together with this `group`. `null` if all of its rows are here, and for a\ngroup of which none are: ask for that `group` alone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "group",
+          "count"
+        ],
+        "type": "object"
       },
       "PublicTableCell": {
         "properties": {
@@ -14532,6 +14813,274 @@
         },
         "required": [
           "cells"
+        ],
+        "type": "object"
+      },
+      "PublicValue": {
+        "description": "What a page has of a property, for a visitor.",
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "number"
+                ],
+                "type": "string"
+              },
+              "number": {
+                "$ref": "#/components/schemas/CellNumber"
+              }
+            },
+            "required": [
+              "number",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "checkbox"
+                ],
+                "type": "string"
+              },
+              "ticked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ticked",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "day": {
+                "$ref": "#/components/schemas/Day"
+              },
+              "kind": {
+                "enum": [
+                  "date"
+                ],
+                "type": "string"
+              },
+              "last_day": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Day"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "day",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "select"
+                ],
+                "type": "string"
+              },
+              "option": {
+                "$ref": "#/components/schemas/PublicOption"
+              }
+            },
+            "required": [
+              "option",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "multi_select"
+                ],
+                "type": "string"
+              },
+              "options": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicOption"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "options",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The tags of this page and no others: whoever made them a column wants them seen there.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tags"
+                ],
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicOption"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "tags",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The names of people, as the text of a page has them. `null` for somebody who is not in the workspace.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "person"
+                ],
+                "type": "string"
+              },
+              "people": {
+                "items": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DisplayName"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "people",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Those pages that the link shows. Nothing says whether there are others: with no such page there is no value.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "relation"
+                ],
+                "type": "string"
+              },
+              "pages": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicPageRef"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "pages",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Never an address on this server, which would lead a visitor nowhere.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "url"
+                ],
+                "type": "string"
+              },
+              "url": {
+                "$ref": "#/components/schemas/LinkHref"
+              }
+            },
+            "required": [
+              "url",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PublicView": {
+        "description": "A view that the people of the workspace have saved.",
+        "properties": {
+          "columns": {
+            "description": "Those that it shows, in its order.",
+            "items": {
+              "$ref": "#/components/schemas/PublicColumn"
+            },
+            "type": "array"
+          },
+          "group_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PublicGrouping",
+                "description": "The one by which its rows are in groups."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/ViewId"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/ViewLayout"
+          },
+          "name": {
+            "$ref": "#/components/schemas/ViewName"
+          },
+          "title_width": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Pixels",
+                "description": "How wide it shows the title. `null` is the usual."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "layout",
+          "columns"
         ],
         "type": "object"
       },
@@ -23575,6 +24124,121 @@
         "x-audience": "public"
       }
     },
+    "/api/shared/{secret}/pages/{page_id}/rows": {
+      "get": {
+        "description": "For a link with `page_below_and_values`: the columns and the views come with the page. In groups, the answer has the first 10\nrows of each of the first 20 groups, and each goes on by itself. Nothing says whether there are rows, or groups, that the link\ndoes not show. `not_found` as for the page itself, for a page that is no database, for any other link, and for an `after` that is\nnot in the list any more. `link_invalid` as for the link itself.",
+        "operationId": "list_public_rows",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "secret",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkSecret"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "One of the views of the database",
+            "in": "query",
+            "name": "view_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ViewId"
+            }
+          },
+          {
+            "description": "Only the rows of this group, as an answer has named it",
+            "in": "query",
+            "name": "group",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/GroupKey"
+            }
+          },
+          {
+            "description": "The day that the filters of the view mean by `today`, for whoever asks. Left out, it is the day in UTC",
+            "in": "query",
+            "name": "today",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Day"
+            }
+          },
+          {
+            "description": "The `next` of the answer before",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "1 to 200 items; 100 by default",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 200,
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicRowList"
+                }
+              }
+            },
+            "description": "One part of the rows"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the rows of a database that a public link shows, as one of its views has them.",
+        "tags": [
+          "public"
+        ],
+        "x-audience": "public"
+      }
+    },
     "/api/token": {
       "get": {
         "description": "For a program that wants to know what it may do. `forbidden`: a person at a browser has none.",
@@ -32084,7 +32748,7 @@
         "x-token": "none"
       },
       "post": {
-        "description": "With `page_and_below` also the pages below it, but for restricted ones and what is below those. Visitors\ncan change nothing. The link works for as long as the caller has full access to the page. A page has 20\nlinks at most. `forbidden`: public links are turned off. `conflict`: the page has 20. `page_trashed`: the\npage is in the trash.",
+        "description": "With `page_and_below` also the pages below it, but for restricted ones and what is below those, and with\n`page_below_and_values` the columns and the values of the databases among them too. Visitors can change nothing. The link works for as long as the caller has full access to the page. A page has 20\nlinks at most. `forbidden`: public links are turned off. `conflict`: the page has 20. `page_trashed`: the\npage is in the trash.",
         "operationId": "create_public_link",
         "parameters": [
           {
@@ -35794,6 +36458,78 @@
           }
         },
         "summary": "Sets whether the workspace has public links at all.",
+        "tags": [
+          "workspaces"
+        ],
+        "x-audience": "workspace_admin",
+        "x-effect": "share",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/public-links/{link_id}": {
+      "delete": {
+        "description": "An admin needs no access to its page for that, and hears nothing about the page. It is done as well if there is no such link.\nThe other links of the page go on.",
+        "operationId": "end_public_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "There is no such link"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Ends one public link of the workspace, at once.",
         "tags": [
           "workspaces"
         ],

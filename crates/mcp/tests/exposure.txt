@@ -56,6 +56,7 @@ open_public_link                 NotAsked read     no: NeedsNoToken   -         
 get_public_page                  NotAsked read     no: NeedsNoToken   -              -              -
 list_public_pages                NotAsked read     no: NeedsNoToken   -              -              -
 download_public_file             NotAsked read     no: NeedsNoToken   -              -              -
+list_public_rows                 NotAsked read     no: NeedsNoToken   -              -              -
 get_token                        Read     read     listed             run_read_tool  listed         in a space
 create_workspace                 Refused  add      no: RefusesTokens  -              -              -
 get_workspace                    Read     read     listed             run_read_tool  run_read_tool  -
@@ -203,6 +204,7 @@ restore_option                   Full     change   listed             run_tool  
 restore_property                 Full     change   listed             run_tool       run_tool       -
 list_public_links                Refused  read     no: RefusesTokens  -              -              -
 set_public_links                 Refused  share    no: RefusesTokens  -              -              -
+end_public_link                  Refused  share    no: RefusesTokens  -              -              -
 list_recent_pages                Read     read     listed             run_read_tool  listed         in a space
 search_pages                     Read     read     core               listed         listed         in a space
 get_meaning_info                 Refused  read     no: RefusesTokens  -              -              -

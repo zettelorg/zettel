@@ -3,8 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { hasTabs } from "@/lib/desktop";
+import { EMBED_KINDS } from "@/lib/embeds/sites";
+import { sandboxOf, type Served } from "@/ui/shown/embed/frame";
+import { NO_TABS, TOOK_KEYBOARD } from "@/ui/shown/embed/Player";
 
-import { EMBED_KINDS } from "./sites";
 import { caretAt, closePagesAfterEach, press } from "../../testing";
 import {
   blockOf,
@@ -16,8 +18,6 @@ import {
   preview,
   VIDEO,
 } from "../link/testing";
-import { NO_TABS, TOOK_KEYBOARD } from "./EmbedBlock";
-import { sandboxOf, type Served } from "./frame";
 
 // The desktop app is around the page when a test says so: only `lib/desktop.ts` knows how it is asked.
 vi.mock(import("@/lib/desktop"), async (real) => {

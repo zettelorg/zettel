@@ -7,10 +7,11 @@ use anyhow::{Context as _, Result, bail};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use zettel_api::{
-    Page, PageId, PageNode, PublicLinkEnding, TokenScope, TreePage, WorkspacePublicLinks,
+    ApiErrorCode, Page, PageId, PageNode, PublicLinkPage, TokenScope, TreePage,
+    WorkspacePublicLinks,
 };
 
-use super::{Stage, links, page};
+use super::{Stage, links, page, visit};
 use crate::mcp::{Assistant, Told};
 use crate::tenancy::{send, uri};
 
@@ -104,40 +105,74 @@ async fn a_program_and_an_ai_client_are_told_that_a_page_is_public_like_their_pe
     stage.db.close().await
 }
 
-/// An admin sees every link, and can end only those of pages that they have full access to. The list says which.
+/// An admin sees every link, and ends any of them, whatever they may do with its page. They learn no more about that page, and can do
+/// nothing else with a link.
 #[tokio::test]
-async fn the_list_of_links_says_what_the_admin_may_do_with_each_page() -> Result<()> {
+async fn an_admin_ends_a_link_of_a_page_that_they_cannot_open() -> Result<()> {
     let stage = Stage::new().await?;
     let (a, public) = (&stage.world.a, &stage.public);
-    let at = uri(a, "/public-links");
-    let mut endings = Vec::new();
-    for actor in [&a.owner, &a.admin] {
-        let listed = send(&stage.app, actor, Method::GET, &at, Value::Null).await?;
-        let listed: WorkspacePublicLinks = listed.json()?;
-        let pages: Vec<Value> = listed
-            .items
-            .iter()
-            .map(|listed| serde_json::to_value(&listed.page))
-            .collect::<Result<_, _>>()?;
-        let open = pages
-            .iter()
-            .find(|page| page["page_id"] == json!(public.open));
-        let ending = open.context("the page of the first link")?["ending"].clone();
-        endings.push(serde_json::from_value::<PublicLinkEnding>(ending)?);
-        // The page that only the member can open says nothing about that, like it has no name.
-        let hidden = json!({ "kind": "hidden_page" });
-        assert!(pages.contains(&hidden), "{pages:?}");
+    let all = uri(a, "/public-links");
+    let admin = async |method, at: &str| send(&stage.app, &a.admin, method, at, Value::Null).await;
+    let listed: WorkspacePublicLinks = admin(Method::GET, &all).await?.json()?;
+    let hidden = listed
+        .items
+        .iter()
+        .find(|it| it.link.id == public.restricted_link);
+    let hidden = hidden.context("it is not listed")?;
+    assert_eq!(hidden.page, PublicLinkPage::HiddenPage);
+    // By its page, which would be a way to ask about that, and for its address: no.
+    for (method, rest) in [
+        (Method::DELETE, ""),
+        (Method::POST, "/address/read"),
+        (Method::POST, "/keeper"),
+    ] {
+        let link = links(
+            a,
+            stage.pages.restricted,
+            Some((public.restricted_link, rest)),
+        );
+        let refused = admin(method, &link).await?;
+        assert_eq!(refused.status, StatusCode::NOT_FOUND, "{link}");
     }
-    // Everybody may edit what is in that space, and its owner has full access.
-    assert_eq!(
-        endings,
-        [PublicLinkEnding::Allowed, PublicLinkEnding::TakesFullAccess]
-    );
-    for one in [None, Some((public.link, ""))] {
-        let link = links(a, public.open, one);
-        let refused = send(&stage.app, &a.admin, Method::DELETE, &link, Value::Null).await?;
+    let one = format!("{all}/{}", public.restricted_link.0);
+    for actor in [&a.member, &a.guest] {
+        let refused = send(&stage.app, actor, Method::DELETE, &one, Value::Null).await?;
         assert_eq!(refused.status, StatusCode::FORBIDDEN);
     }
+    assert!(
+        visit(&stage.app, &public.restricted_secret, "")
+            .await?
+            .status
+            .is_success()
+    );
+    let log = "SELECT concat_ws(' ', action, detail, actor_id = $1::uuid) FROM audit_log WHERE action = 'public_link_ended'";
+    let log = async || stage.db.texts(log, &[&a.admin.id.0.to_string()]).await;
+    // The second time there is no such link, which is what was wanted, and nothing more is written down.
+    for _ in 0..2 {
+        let ended = admin(Method::DELETE, &one).await?;
+        assert_eq!(
+            (ended.status, ended.body.len()),
+            (StatusCode::NO_CONTENT, 0)
+        );
+        let gone = visit(&stage.app, &public.restricted_secret, "").await?;
+        assert_eq!(gone.refused_as()?, (410, ApiErrorCode::LinkInvalid));
+        assert_eq!(
+            log().await?,
+            [Some("public_link_ended withdrawn t".to_owned())]
+        );
+    }
+    // The other links go on, and one of another workspace is none here.
+    let elsewhere = format!("{}/{}", uri(&stage.world.b, "/public-links"), public.link.0);
+    let owner_of_b = &stage.world.b.owner;
+    let none = send(
+        &stage.app,
+        owner_of_b,
+        Method::DELETE,
+        &elsewhere,
+        Value::Null,
+    )
+    .await?;
+    assert_eq!(none.status, StatusCode::NO_CONTENT);
     assert!(stage.visit("").await?.status.is_success());
     stage.db.close().await
 }

@@ -1,7 +1,7 @@
 import { type LucideIcon, PanelTop, Play } from "lucide-react";
 
 import { LINK_SHOWS, type LinkShow } from "../../../schema/kinds";
-import { embedOf } from "../embed/embedOf";
+import { embedOf } from "@/api/embed-of";
 import { type LinkShows, OFFER, type Offers } from "./links";
 
 /**
