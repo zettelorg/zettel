@@ -86,6 +86,7 @@ fn what_shows_nothing_is_no_loss() -> Result<()> {
     for html in [
         "<p><a href=\"https://example.org\">site<svg aria-hidden=\"true\" focusable=\"false\" viewBox=\"0 0 16 16\">\
          <path d=\"M0 0h1\"></path></svg></a></p>",
+        "<p>a<svg role=\"none\"><path d=\"M1\"/></svg></p>",
         "<p>a<svg role=\"presentation\"><style>.a{}</style><g><circle r=1 /></g></svg></p>",
         "<p>a<svg>\n<use href=\"#sign\"></use> <use xlink:href=\"#other\"/></svg></p>",
         "<img src=\"\"><img><img alt=\" \" src=\" \">",

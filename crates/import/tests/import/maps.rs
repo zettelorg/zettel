@@ -15,14 +15,21 @@ fn relation(name: &str, to: &str) -> Value {
 
 /// What becomes of a map with this content, beside notes with these relations.
 fn map(content: &str) -> Result<ConvertedNote> {
+    map_with(content, json!([]))
+}
+
+/// The same with these attributes of the map itself.
+fn map_with(content: &str, attributes: Value) -> Result<ConvertedNote> {
     let text = |id: &str, title: &str, relations: Value| {
         let mut note = note(id, title, "text", "text/html", &format!("{id}.html"));
         note["attributes"] = relations;
         note
     };
     let hostile = "1. \"Plan\" [a] \n%%{init: {}}%% <b>`x`</b> #quot; end";
+    let mut map = note("map", "Map", "relationMap", "application/json", "map.json");
+    map["attributes"] = attributes;
     let tree = json!([
-        note("map", "Map", "relationMap", "application/json", "map.json"),
+        map,
         text(
             "plan",
             hostile,
@@ -123,6 +130,43 @@ fn a_map_is_a_diagram_and_links() -> Result<()> {
         .map(|it| it.reason)
         .collect();
     assert_eq!(skipped, [UnresolvedReason::TargetSkipped]);
+    Ok(())
+}
+
+/// What its owner has hidden stays hidden, and a map that names what it shows has nothing else, as in Trilium.
+#[test]
+fn a_map_shows_the_relations_that_its_labels_say() -> Result<()> {
+    let arrows = |labels: &[(&str, &str)]| {
+        let labels = labels
+            .iter()
+            .map(|(name, value)| json!({"type": "label", "name": name, "value": value}));
+        let note = map_with(&on(&["plan", "trip", "launch"]), labels.collect())?;
+        let Some(Block::Code(diagram)) = note.document.blocks.first() else {
+            anyhow::bail!("{:?}", note.document);
+        };
+        let arrows = diagram
+            .text
+            .lines()
+            .filter_map(|line| Some(line.split_once("|\"")?.1.split_once("\"|")?.0));
+        anyhow::Ok(arrows.map(str::to_owned).collect::<Vec<_>>())
+    };
+    let (part, style) = ("part#124;of #34;it#34;", "style#58; a#35;b#59;");
+    assert_eq!(arrows(&[("hideRelations", "leads to, is")])?, [style, part]);
+    assert_eq!(
+        arrows(&[("displayRelations", "is ,leads to")])?,
+        ["leads to", "is"]
+    );
+    // One that Trilium makes by itself is there if the map names it.
+    let both = [
+        ("hideRelations", "is"),
+        ("displayRelations", "is,internalLink"),
+    ];
+    assert_eq!(arrows(&both)?, ["internalLink", "is"]);
+    assert_eq!(
+        arrows(&[("displayRelations", ""), ("hideRelations", "")])?.len(),
+        4
+    );
+    assert!(arrows(&[("displayRelations", "nothing")])?.is_empty());
     Ok(())
 }
 

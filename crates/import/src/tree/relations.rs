@@ -22,14 +22,6 @@ const PER_NAME: usize = 64;
 /// Longest name that is kept, in characters.
 const MOST_NAME_CHARS: usize = 100;
 
-/// Trilium makes these itself of what stands in a note, and does not draw them: everything on a map would lead everywhere.
-const UNDRAWN: [&str; 4] = [
-    "imageLink",
-    "includeNoteLink",
-    "internalLink",
-    "relationMapLink",
-];
-
 /// One note says of another one what that is to it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Relation {
@@ -125,7 +117,12 @@ pub(super) fn read(
     Ok(found)
 }
 
-/// Hands over each relation in the metadata of a note that Trilium would draw: its name, and where it leads.
+/// A name as it is kept.
+pub(crate) fn short_name(name: &str) -> &str {
+    cut(name, MOST_NAME_CHARS).unwrap_or(name)
+}
+
+/// Hands over each relation in the metadata of a note: its name, and where it leads.
 fn each_relation(entry: &str, mut take: impl FnMut(&str, NoteId)) {
     let Some(fields) = Fields::read(entry, &["attributes"]) else {
         return;
@@ -141,10 +138,8 @@ fn each_relation(entry: &str, mut take: impl FnMut(&str, NoteId)) {
         else {
             return Ok(());
         };
-        if let Ok(to) = NoteId::parse(&to)
-            && !UNDRAWN.contains(&name.as_str())
-        {
-            take(cut(&name, MOST_NAME_CHARS).unwrap_or(&name), to);
+        if let Ok(to) = NoteId::parse(&to) {
+            take(short_name(&name), to);
         }
         Ok(())
     });

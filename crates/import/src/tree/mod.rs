@@ -25,7 +25,7 @@ use crate::warning::{ContentLoss, NoteWarning};
 pub use id::{AttachmentId, InvalidId, NoteId};
 pub(crate) use index::{AttachmentIndex, NoteIndex};
 pub use note_type::NoteType;
-pub(crate) use relations::Relations;
+pub(crate) use relations::{Relations, short_name};
 pub(crate) use stream::Broken;
 
 /// Why `!!!meta.json` could not be understood as an export.
@@ -130,6 +130,9 @@ pub(crate) struct Oddities {
     pub(crate) query: Option<Box<str>>,
     /// What the label `webViewSrc` of a web view says.
     pub(crate) address: Option<Box<str>>,
+    /// What the labels `displayRelations` and `hideRelations` of a relation map say: names with commas between them.
+    pub(crate) shown_relations: Option<Box<str>>,
+    pub(crate) hidden_relations: Option<Box<str>>,
     /// The note that the relation `renderNote` leads to.
     pub(crate) renders: Option<Box<str>>,
     /// What the metadata itself says is lost of this note.
