@@ -235,6 +235,11 @@ impl Db {
         let reports = self.drop_old_reports().await;
         report("imports that nobody started", reports.map_err(Into::into));
         report("old notifications", self.thin_inboxes().await);
+        let left = self.end_left_workspaces().await;
+        report(
+            "workspaces of accounts that were deleted",
+            left.map_err(Into::into),
+        );
         self.clean_up_dropped().await
     }
 
@@ -243,9 +248,14 @@ impl Db {
         self.dropped.notified().await;
     }
 
-    /// The part that need not wait for the next hour: what deleted workspaces, pages and uploads left behind.
+    /// The part that need not wait for the next hour: what deleted accounts, workspaces, pages and uploads left behind.
     /// Returns in how long to do it again, if some of it could not be removed now.
     pub async fn clean_up_dropped(&self) -> Option<Duration> {
+        let left = self.leave_with_deleted_accounts().await;
+        let all_left = report(
+            "after accounts that were deleted",
+            left.map(|()| 0).map_err(Into::into),
+        );
         let removed = self.remove_deleted().await;
         let again = removed
             .as_ref()
@@ -259,7 +269,11 @@ impl Db {
         let chunks = self.delete_dropped_chunks().await;
         let are_gone = report("files that are gone", chunks.map_err(Into::into));
         let chunks_again = (!are_gone).then_some(AGAIN);
-        [again, chunks_again].into_iter().flatten().min()
+        let leave_again = (!all_left).then_some(AGAIN);
+        [again, chunks_again, leave_again]
+            .into_iter()
+            .flatten()
+            .min()
     }
 }
 

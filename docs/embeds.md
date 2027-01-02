@@ -189,8 +189,10 @@ video that fills the screen, or Spotify for a listener who is signed in there.
 ## Elsewhere
 
 - **On a public page**, somebody without an account sees a preview as the card, with what was fetched for the people who write the page.
-  Nothing is fetched because a visitor reads. A link of which nothing was fetched is its line there, with your words, and so is an embed:
-  no frame.
+  Nothing is fetched because a visitor reads. A link of which nothing was fetched is its line there, with your words. **An embed is what you
+  see**: the button and the words about what a press tells the other site, and the player after that press. Each visitor presses for
+  themselves, a page shows one player at a time, and one that takes the keyboard is closed. The other site learns no more of a visitor
+  than of you: YouTube gets the address of the server, and none gets that of the page, which is what opens it.
 - **In an older version** of a page both are their line, with the words of the link. A version that is brought back has them again.
 - **In an export**, both are a link with its words: `[Our plan for June](https://example.org/trip "preview")` in Markdown, with `"embed"`
   for an embed, and Zettel knows the block again by that word, whatever case it is written in. Markdown from elsewhere with such a title is

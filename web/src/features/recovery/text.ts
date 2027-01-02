@@ -76,7 +76,8 @@ function contentText(content: BlockContent, number: number, names: Names): strin
   if (content.type === "image")
     return content.alt === "" ? "[Picture]" : `[Picture: ${content.alt}]`;
   if (content.type === "file") return `[File: ${content.name}]`;
-  if (content.type === "page_link") return pageName(content.page_id, names);
+  if (content.type === "page_link" || content.type === "database")
+    return pageName(content.page_id, names);
   if (content.type === "table") return tableText(content.rows, names);
   return lineOf(content, number, names);
 }

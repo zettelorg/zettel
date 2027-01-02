@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { testId } from "@/test/ids";
 
-import { aRow } from "../testing/things";
+import { aRow } from "@/test/databases/things";
 import { ALL, type Rows } from "./model";
-import { type Fixed, placeAmong, shownSets, type ShownSet } from "./shown";
+import { type Fixed, isLonger, placeAmong, shownSets, type ShownSet } from "./shown";
 
 const id = (n: number) => testId("PageId", 100 + n);
 const ids = (...numbers: number[]) => numbers.map(id);
@@ -20,7 +20,7 @@ const fixed = (n: number, more: Partial<Fixed> = {}): Fixed => ({
   id: id(n),
   page: id(n),
   set: ALL,
-  goneFrom: null,
+  goneFrom: [],
   spot: "start",
   row: aRow(n),
   ...more,
@@ -94,7 +94,7 @@ describe("a card that was dragged", () => {
         { key: "b", group: null, count: 1, order: ids(3), rest: all },
       ],
     };
-    const card = fixed(1, { set: "b", goneFrom: "a", spot: { after: id(3) } });
+    const card = fixed(1, { set: "b", goneFrom: ["a"], spot: { after: id(3) } });
     expect(shownSets(rows, [card], []).map(({ ids: shown }) => shown)).toEqual([ids(2), ids(3, 1)]);
   });
 });
@@ -102,4 +102,14 @@ describe("a card that was dragged", () => {
 it("a place is the one with the most old neighbours on their side", () => {
   expect(placeAmong(ids(1, 2, 4), ids(1, 2, 3, 4), id(3))).toBe(2);
   expect(placeAmong([], ids(1), id(1))).toBe(0);
+});
+
+it("a list got longer when more of it was read, and not when something in it has moved", () => {
+  const lists = (order: readonly number[], missing: number) =>
+    shownSets(rowsOf(order, missing), [], []);
+  const was = lists([1, 2], 3);
+  expect(isLonger(was, lists([1, 2, 3], 2))).toBe(true);
+  expect(isLonger(was, lists([2, 1, 3], 2))).toBe(false);
+  expect(isLonger(was, lists([1, 3], 2))).toBe(false);
+  expect(isLonger(was, lists([1, 2, 3], 3))).toBe(false);
 });

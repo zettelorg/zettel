@@ -11,7 +11,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use zettel_api::{
-    AuditAction, MarkdownLoss, PageId, PageVersion, RestoredVersion, VersionCause, VersionId,
+    AuditAction, PageId, PageVersion, RestoreLoss, RestoredVersion, VersionCause, VersionId,
     WorkspaceId,
 };
 use zettel_db::body::PageHistory;
@@ -94,7 +94,7 @@ struct Restoring<'a> {
 
 impl Change for Restoring<'_> {
     /// What cannot be brought back.
-    type Note = BTreeSet<MarkdownLoss>;
+    type Note = BTreeSet<RestoreLoss>;
 
     const KEPT: VersionCause = VersionCause::BeforeRestore;
 

@@ -19,8 +19,8 @@ use zettel_api::{
 use zettel_db::imports::{ImportedProperties, PageTimes, PastTime};
 use zettel_doc::blocks::held;
 use zettel_doc::markdown::{
-    Address, Changed, Dialect, Foreign, Leads, Losses, ParseError, Surroundings as _, read_foreign,
-    weigh_foreign,
+    Address, Changed, Changes, Dialect, Foreign, Leads, Losses, ParseError, Surroundings as _,
+    read_foreign, weigh_foreign,
 };
 use zettel_doc::words::without_title;
 use zettel_import::{Card, EntryPath, Front, ImportError, Kind, Leaf, Vault, VaultFile, Written};
@@ -144,9 +144,7 @@ fn text<R>(
         lost,
         changed,
     } = read;
-    for (what, times) in changed {
-        around.tally.add(changed_as(what), times);
-    }
+    tell(&changed, &mut around.tally);
     count_losses(&lost, &mut around.tally);
     let blocks = blocks.into_iter().map(|block| Block {
         id: with_id(BlockContent::Divider, 0).id,
@@ -214,13 +212,23 @@ fn canvas<R>(
     Ok(blocks)
 }
 
+/// What is different from what the text says, and what that is about.
+fn tell(changed: &Changes, tally: &mut Tally) {
+    for (what, times) in changed.counts() {
+        let told = changed.told().iter().filter(|told| told.what == what);
+        let about = told.fold(0, |about, told| {
+            tally.tell(changed_as(what), &told.text, told.times);
+            about + told.times
+        });
+        tally.add(changed_as(what), times.saturating_sub(about));
+    }
+}
+
 /// One line of text, whose links are links.
 fn line<R>(text: &str, around: &mut Around<'_, R>) -> Vec<Inline> {
     let dialect = around.dialect();
     let (line, changed) = zettel_doc::markdown::read_foreign_line(text, dialect, around);
-    for (what, times) in changed {
-        around.tally.add(changed_as(what), times);
-    }
+    tell(&changed, &mut around.tally);
     line
 }
 

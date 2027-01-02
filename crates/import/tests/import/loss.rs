@@ -77,9 +77,72 @@ fn an_empty_address_is_not_the_folder_around_the_note() -> Result<()> {
         convert("<a href=\"\">x</a>")?.document.blocks,
         [paragraph("x")]
     );
-    let note = convert("<img>")?;
-    let address = String::new();
-    assert_eq!(warnings(&note), [Warning::MissingImage { address }]);
+    Ok(())
+}
+
+/// Web pages are full of these, and nobody has ever seen anything there.
+#[test]
+fn what_shows_nothing_is_no_loss() -> Result<()> {
+    for html in [
+        "<p><a href=\"https://example.org\">site<svg aria-hidden=\"true\" focusable=\"false\" viewBox=\"0 0 16 16\">\
+         <path d=\"M0 0h1\"></path></svg></a></p>",
+        "<p>a<svg role=\"none\"><path d=\"M1\"/></svg></p>",
+        "<p>a<svg role=\"presentation\"><style>.a{}</style><g><circle r=1 /></g></svg></p>",
+        "<p>a<svg>\n<use href=\"#sign\"></use> <use xlink:href=\"#other\"/></svg></p>",
+        "<img src=\"\"><img><img alt=\" \" src=\" \">",
+        "<pre>a<img></pre>",
+        "<p><a href=\"#/\">u</a> <a href=\"#\">v</a> <a href=\"\">w</a></p>",
+    ] {
+        let note = convert(html)?;
+        assert_eq!(warnings(&note), [], "{html}");
+        assert_eq!(losses(&note), [], "{html}");
+        assert_eq!(note.unresolved_links.total(), 0, "{html}");
+    }
+    Ok(())
+}
+
+/// Whatever is not certain to be one of those is reported, and once.
+#[test]
+fn a_drawing_that_can_be_somebodys_is_reported_once() -> Result<()> {
+    for html in [
+        "<svg viewBox=\"0 0 1 1\"><g><path d=\"M0 0h1\"/></g><svg><rect/></svg></svg>",
+        "<svg></svg>",
+        "<svg aria-hidden=\"false\"><use href=\"#a\"/><path/></svg>",
+        "<svg aria-hidden=\"true\"><image href=\"photo.png\"/></svg>",
+        "<canvas></canvas>",
+    ] {
+        let note = convert(html)?;
+        assert_eq!(warnings(&note), [Warning::DrawingRemoved], "{html}");
+        assert_eq!(losses(&note), [(LossKind::Images, 1)], "{html}");
+    }
+    // The words in it stay, and what is no part of it is reported by itself.
+    let note = convert(
+        "<svg aria-hidden=true><text>two</text><foreignObject><x-y>three</x-y></foreignObject></svg>",
+    )?;
+    assert!(note.document.plain_text().contains("two"));
+    let element = "x-y".to_owned();
+    assert_eq!(warnings(&note), [Warning::UnsupportedElement { element }]);
+    Ok(())
+}
+
+#[test]
+fn an_image_with_an_address_or_words_is_one() -> Result<()> {
+    for (html, address) in [
+        ("<img src=\"gone.png\">", "gone.png"),
+        ("<img src=\"#\">", "#"),
+        ("<img src=\"\" alt=\"me\">", ""),
+        ("<img data-src=\"late.png\">", "late.png"),
+        ("<img data-srcset=\"a.png 1x, b.png 2x\">", "b.png"),
+    ] {
+        let address = address.to_owned();
+        assert_eq!(
+            warnings(&convert(html)?),
+            [Warning::MissingImage { address }],
+            "{html}"
+        );
+    }
+    let late = blocks("<img src=\"\" data-src=\"Home_photo.png\">")?;
+    assert!(matches!(late.as_slice(), [Block::Image(_)]));
     Ok(())
 }
 

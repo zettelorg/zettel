@@ -28,7 +28,7 @@ export function PageName({ page, sources, className }: PageNameProps) {
   const found = page === null ? null : sources.page(page);
   const icon = (
     <span aria-hidden="true" className="rb-page-icon">
-      {found?.icon ?? <Icon icon={FileText} size="sm" className="inline" />}
+      {found?.icon ?? <Icon icon={found?.sign ?? FileText} size="sm" className="inline" />}
     </span>
   );
   if (found === null) {

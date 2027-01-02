@@ -20,6 +20,7 @@ import {
   SquareCheck,
   SquareChevronRight,
   Table,
+  Table2,
   TableOfContents,
   TextQuote,
   Type,
@@ -66,7 +67,8 @@ export const BLOCK_LOOKS: Record<BlockLook, { icon: LucideIcon; hint: string }> 
   goOn: { icon: PenLine, hint: "From what stands above" },
   write: { icon: Sparkles, hint: "Say what it should be" },
   subpage: { icon: FilePlus, hint: "A new page inside this one" },
-  database: { icon: Table, hint: "Table, board or calendar" },
+  database: { icon: Table2, hint: "Inside this page, shown here" },
+  databaseView: { icon: Table2, hint: "Show one that is there" },
   colouredCallout: { icon: Info, hint: "A callout in this colour" },
 };
 
@@ -75,7 +77,7 @@ export function drawnWith(look: Look): Drawn {
     case "block":
       return BLOCK_LOOKS[look.block];
     case "page":
-      return { icon: look.icon ?? FileText, hint: look.place };
+      return { icon: look.icon ?? (look.isDatabase ? Table2 : FileText), hint: look.place };
     case "person":
       return { icon: "@", hint: look.hint };
   }

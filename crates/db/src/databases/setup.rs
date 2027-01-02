@@ -4,6 +4,7 @@
 //! and so is what its reader does not know.
 
 use sqlx::PgConnection;
+use sqlx::types::Uuid;
 use zettel_api::{
     ApiErrorCode, ColumnWidth, Direction, FilterGroup, GroupKey, MAX_FILTERS, MissingInView,
     Pixels, Property, PropertyId, PropertyKind, PropertyOrNone, PropertyRef, RowField, RowGroup,
@@ -14,7 +15,8 @@ use super::row_test::{
     Compared, Operand, Subject, Test, Tests, compared, groups_rows, is_sorted_by,
 };
 use super::things::{KnownThings, Wanted};
-use crate::properties::{KnownProperties, fold_names};
+use crate::properties::{KnownProperties, fold_names, knows_all};
+use crate::public::Visitor;
 use crate::{DbError, Named, Refusal, Scope};
 
 pub(super) const fn wrong(message: &'static str) -> Refusal {
@@ -136,6 +138,17 @@ impl Resolved {
         }
     }
 
+    /// Whether a test asks about this page in the relation `property`, or whether a row names any page there.
+    pub(crate) fn asks_about(&self, property: PropertyId, page: Uuid) -> bool {
+        let about =
+            |test: &&Test| matches!(test.subject, Subject::Property(id, _) if id == property);
+        self.all_tests().filter(about).any(|test| match &test.with {
+            Operand::Presence => true,
+            Operand::Things(things) => things.ids.contains(&page),
+            Operand::Text(_) | Operand::Number(_) | Operand::Ticked(_) | Operand::Days(_) => false,
+        })
+    }
+
     /// Every test, those in groups too.
     pub(crate) fn all_tests(&self) -> impl Iterator<Item = &Test> {
         let inside = self.groups.iter().flat_map(|group| &group.tests);
@@ -152,10 +165,37 @@ pub(crate) enum Reading {
     Stored,
 }
 
+/// Who reads what a setup names.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Reader<'a> {
+    Caller(&'a Scope),
+    /// Somebody with a public link. Nobody tells them what a view asks of its rows, so nothing has to be left out here because they
+    /// do not know it: what the rows have is read for them (`rows/visited.rs`), and a row that names something hidden has nothing.
+    Visitor,
+}
+
+impl Reader<'_> {
+    /// Whether they are told who people are.
+    pub(super) fn names_people(self) -> bool {
+        match self {
+            Self::Caller(scope) => scope.names_people(),
+            Self::Visitor => true,
+        }
+    }
+
+    /// Whether whatever they do not know is gone.
+    pub(super) fn knows_all(self) -> bool {
+        match self {
+            Self::Caller(scope) => knows_all(scope),
+            Self::Visitor => true,
+        }
+    }
+}
+
 /// Finds what setups name, among the columns of their database, for one caller. Whatever has to be looked up for that is known
 /// already: see `things.rs`.
 pub(crate) struct Resolver<'a> {
-    pub(super) scope: &'a Scope,
+    pub(super) reader: Reader<'a>,
     columns: &'a KnownProperties,
     pub(super) things: KnownThings,
 }
@@ -189,17 +229,11 @@ impl<'a> Resolver<'a> {
         let names = fold_names(&mut *conn, named_in(said)).await?;
         let things = KnownThings::with_names(names);
         let mut found = Self {
-            scope,
+            reader: Reader::Caller(scope),
             columns,
             things,
         };
-        let mut wanted = Wanted::default();
-        for setup in setups {
-            let tests = setup.filter_groups.iter().flat_map(|group| &group.filters);
-            for test in setup.filters.iter().chain(tests) {
-                found.wants(test, Reading::Stored, &mut wanted);
-            }
-        }
+        let mut wanted = found.wanted_by(setups);
         let tests = said.rows.filters.iter().flatten();
         let groups = said.rows.filter_groups.iter().flatten();
         let inside = groups.flat_map(|group| &group.filters);
@@ -211,8 +245,37 @@ impl<'a> Resolver<'a> {
                 found.wants(test, Reading::Said(field), &mut wanted);
             }
         }
-        found.look_up(conn, wanted).await?;
+        found.look_up(conn, scope, wanted).await?;
         Ok(found)
+    }
+
+    /// For setups that are stored, and somebody with a public link that shows them.
+    pub(crate) async fn visited(
+        conn: &mut PgConnection,
+        visitor: &Visitor,
+        columns: &'a KnownProperties,
+        setups: impl Iterator<Item = &ViewSetup>,
+    ) -> Result<Self, DbError> {
+        let mut found = Self {
+            reader: Reader::Visitor,
+            columns,
+            things: KnownThings::default(),
+        };
+        let wanted = found.wanted_by(setups);
+        found.things = KnownThings::visited(conn, visitor, wanted).await?;
+        Ok(found)
+    }
+
+    /// What has to be looked up for setups that are stored.
+    fn wanted_by<'s>(&self, setups: impl Iterator<Item = &'s ViewSetup>) -> Wanted {
+        let mut wanted = Wanted::default();
+        for setup in setups {
+            let tests = setup.filter_groups.iter().flat_map(|group| &group.filters);
+            for test in setup.filters.iter().chain(tests) {
+                self.wants(test, Reading::Stored, &mut wanted);
+            }
+        }
+        wanted
     }
 
     /// Notes what a test names. Whatever is wrong about it is said when it is read.
@@ -332,7 +395,7 @@ impl<'a> Resolver<'a> {
 
     /// A group of the rows of one person is called by who that is, which not everybody is told.
     fn may_group_by(&self, property: &Property) -> bool {
-        property.kind != PropertyKind::Person || self.scope.names_people()
+        property.kind != PropertyKind::Person || self.reader.names_people()
     }
 
     /// The property that is meant, or none if none is wanted.

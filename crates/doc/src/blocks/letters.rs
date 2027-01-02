@@ -33,7 +33,8 @@ fn letters(content: &BlockContent) -> impl Iterator<Item = char> {
         | BlockContent::Divider
         | BlockContent::Contents
         | BlockContent::Table { .. }
-        | BlockContent::PageLink { .. } => "",
+        | BlockContent::PageLink { .. }
+        | BlockContent::Database { .. } => "",
     };
     let of_lines = lines(content)
         .into_iter()

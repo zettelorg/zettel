@@ -8,13 +8,14 @@ use axum::http::{Method, header};
 use serde_json::Value;
 use zettel_api::{
     AiConversationId, ApiTokenSecret, CommentId, MarkdownBody, MarkdownVersion, NotificationId,
-    NotificationKind, PageId, PageVersion, ThreadId, VersionId,
+    NotificationKind, PageId, PageVersion, ParentRef, PublicReach, ThreadId, VersionId,
 };
 use zettel_ops::Audience;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
-    self, Actor, AssistantWorld, Bodies, BodyWorld, CommentWorld, Comments, DatabaseWorld, Fixture,
-    ImportWorld, Imports, PageWorld, PublicWorld, TagWorld, paragraph, words,
+    self, Actor, AssistantWorld, Bodies, BodyWorld, CommentWorld, Comments, DatabaseWorld,
+    Databases, Fixture, ImportWorld, Imports, PageWorld, PublicLinks, PublicWorld, Stored,
+    TagWorld, Tree, paragraph, words,
 };
 
 use crate::public::keep_address;
@@ -149,9 +150,9 @@ impl Talk {
     }
 }
 
-/// Pages with a public link.
+/// Pages with a public link, and the secret of one of a database that shows its values.
 #[derive(Debug, Clone)]
-pub(super) struct Public(PublicWorld);
+pub(super) struct Public(PublicWorld, String);
 
 impl Deref for Public {
     type Target = PublicWorld;
@@ -162,6 +163,32 @@ impl Deref for Public {
 }
 
 impl Public {
+    /// `tasks` gets a second row that is being done, for a list that goes on after the first.
+    async fn create(
+        db: &TestDb,
+        workspace: &Fixture,
+        (pages, databases): (&PageWorld, &DatabaseWorld),
+    ) -> Result<Self> {
+        let public = PublicWorld::create(db, workspace, pages).await?;
+        let page_id = databases.tasks;
+        let tree = Tree::new(db, workspace);
+        let row = tree
+            .page(ParentRef::Page { page_id }, "Weed the paths")
+            .await?;
+        let doing = Stored::Option(databases.doing);
+        let values = Databases::new(db, workspace);
+        values.value(row, databases.status, doing).await?;
+        let shows = PublicReach::PageBelowAndValues;
+        let links = PublicLinks::new(db, workspace);
+        let link = links.publish(page_id, &workspace.owner, shows);
+        Ok(Self(public, link.await?))
+    }
+
+    /// Of the link of `tasks`.
+    pub(super) fn values_secret(&self) -> &str {
+        &self.1
+    }
+
     /// The secret of the link in every place where the secret of somebody who is signed in goes.
     pub(super) fn shown_as_a_credential(&self) -> [Credential; 3] {
         let secret = &self.secret;
@@ -233,6 +260,8 @@ impl World {
         let conversation = AssistantWorld::talk(db, &people.a, member, pages.child).await?;
         let conversation_of_b =
             AssistantWorld::talk(db, &people.b, member_of_b, pages_of_b.child).await?;
+        let databases = DatabaseWorld::create(db, &people.a, &pages).await?;
+        let databases_of_b = DatabaseWorld::create(db, &people.b, &pages_of_b).await?;
         let (in_a, in_b) = ((&people.a, &people.both), (&people.b, &people.both));
         let mut world = Self {
             conversation,
@@ -248,14 +277,14 @@ impl World {
             read: MarkdownVersion::unread(nothing),
             tags: TagWorld::create(db, &people.a, &pages).await?,
             tags_of_b: TagWorld::create(db, &people.b, &pages_of_b).await?,
-            databases: DatabaseWorld::create(db, &people.a, &pages).await?,
-            databases_of_b: DatabaseWorld::create(db, &people.b, &pages_of_b).await?,
+            databases,
+            databases_of_b,
             imports: imports(db, &people.a, &pages).await?,
             imports_of_b: imports(db, &people.b, &pages_of_b).await?,
             assistant,
             assistant_of_b,
-            public: Public(PublicWorld::create(db, &people.a, &pages).await?),
-            public_of_b: Public(PublicWorld::create(db, &people.b, &pages_of_b).await?),
+            public: Public::create(db, &people.a, (&pages, &databases)).await?,
+            public_of_b: Public::create(db, &people.b, (&pages_of_b, &databases_of_b)).await?,
             comments,
             comments_of_b,
             talk,

@@ -79,6 +79,7 @@ fn picture(blocks: &[Block]) -> String {
             | BlockContent::Divider
             | BlockContent::Contents
             | BlockContent::PageLink { .. }
+            | BlockContent::Database { .. }
             | BlockContent::LinkPreview { .. }
             | BlockContent::Embed { .. }
             | BlockContent::Table { .. }
@@ -131,7 +132,7 @@ fn mark(mark: &Mark) -> String {
 
 fn read(markdown: &str, dialect: Dialect) -> (String, Vec<(Changed, usize)>) {
     let read = read_foreign(markdown, dialect, &mut Files::default(), 1_000).unwrap();
-    (picture(&read.blocks), read.changed.into_iter().collect())
+    (picture(&read.blocks), read.changed.counts().collect())
 }
 
 #[track_caller]
@@ -410,6 +411,37 @@ fn a_comment_ends_where_somebody_can_have_meant_it() {
         "paragraph: b  d",
         &[(C::CommentRemoved, 2)],
     );
+}
+
+/// Whoever reads that something was left out can see what it was.
+#[test]
+fn a_change_says_what_it_is_about() {
+    let many: String = (0..30).map(|at| format!("%%note {at}%% ")).collect();
+    let text = format!(
+        "a <!-- one --> %%two%%\n\n<p>\n<!-- three\n-->\n</p>\n\n[x](odd:y) [z](odd:y) {many}"
+    );
+    let read = read_foreign(&text, Dialect::Obsidian, &mut Files::default(), 100).unwrap();
+    let told = |what: Changed| {
+        let told = read
+            .changed
+            .told()
+            .iter()
+            .filter(move |told| told.what == what);
+        told.map(|told| (&*told.text, told.times))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(told(Changed::AddressAsText), [("odd:y", 2)]);
+    let comments = told(Changed::CommentRemoved);
+    assert_eq!(comments.len(), 20);
+    assert_eq!(comments[..2], [("two", 1), ("note 0", 1)]);
+    assert!(
+        read.changed
+            .counts()
+            .any(|it| it == (Changed::CommentRemoved, 33))
+    );
+    let long = format!("%%{}%%", "é".repeat(5_000));
+    let read = read_foreign(&long, Dialect::Obsidian, &mut Files::default(), 100).unwrap();
+    assert_eq!(read.changed.told()[0].text.chars().count(), 200);
 }
 
 #[test]

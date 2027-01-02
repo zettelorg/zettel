@@ -1,14 +1,21 @@
 import { act, screen, waitFor, fireEvent } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import type { PageId } from "@/api/types";
 import { plainText } from "@/features/properties";
 import { valueIn } from "@/api/values";
 import type { MockHandlers } from "@/test/api-mock";
+import { setClientHeight } from "@/test/dom";
+import { drag } from "@/test/drag";
 import { random } from "@/test/random";
 
 import { openTasks } from "./testing/open";
-import { amount, aRow, aView, done, inOption, points, status, todo } from "./testing/things";
+import { amount, aRow, aView, done, inOption, points, status, todo } from "@/test/databases/things";
+
+vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", async () => {
+  const { fakeAdapter } = await import("@/test/drag");
+  return fakeAdapter;
+});
 
 const W = "/api/workspaces/{workspace_id}";
 const VALUES = `PATCH ${W}/pages/{page_id}/properties` as const;
@@ -27,6 +34,19 @@ interface Back {
   apply: (model: Model) => Model;
 }
 
+const put = (list: readonly string[], row: string, above: string | undefined) => {
+  const rest = list.filter((one) => one !== row);
+  return rest.toSpliced(above === undefined ? 0 : rest.indexOf(above) + 1, 0, row);
+};
+
+/** A row in the list `into`, behind another one, and in no list but that. */
+const placed = ({ lists, numbers }: Model, row: string, into: number, above?: string): Model => ({
+  numbers,
+  lists: lists.map((list, at) =>
+    at === into ? put(list, row, above) : list.filter((one) => one !== row),
+  ),
+});
+
 const moved = ({ lists, numbers }: Model, row: string, by: number): Model => ({
   numbers,
   lists: lists.map((list) => {
@@ -37,7 +57,7 @@ const moved = ({ lists, numbers }: Model, row: string, by: number): Model => ({
   }),
 });
 
-/** Somebody who moves rows with the keys, writes numbers and takes things back, while the server takes its time. */
+/** Somebody who moves rows with the keys and the pointer, writes numbers and takes things back, while the server takes its time. */
 class World {
   readonly next: () => number;
   readonly waiting: { go: () => void; writes: string | null }[] = [];
@@ -96,7 +116,8 @@ class World {
     };
     const view = aView(1, { group_by: this.isGrouped ? status.id : null });
     this.#app = await openTasks(rows, { columns: [status, points], views: [view] }, { more });
-    await screen.findByRole("grid", { name: "Tasks" });
+    const around = (await screen.findByRole("grid", { name: "Tasks" })).parentElement;
+    if (around !== null) act(() => setClientHeight(around, 800));
   }
 
   #cell(row: string, column: number): HTMLElement {
@@ -112,27 +133,39 @@ class World {
     const key = this.pick(["ArrowUp", "ArrowDown"] as const);
     const by = key === "ArrowUp" ? -1 : 1;
     fireEvent.keyDown(this.#cell(row, 0), { key, altKey: true });
-    const before = this.model;
-    this.model = moved(before, row, by);
-    if (JSON.stringify(this.model.lists) !== JSON.stringify(before.lists)) {
-      const list = before.lists.findIndex((one) => one.includes(row));
-      const all = before.lists[list] ?? [];
-      const above = all[all.indexOf(row) - 1];
-      // Back behind the row that was above it, wherever that is by now.
-      this.#asked += 1;
-      this.done.push({
-        row,
-        apply: ({ lists, numbers }) => ({
-          numbers,
-          lists: lists.map((one, at) => {
-            if (at !== list) return one;
-            const rest = one.filter((other) => other !== row);
-            return rest.toSpliced(above === undefined ? 0 : rest.indexOf(above) + 1, 0, row);
-          }),
-        }),
-      });
-    }
+    this.#went(row, moved(this.model, row, by));
     this.log.push(`${row} ${key}`);
+  }
+
+  /** What the table has to look like after a move, and how to take it back: behind the row that was above it. */
+  #went(row: string, after: Model): void {
+    const before = this.model;
+    this.model = after;
+    if (JSON.stringify(after.lists) === JSON.stringify(before.lists)) return;
+    const list = before.lists.findIndex((one) => one.includes(row));
+    const all = before.lists[list] ?? [];
+    const above = all[all.indexOf(row) - 1];
+    this.#asked += 1;
+    this.done.push({ row, apply: (model) => placed(model, row, list, above) });
+  }
+
+  /** With the pointer, to the upper or the lower half of another row, in its own group or in the other one. */
+  drags(): void {
+    const row = this.pick(this.#shown());
+    const over = this.pick(this.#shown().filter((one) => one !== row));
+    const isBelow = this.next() < 0.5;
+    const line = screen.getByRole("gridcell", { name: over }).closest<HTMLElement>('[role="row"]');
+    const held = drag(screen.getByRole("gridcell", { name: row }));
+    if (held === null || line === null) throw new Error("it cannot be dragged");
+    held.over(line, { part: isBelow ? 1 : 0 });
+    // Whatever the server says meanwhile, nothing moves until the row is let go.
+    if (this.next() < 0.5) this.answers();
+    held.drop();
+    const into = this.model.lists.findIndex((list) => list.includes(over));
+    const others = (this.model.lists[into] ?? []).filter((one) => one !== row);
+    const above = isBelow ? over : others[others.indexOf(over) - 1];
+    this.#went(row, placed(this.model, row, into, above));
+    this.log.push(`${row} dragged ${isBelow ? "below" : "above"} ${over}`);
   }
 
   /** `not`: the row of which something is just taken back. */
@@ -184,13 +217,9 @@ class World {
       (one) => one.getAttribute("aria-label") ?? "",
     );
 
-  /** Those that are near the eye are drawn, one after the other as they have to be. */
+  /** All of them are in view, each once, as they have to be. */
   isShown(): void {
-    const shown = this.#shown();
-    const all = this.model.lists.flat();
-    const at = all.indexOf(shown[0] ?? "");
-    expect(shown.length).toBeGreaterThan(1);
-    expect(shown, this.log.join(", ")).toEqual(all.slice(at, at + shown.length));
+    expect(this.#shown(), this.log.join(", ")).toEqual(this.model.lists.flat());
   }
 
   /** Every answer is there, and the server has what the person has made of it. */
@@ -222,7 +251,8 @@ class World {
 
 async function step(world: World): Promise<void> {
   const dice = world.next();
-  if (dice < 0.45) world.moves();
+  if (dice < 0.25) world.moves();
+  else if (dice < 0.45) world.drags();
   else if (dice < 0.6) world.writes();
   else if (dice < 0.85) world.answers();
   else await world.takesBack(world.next() < 0.6);

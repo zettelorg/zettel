@@ -136,6 +136,11 @@ function contentOf(node: Node): BlockContent | null {
       const page_id = parseId("PageId", textOf(attrs["pageId"]));
       return page_id === null ? null : { type: "page_link", page_id };
     }
+    case "databaseBlock": {
+      const page_id = parseId("PageId", textOf(attrs["pageId"]));
+      const view_id = parseId("ViewId", textOf(attrs["viewId"]));
+      return page_id === null ? null : { type: "database", page_id, view_id };
+    }
     case "table":
       return {
         type: "table",

@@ -17,7 +17,7 @@ import {
   status,
   tasks,
   todo,
-} from "./testing/things";
+} from "@/test/databases/things";
 
 const W = "/api/workspaces/{workspace_id}";
 const VIEW = `PATCH ${W}/databases/{page_id}/views/{view_id}` as const;

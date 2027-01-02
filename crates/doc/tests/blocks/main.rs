@@ -10,6 +10,8 @@ mod comments;
 #[cfg(test)]
 mod copy;
 #[cfg(test)]
+mod databases;
+#[cfg(test)]
 mod editor_pages;
 #[cfg(test)]
 mod generate;
@@ -49,6 +51,8 @@ mod people;
 mod properties;
 #[cfg(test)]
 mod read;
+#[cfg(test)]
+mod read_only;
 #[cfg(test)]
 mod remarks;
 #[cfg(test)]

@@ -8,22 +8,23 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useRef,
   useState,
   type KeyboardEvent,
 } from "react";
 
 import { parseId } from "@/api/boundary";
-import { errorMessage } from "@/api/errors";
 import type { GroupKey, PageId } from "@/api/types";
-import { holdsSeveral, sayValue } from "@/api/values";
-import { showToast } from "@/ui";
 
 import { useShown } from "../context";
-import { nameOfGroup } from "../group-name";
 import type { ShownSet } from "../rows/shown";
-import { arrowOf, carried, type CardPlace, placeIn, spotAt } from "./moving";
+import { placeIn, type RowPlace, spotAt } from "../rows/place";
+import { usePut } from "../use-put";
+import { arrowOf, carried } from "./moving";
 
+/** The name of the board that a card is carried on: there can be several on the screen. */
+const BOARD = "zettel:board";
 const CARD = "zettel:card";
 const OVER = "zettel:over";
 
@@ -31,7 +32,7 @@ const OVER = "zettel:over";
 export interface Carried {
   id: PageId;
   from: GroupKey;
-  to: CardPlace;
+  to: RowPlace;
   by: "pointer" | "keys";
 }
 
@@ -46,15 +47,11 @@ type Data = Record<string | symbol, unknown>;
  * board moves: what others change meanwhile is there when it is put down. Then one request says where it is, and what it
  * is worth there.
  */
-export function useCarrying(columns: readonly ShownSet[], titleOf: (id: PageId) => string) {
-  const { database, view, own, sheet, rows, desk, say } = useShown();
+export function useCarrying(columns: readonly ShownSet[]) {
+  const { sheet, say } = useShown();
+  const board = useId();
   const [now, setNow] = useState<Carried | null>(null);
-  const isOrdered = (own.sorts ?? view.sorts).length === 0;
-  const property = database.columns.find(({ id }) => id === view.group_by);
-  const nameOf = (set: GroupKey) => {
-    const group = columns.find(({ key }) => key === set)?.group;
-    return group == null ? "" : nameOfGroup(group, property);
-  };
+  const { put, nameOf, titleOf, isOrdered } = usePut();
 
   const begin = (id: PageId, from: GroupKey, by: Carried["by"]): boolean => {
     const to = placeIn(columns, from, id);
@@ -68,33 +65,10 @@ export function useCarrying(columns: readonly ShownSet[], titleOf: (id: PageId) 
     sheet.freeze(false);
   };
   const drop = ({ id, from, to }: Carried) => {
-    const group = columns.find(({ key }) => key === to.set)?.group ?? null;
-    const old = columns.find(({ key }) => key === from)?.group ?? null;
-    const was = placeIn(columns, from, id);
-    const isSame = to.set === from && (was?.at === to.at || !isOrdered);
-    // As long as it is carried, it looks as it did when it was taken: in its column, and with the others that it has there.
-    const seen =
-      property !== undefined && holdsSeveral[property.kind]
-        ? sayValue(rows.valueOf(id, property.id))
-        : (old?.value ?? "");
     end();
-    if (isSame || property === undefined || group === null) return;
-    say(`${titleOf(id)} is in ${nameOf(to.set)} now.`);
-    desk
-      .move(sheet, id, {
-        set: to.set,
-        to: { property, group, seen },
-        from: old,
-        spot: spotAt(columns, to, id),
-        isOrdered,
-      })
-      .catch((error: unknown) =>
-        showToast({
-          title: `“${titleOf(id)}” was not moved`,
-          description: errorMessage(error),
-          tone: "danger",
-        }),
-      );
+    // Without an order by hand the column alone is another one, or nothing is.
+    if (!isOrdered && to.set === from) return;
+    put({ id, from, set: to.set, spot: spotAt(columns, to, id), sets: columns });
   };
 
   const onKeyDown = (event: KeyboardEvent, id: PageId, set: GroupKey) => {
@@ -120,7 +94,7 @@ export function useCarrying(columns: readonly ShownSet[], titleOf: (id: PageId) 
   };
 
   // ── The pointer ──────────────────────────────────────────────────────────────────────────────────
-  const over = (data: Data): CardPlace | null => {
+  const over = (data: Data): RowPlace | null => {
     const place = data[OVER];
     if (typeof place !== "string") return null;
     const [set = "", card = "", half = ""] = place.split("|");
@@ -152,12 +126,12 @@ export function useCarrying(columns: readonly ShownSet[], titleOf: (id: PageId) 
   useEffect(
     () =>
       monitorForElements({
-        canMonitor: ({ source }) => CARD in source.data,
+        canMonitor: ({ source }) => source.data[BOARD] === board,
         onDragStart: ({ source }) => onStart(source.data),
         onDrag: ({ location }) => onMove(location.current.dropTargets[0]?.data),
         onDrop: ({ location }) => onDrop(location.current.dropTargets[0]?.data),
       }),
-    [],
+    [board],
   );
   const isCarrying = now !== null;
   const held = useRef(isCarrying);
@@ -172,29 +146,32 @@ export function useCarrying(columns: readonly ShownSet[], titleOf: (id: PageId) 
   );
 
   /** Makes a card something to carry, and to put others beside. Returns how to undo that. */
-  const attachCard = useCallback((element: HTMLElement, set: GroupKey, id: PageId) => {
-    const data = `${set}|${id}`;
-    return combine(
-      draggable({ element, getInitialData: () => ({ [CARD]: data }) }),
-      dropTargetForElements({
-        element,
-        canDrop: ({ source }) => CARD in source.data,
-        getData: ({ input }) => {
-          const box = element.getBoundingClientRect();
-          const half = input.clientY > box.top + box.height / 2 ? "below" : "above";
-          return { [OVER]: `${data}|${half}` };
-        },
-      }),
-    );
-  }, []);
+  const attachCard = useCallback(
+    (element: HTMLElement, set: GroupKey, id: PageId) => {
+      const data = `${set}|${id}`;
+      return combine(
+        draggable({ element, getInitialData: () => ({ [BOARD]: board, [CARD]: data }) }),
+        dropTargetForElements({
+          element,
+          canDrop: ({ source }) => source.data[BOARD] === board,
+          getData: ({ input }) => {
+            const box = element.getBoundingClientRect();
+            const half = input.clientY > box.top + box.height / 2 ? "below" : "above";
+            return { [OVER]: `${data}|${half}` };
+          },
+        }),
+      );
+    },
+    [board],
+  );
   const attachColumn = useCallback(
     (element: HTMLElement, set: GroupKey) =>
       dropTargetForElements({
         element,
-        canDrop: ({ source }) => CARD in source.data,
+        canDrop: ({ source }) => source.data[BOARD] === board,
         getData: () => ({ [OVER]: `${set}||` }),
       }),
-    [],
+    [board],
   );
   return { now, onKeyDown, attachCard, attachColumn };
 }

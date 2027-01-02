@@ -1,7 +1,8 @@
 # Blocks with more in them
 
 Most blocks are text. This page is about those that do something: what plays, what lists, what folds and what is set as a formula.
-[html-blocks.md](html-blocks.md) has the blocks that show HTML and diagrams, and [embeds.md](embeds.md) the ones that show another site.
+[html-blocks.md](html-blocks.md) has the blocks that show HTML and diagrams, [embeds.md](embeds.md) the ones that show another site, and [tables.md](tables.md) the one that shows
+the rows of a database.
 
 ## Videos and sound
 

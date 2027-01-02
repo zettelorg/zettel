@@ -13,7 +13,7 @@ use serde_json::json;
 use zettel_api::{BlockColor, ImportStatus, ImportWarning as W, ParentRef, PropertyId};
 use zettel_test_support::fixtures::{DatabaseWorld, Databases, Tags, Tree};
 
-use self::dice::Dice;
+use self::dice::{Dice, Related};
 use self::picture::{Picture, picture};
 use super::from_zettel::{export, run, upload};
 use super::support::Stage;
@@ -104,6 +104,17 @@ fn is_about_properties(word: W) -> bool {
 /// of the workspace are there already.
 #[tokio::test(flavor = "multi_thread")]
 async fn whatever_a_database_is_it_comes_back() -> Result<()> {
+    comes_back(Related::WithKinds).await
+}
+
+/// An export of 0.3.3 or before does not say which pages that a relation names are databases. All of it comes back from that as
+/// well, and what was a database is one, also where a relation names it.
+#[tokio::test(flavor = "multi_thread")]
+async fn whatever_a_database_was_in_an_older_export_it_comes_back() -> Result<()> {
+    comes_back(Related::WithoutKinds).await
+}
+
+async fn comes_back(related: Related) -> Result<()> {
     let stage = Stage::new().await?;
     let importer = stage.world.both.id;
     let config = Config {
@@ -120,7 +131,7 @@ async fn whatever_a_database_is_it_comes_back() -> Result<()> {
     let run = runner.run(&throws, |throws| {
         // The workspace has the properties of every case before.
         nth.set(nth.get() + 1);
-        let zip = dice::garden(&mut Dice::new(&throws), (nth.get(), importer));
+        let zip = dice::garden(&mut Dice::new(&throws), (nth.get(), importer), related);
         let work = async {
             let (zip, settled) = zip?;
             let expected = picture(&settled)?;
@@ -186,6 +197,47 @@ async fn a_new_row_comes_to_the_database_that_is_there() -> Result<()> {
                     JOIN database_columns c ON c.property_id = v.property_id AND c.database_id = d.id ORDER BY 1";
     let expected = ["Beds: Dig of Garden", "Seeds: Mine of Garden"];
     assert_eq!(stage.texts(values).await?, expected);
+    stage.end().await
+}
+
+/// A page that shows the rows of a database shows the same view of the new one, whichever of the two comes first, also where the
+/// file names two views alike. One that is not in the file is said to be missing.
+#[tokio::test]
+async fn a_text_shows_the_same_view_of_the_new_database() -> Result<()> {
+    let stage = Stage::new().await?;
+    let both = &stage.world.both;
+    let rows = |block: &str, database, view: Option<u32>| {
+        json!({ "id": block, "indent": 0, "content": {
+            "type": "database", "page_id": archive::id(database), "view_id": view.map(archive::id),
+        } })
+    };
+    let shows = [
+        rows("a", 2, Some(61)),
+        rows("b", 2, None),
+        rows("c", 9, Some(61)),
+    ];
+    let views = [
+        archive::view(60, "All"),
+        archive::view(61, "Board"),
+        archive::view(61, "Another"),
+    ];
+    let pages = vec![
+        archive::page(1, None, "Notes").says(&shows),
+        archive::page(2, None, "Garden").database(&[], &views),
+    ];
+    let import = upload(&stage, both, archive::zip(pages)?).await?;
+    run(&stage, both, &import, somewhere(&stage).await?).await?;
+    let shown = "SELECT b ->> 'id' || ': ' || (b -> 'content' ->> 'type') || ' ' || coalesce(d.title, '') || ' ' || coalesce(v.name, '')
+                   FROM pages p JOIN page_projection t ON t.page_id = p.id, jsonb_array_elements(t.blocks) b
+                   LEFT JOIN pages d ON d.id::text = b -> 'content' ->> 'page_id'
+                   LEFT JOIN database_views v ON v.database_id = d.id AND v.id::text = b -> 'content' ->> 'view_id'
+                  WHERE p.title = 'Notes' ORDER BY 1";
+    let expected = [
+        "a: database Garden Board",
+        "b: database Garden ",
+        "c: paragraph  ",
+    ];
+    assert_eq!(stage.texts(shown).await?, expected);
     stage.end().await
 }
 

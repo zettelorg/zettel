@@ -7,7 +7,7 @@ use utoipa::ToSchema;
 use crate::parts::wire_list;
 use crate::{DisplayName, EmailAddress, GroupId, GroupName, Timestamp, UserId, WorkspaceRole};
 
-/// A name to show next to something. Never an email address.
+/// A name to show next to something. Never an email address. Whoever has deleted their account is called `Deleted person`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct Person {
     pub user_id: UserId,

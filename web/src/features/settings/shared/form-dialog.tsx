@@ -28,6 +28,11 @@ export interface FormDialogProps {
   onSubmit: () => void;
   onClose: () => void;
   /**
+   * How many presses have come to nothing without a request, because the person was asked something first
+   * and stayed. The next press then counts at once.
+   */
+  dropped?: number;
+  /**
    * What is typed, as `useFormDraft` keeps it. Cancel gives it up. Every other way out, such as
    * Escape or a press beside the dialog, may be a slip, and keeps it.
    */
@@ -54,6 +59,7 @@ export function FormDialog({
   error,
   onSubmit,
   onClose,
+  dropped = 0,
   draft,
   children,
 }: FormDialogProps) {
@@ -62,7 +68,7 @@ export function FormDialog({
   const overdue = useOverdue(pending, ALERT_DIALOG_PATIENCE_MS);
   const held = pending && !overdue;
   // Once for each request, however fast the button is pressed twice.
-  const press = useOnePress(pending, draft?.ended);
+  const press = useOnePress(pending, (draft?.ended ?? 0) + dropped);
   const leave = () => {
     // One that takes too long may not have arrived: what was typed is not given up with it.
     if (!overdue) draft?.forget();

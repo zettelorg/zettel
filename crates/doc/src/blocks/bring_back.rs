@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use zettel_api::{Block, BlockContent, BlockId, Inline, Mark, MarkdownLoss};
+use zettel_api::{Block, BlockContent, BlockId, Inline, Mark, RestoreLoss};
 
 use super::lines::lines_mut;
 use super::outline::canonical;
@@ -26,7 +26,7 @@ pub fn bring_back(
     have: &[Block],
     older: Vec<Block>,
     known: &KnownThreads,
-) -> (Vec<Block>, BTreeSet<MarkdownLoss>) {
+) -> (Vec<Block>, BTreeSet<RestoreLoss>) {
     let mut unknown = Unknown::on(have);
     let stays: Vec<Option<Stays<'_>>> = older.iter().map(|block| unknown.take(block)).collect();
     let taken: HashSet<&BlockId> = stays
@@ -60,10 +60,10 @@ struct There<'a> {
 
 impl There<'_> {
     /// A block with nothing that only the document of the page could have.
-    fn readable(&self, mut block: Block, lost: &mut BTreeSet<MarkdownLoss>) -> Block {
+    fn readable(&self, mut block: Block, lost: &mut BTreeSet<RestoreLoss>) -> Block {
         block.id = block.id.filter(|id| !self.taken.contains(id));
         if let BlockContent::Unsupported { text, .. } = block.content {
-            lost.insert(MarkdownLoss::UnknownBlock);
+            lost.insert(RestoreLoss::UnknownBlock);
             let marks = Vec::new();
             block.content = BlockContent::Paragraph {
                 text: vec![Inline::Text { text, marks }],
@@ -75,7 +75,7 @@ impl There<'_> {
                 let before = marks.len();
                 marks.retain(|mark| self.has(mark));
                 if marks.len() < before {
-                    lost.insert(MarkdownLoss::Comment);
+                    lost.insert(RestoreLoss::Comment);
                 }
             }
         }

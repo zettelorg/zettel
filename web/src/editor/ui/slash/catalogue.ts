@@ -15,6 +15,7 @@ export type Make =
   | { is: "pageLink" }
   | { is: "subpage" }
   | { is: "database" }
+  | { is: "databaseView" }
   /** Help of a language model: it goes on writing, or writes what the person says. */
   | { is: "goOn" }
   | { is: "write" };
@@ -45,6 +46,7 @@ export type BlockLook =
   | "pageLink"
   | "subpage"
   | "database"
+  | "databaseView"
   | "goOn"
   | "write"
   | "colouredCallout";
@@ -105,7 +107,14 @@ const MEDIA: Row[] = [
   ["table", "Table", null, "grid cells", { is: "table" }],
   ["pageLink", "Link to page", "[[", "mention reference", { is: "pageLink" }],
   ["subpage", "Sub-page", null, "child new page", { is: "subpage" }],
-  ["database", "Database", null, "rows", { is: "database" }],
+  ["database", "New database", null, "rows table board calendar", { is: "database" }],
+  [
+    "databaseView",
+    "Existing database",
+    null,
+    "rows table board calendar view linked",
+    { is: "databaseView" },
+  ],
 ];
 
 const HELP: Row[] = [

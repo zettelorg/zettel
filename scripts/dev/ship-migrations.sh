@@ -54,6 +54,16 @@ export "${url?}"
 # The programs that fill it: the server as it is now, a sign-in provider, and the one that has people use them.
 cargo build --quiet --locked -p zettel-server -p zettel-e2e --bins
 programs=$(realpath "${CARGO_TARGET_DIR:-target}")/debug
+if [[ "$1" == release ]]; then
+  # The server is the one that people have: that of the published image, and not one that was built here.
+  released=${programs}/released
+  mkdir -p "$released"
+  cp "${programs}/oidc-provider" "${programs}/shipped-data" "$released"
+  image=$(docker create "ghcr.io/zettelorg/zettel:${version}")
+  docker cp --quiet "${image}:/usr/local/bin/zettel" "${released}/zettel"
+  docker rm "$image" >/dev/null
+  programs=$released
+fi
 # What the model makes of a page is stored, so it is the real one: 230 MB, if it is not there yet.
 bash scripts/meaning/fetch-model.sh >&2
 rows=$(ZETTEL_E2E_PROGRAMS="$programs" "${programs}/shipped-data" "$(realpath models/bekko-embedding-v1-a25m)")
@@ -64,4 +74,4 @@ rows=$(ZETTEL_E2E_PROGRAMS="$programs" "${programs}/shipped-data" "$(realpath mo
   # psql's own commands, such as `\restrict`, are not SQL.
   grep -Ev '^(\\(un)?restrict |--|$)' <<<"$rows"
 } >"$data"
-echo "wrote ${data}: give it a variant of Shipped in crates/e2e/tests/journeys/upgrade.rs"
+echo "wrote ${data}: give it a variant of Shipped in crates/e2e/tests/journeys/upgrade/small.rs"

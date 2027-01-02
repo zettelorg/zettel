@@ -4,12 +4,17 @@ use axum::extract::State;
 use axum::response::Response;
 use serde::Deserialize;
 use zettel_api::{
-    FileDisposition, FileId, PageId, PartOf, PublicLinkSecret, PublicPage, PublicPageList,
+    Day, FileDisposition, FileId, GroupKey, PageId, PageKind, PartOf, PublicDatabase,
+    PublicLinkSecret, PublicNamedValue, PublicPage, PublicPageList, PublicPageRef, PublicRowList,
+    ViewId,
 };
-use zettel_db::public::Visited;
+use zettel_db::Db;
+use zettel_db::public::{Visited, Visitor};
+use zettel_db::rows::VisitedRows;
 use zettel_doc::blocks::links;
 
 use super::text::{Known, for_visitors};
+use super::values::is_for_visitors;
 use super::visitor::Visiting;
 use crate::app_error::AppError;
 use crate::content::for_visitor;
@@ -54,12 +59,13 @@ async fn page(
     let files = db.visited_files(visitor, page, &named.files).await?;
     // Only what is stored: nothing is fetched from another site because a visitor reads a page. Where previews
     // are turned off there are none for anybody (`StoredPreviews`).
-    let previews = db.visited_previews(visitor, page, &named.previews).await?;
-    let known = Known::new(
-        state.config().public_url.origin(),
-        (&linked, &people, &files),
-        previews,
-    )?;
+    let shown_links = named.previews.union(&named.embeds).cloned().collect();
+    let previews = db.visited_previews(visitor, page, &shown_links).await?;
+    let (database, mut values) = of_databases(db, visitor, (&itself, &path)).await?;
+    let config = state.config();
+    let origin = config.public_url.origin();
+    values.retain(|it| is_for_visitors(&it.value, origin));
+    let known = Known::new(origin, (&linked, &people, &files), previews, config.embeds)?;
     let answer = PublicPage {
         page: itself,
         path,
@@ -68,8 +74,32 @@ async fn page(
         linked,
         people: people.into_iter().map(|(_, name)| name).collect(),
         files,
+        database,
+        values,
     };
     state.unread().answer((visit.network, haste), &answer)
+}
+
+/// What the page is made of if it is a database, and what it has if it is a row of one. Nothing of either for a link that shows
+/// no values.
+async fn of_databases(
+    db: &Db,
+    visitor: &Visitor,
+    (page, path): (&PublicPageRef, &[PublicPageRef]),
+) -> Result<(Option<PublicDatabase>, Vec<PublicNamedValue>), AppError> {
+    let database = match page.kind {
+        PageKind::Database => db.visited_database(visitor, page.page_id).await?,
+        PageKind::Page => None,
+    };
+    let above = path.last().filter(|above| above.kind == PageKind::Database);
+    let values = match above {
+        Some(above) => {
+            db.visited_values(visitor, page.page_id, above.page_id)
+                .await?
+        }
+        None => Vec::new(),
+    };
+    Ok((database, values))
 }
 
 /// Opens a public link: the page that it was made for.
@@ -161,6 +191,69 @@ pub(crate) async fn list_public_pages(
     state
         .unread()
         .answer((visit.network, &haste), &below.await?)
+}
+
+/// `?view_id=&group=&today=`.
+#[derive(Debug, Deserialize)]
+pub(crate) struct OfView {
+    view_id: ViewId,
+    group: Option<GroupKey>,
+    today: Option<Day>,
+}
+
+/// Lists the rows of a database that a public link shows, as one of its views has them.
+///
+/// For a link with `page_below_and_values`: the columns and the views come with the page. In groups, the answer has the first 10
+/// rows of each of the first 20 groups, and each goes on by itself. Nothing says whether there are rows, or groups, that the link
+/// does not show. `not_found` as for the page itself, for a page that is no database, for any other link, and for an `after` that is
+/// not in the list any more. `link_invalid` as for the link itself.
+#[utoipa::path(
+    get,
+    path = "/api/shared/{secret}/pages/{page_id}/rows",
+    tag = "public",
+    extensions(("x-audience" = json!("public"))),
+    params(
+        ("secret" = PublicLinkSecret, Path),
+        ("page_id" = PageId, Path),
+        ("view_id" = ViewId, Query, description = "One of the views of the database"),
+        ("group" = Option<GroupKey>, Query, description = "Only the rows of this group, as an answer has named it"),
+        ("today" = Option<Day>, Query, description = "The day that the filters of the view mean by `today`, for whoever asks. Left out, it is the day in UTC"),
+        PartOf<PublicRowList>,
+    ),
+    responses(
+        (status = 200, description = "One part of the rows", body = PublicRowList),
+        PublicRefusals,
+        (status = 404, response = ApiError),
+        (status = 410, response = ApiError),
+    )
+)]
+pub(crate) async fn list_public_rows(
+    State(state): State<AppState>,
+    Visiting {
+        visitor,
+        visit,
+        haste,
+    }: Visiting,
+    PathParams(PublicPath { page_id }): PathParams<PublicPath>,
+    Query(OfView {
+        view_id: view,
+        group,
+        today,
+    }): Query<OfView>,
+    Query(part): Query<PartOf<PublicRowList>>,
+) -> Result<Response, AppError> {
+    let asked = VisitedRows {
+        view,
+        group,
+        today,
+        part,
+    };
+    let mut rows = state.db().visited_rows(&visitor, page_id, &asked).await?;
+    let origin = state.config().public_url.origin();
+    for row in &mut rows.items {
+        row.values.retain(|it| is_for_visitors(&it.value, origin));
+    }
+    state.unread().answer((visit.network, &haste), &rows)
 }
 
 /// Downloads a file that is in the text of a page that a public link shows, or a part of it.

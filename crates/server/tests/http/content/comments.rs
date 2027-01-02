@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, ChangeKey, Inline, Mark, MarkdownLoss, PageBody, PageId, RestoredVersion, Thread,
+    ApiErrorCode, ChangeKey, Inline, Mark, PageBody, PageId, RestoreLoss, RestoredVersion, Thread,
     ThreadAnchor, ThreadId, ThreadList, TokenScope, VersionCause, VersionId, VersionList,
 };
 use zettel_test_support::fixtures::Actor;
@@ -427,7 +427,7 @@ async fn text_that_comes_back_has_the_marks_of_threads_that_are_there() -> Resul
     let restore = format!("/versions/{}/restore", before_that.0);
     let restored = stage.ask(stage.member(), Method::POST, (page, &restore), Value::Null);
     let restored: RestoredVersion = restored.await?.json()?;
-    assert_eq!(restored.lost, [MarkdownLoss::Comment]);
+    assert_eq!(restored.lost, [RestoreLoss::Comment]);
     let back = stage.blocks(page).await?;
     assert_eq!(marked(&back), [("Some words".to_owned(), vec![kept.id])]);
     stage

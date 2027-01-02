@@ -13,26 +13,24 @@
 //! | its name in a "person" column of a database, a mention, a note in its inbox | stays as it is written |
 //! | that it is the only owner of a workspace | it stays there, disabled, until somebody else is one |
 //! | an admin enables it before it has left everything | it is somebody's again, and leaves nothing more |
-//! | the address that it is called by | stays with it: no account is ever deleted |
+//! | the address that it is called by | stays with it, until an admin deletes the account |
 //!
 //! **What it cannot be:** an account with a password, an API token, or a session now or before; one that an admin has made
 //! an admin or has disabled; and one that a person made by signing in. Such an account is somebody's, and stays connected.
 //!
 //! The account is disabled in the transaction that moves the connection, so nobody is in twice. It leaves its workspaces in
-//! one transaction each, and who is still to do so is written down (`sso_given_up`).
+//! one transaction each (`tenancy/leaving.rs`), and who is still to do so is written down (`sso_given_up`).
 
 use sqlx::PgConnection;
 use uuid::Uuid;
-use zettel_api::{DisabledBy, UserId, WorkspaceId, WorkspaceRole};
+use zettel_api::{DisabledBy, UserId, WorkspaceId};
 
 use super::person::ProviderPerson;
 use crate::identity::disabling::disable_account;
-use crate::identity::locks::lock_enabled;
-use crate::once::Unnamed;
-use crate::steps::{in_time, statement};
-use crate::tenancy::{finish_people, has_other_owners, take_out};
-use crate::write::{WriteTx, retry};
-use crate::{Actor, Db, DbError, InstanceAudit, Readers, Refusal, WorkspaceAudit};
+use crate::steps::statement;
+use crate::tenancy::Leaving;
+use crate::write::WriteTx;
+use crate::{Actor, Db, DbError, InstanceAudit};
 
 /// Who has the person's connection at the moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,8 +140,8 @@ impl Db {
         );
         let places: Vec<(Uuid, Uuid)> = statement(places.fetch_all(&self.pool)).await?;
         for (workspace, user) in places {
-            let leaving = retry(|| self.leave_once(WorkspaceId(workspace), UserId(user)));
-            in_time(leaving).await?;
+            let (workspace, user) = (WorkspaceId(workspace), UserId(user));
+            self.leave(workspace, user, Leaving::GivenUp).await?;
         }
         let over = sqlx::query(
             "DELETE FROM sso_given_up g
@@ -151,34 +149,5 @@ impl Db {
         );
         statement(over.execute(&self.pool)).await?;
         Ok(())
-    }
-
-    async fn leave_once(&self, workspace: WorkspaceId, user: UserId) -> Result<(), DbError> {
-        let tx = self.write_as_invitee(workspace, Unnamed::Machine).await;
-        let mut tx = match tx {
-            Err(DbError::Refused(Refusal::NO_WORKSPACE)) => return Ok(()),
-            tx => tx?,
-        };
-        if lock_enabled(tx.conn(), user).await? {
-            // An admin has given it to somebody meanwhile.
-            return Ok(());
-        }
-        let Some(role) = tx.role_of(user).await? else {
-            return Ok(());
-        };
-        let has_others: bool =
-            sqlx::query_scalar(concat!("SELECT ", has_other_owners!("$1", "$2")))
-                .bind(workspace.0)
-                .bind(user.0)
-                .fetch_one(tx.conn())
-                .await?;
-        if role == WorkspaceRole::Owner && !has_others {
-            return Ok(());
-        }
-        let mut tx = tx.go_on_as(user).await?;
-        take_out(&mut tx, user).await?;
-        tx.audit(&WorkspaceAudit::MemberGivenUp { user }).await?;
-        finish_people(&mut tx, Some(Readers::People(vec![user]))).await?;
-        tx.commit().await
     }
 }

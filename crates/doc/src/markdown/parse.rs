@@ -594,5 +594,6 @@ fn block_of(alone: Alone) -> BlockContent {
         },
         Alone::File { file_id, name } => BlockContent::File { file_id, name },
         Alone::PageLink(page_id) => BlockContent::PageLink { page_id },
+        Alone::Database { page_id, view_id } => BlockContent::Database { page_id, view_id },
     }
 }

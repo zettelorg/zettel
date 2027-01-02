@@ -15,8 +15,8 @@ export interface Fixed {
   /** Its page, once there is one. */
   page: PageId | null;
   set: GroupKey;
-  /** Another list that it was taken out of and is not to be seen in. */
-  goneFrom: GroupKey | null;
+  /** Other lists that it was taken out of and is not to be seen in. */
+  goneFrom: readonly GroupKey[];
   /** Where it begins to stand. From then on it keeps its neighbours. */
   spot: Spot;
   row: Row;
@@ -79,7 +79,7 @@ function shownSet(
   const here = fixed.filter((one) => one.set === set.key);
   const hidden = new Set(
     fixed.flatMap(({ set: at, goneFrom, id, page }) =>
-      at === set.key || goneFrom === set.key ? [id, page] : [],
+      at === set.key || goneFrom.includes(set.key) ? [id, page] : [],
     ),
   );
   const ids = set.order.filter((id) => !hidden.has(id));
@@ -97,6 +97,21 @@ function shownSet(
   const { key, group, count } = set;
   return { key, group, count, ids, missing, tail: below.map(({ id }) => id) };
 }
+
+/** Whether only more rows have been read at the ends of these lists: then nothing that is drawn moves. */
+export const isLonger = (was: readonly ShownSet[], now: readonly ShownSet[]): boolean =>
+  was.length === now.length &&
+  was.some(({ ids }, at) => ids.length < (now[at]?.ids.length ?? 0)) &&
+  was.every(({ key, ids, missing, tail }, at) => {
+    const next = now[at];
+    return (
+      next?.key === key &&
+      tail.length === 0 &&
+      next.tail.length === 0 &&
+      ids.every((id, place) => id === next.ids[place]) &&
+      ids.length + missing === next.ids.length + next.missing
+    );
+  });
 
 /** `placed`: the row that the person has just put somewhere, whatever stood beside it before. */
 export const shownSets = (

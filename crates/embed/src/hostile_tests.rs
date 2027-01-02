@@ -1,6 +1,8 @@
 //! Files that are damaged, or that somebody has made.
 
+use std::cell::Cell;
 use std::fs::File;
+use std::io;
 use std::os::unix::fs::FileExt as _;
 use std::sync::LazyLock;
 
@@ -9,7 +11,7 @@ use proptest::prelude::*;
 use super::files::{NETWORK, WORDS};
 use super::graph::{COLUMNS, ROWS, ROWS_INPUT, WEIGHTS, take_apart};
 use super::table::Table;
-use super::wire::{write_bytes_field, write_number, write_number_field};
+use super::wire::{Bytes, Fields, WireError, write_bytes_field, write_number, write_number_field};
 use super::{Model, NotOpened};
 
 const TABLE_BYTES: u64 = ROWS * COLUMNS;
@@ -120,8 +122,37 @@ fn another_file_is_refused_before_it_is_read() {
     assert!(matches!(another, NotOpened::Another { file } if file == NETWORK.path));
 }
 
+/// A file that counts how often it is read.
+struct Counted {
+    file: File,
+    reads: Cell<usize>,
+}
+
+impl Bytes for Counted {
+    fn read(&self, into: &mut [u8], at: u64) -> io::Result<()> {
+        self.reads.set(self.reads.get() + 1);
+        self.file.read(into, at)
+    }
+}
+
+/// A file of this kind is read in about a hundred steps. However it is damaged, it is not many more: the table has
+/// 98 million bytes, and whoever goes through those a few at a time is busy for a minute.
+const MOST_READS: usize = 1_000;
+
+/// The table is called something else, or the length of something before it reaches into it. What is there are zeros.
+#[test]
+fn nobody_looks_for_fields_in_the_table() {
+    let (file, hole) = network();
+    let fields = Fields::new(&file, hole..hole + TABLE_BYTES);
+    let found: Vec<_> = fields.take(MOST_READS).collect();
+    assert!(
+        matches!(found[..], [Err(WireError::Malformed(_))]),
+        "{} fields",
+        found.len()
+    );
+}
+
 proptest! {
-    // One that names the table as a weight reads all of it.
     #![proptest_config(ProptestConfig::with_cases(64))]
 
     #[test]
@@ -139,7 +170,10 @@ proptest! {
             file.write_all_at(&[byte], at(index)).unwrap();
         }
         let length = cut.map_or(hole + TABLE_BYTES, at);
-        if let Ok(parts) = take_apart(&file, length) {
+        let file = Counted { file, reads: Cell::new(0) };
+        let parts = take_apart(&file, length);
+        prop_assert!(file.reads.get() <= MOST_READS, "{} reads", file.reads.get());
+        if let Ok(parts) = parts {
             prop_assert!(parts.table.end <= length && parts.scales.end <= length);
             prop_assert!(parts.weights.len() as u64 <= length);
         }

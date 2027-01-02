@@ -220,6 +220,8 @@ fn what_depends_on_access_says_so() -> Result<()> {
         "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover",
         // What the socket sends has tests of its own.
         "GET /api/workspaces/{workspace_id}/events",
+        // Of an export that the caller has begun: when, and how it ended.
+        "GET /api/workspaces/{workspace_id}/export/state",
         // Members see every tag, also without a page. What a guest sees is compared in `leaks`.
         "GET /api/workspaces/{workspace_id}/tags",
         "POST /api/workspaces/{workspace_id}/tags",

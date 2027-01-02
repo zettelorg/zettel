@@ -19,6 +19,8 @@ pub struct Links {
     pub web: BTreeSet<WebLink>,
     /// Those of `web` that a block shows as a preview of where they lead.
     pub previews: BTreeSet<WebLink>,
+    /// Those of `web` that a block shows as what they lead to: a video, a map or the like.
+    pub embeds: BTreeSet<WebLink>,
 }
 
 /// Everything that `blocks` refer to: through blocks of their own, inside a line, and in links on
@@ -37,14 +39,20 @@ impl Links {
         for line in lines(content) {
             self.add_line(line);
         }
-        if let Some((ShownAs::Preview, link)) = OneLink::shown(content) {
-            self.previews.insert(link.href().clone());
+        match OneLink::shown(content) {
+            Some((ShownAs::Preview, link)) => {
+                self.previews.insert(link.href().clone());
+            }
+            Some((ShownAs::Embed, link)) => {
+                self.embeds.insert(link.href().clone());
+            }
+            None => {}
         }
         match content {
             BlockContent::Image { file_id, .. } | BlockContent::File { file_id, .. } => {
                 self.files.extend(file_id);
             }
-            BlockContent::PageLink { page_id } => {
+            BlockContent::PageLink { page_id } | BlockContent::Database { page_id, .. } => {
                 self.pages.insert(*page_id);
             }
             BlockContent::LinkPreview { .. }

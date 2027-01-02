@@ -1,5 +1,16 @@
 /* Links to pages, in a line and as a block of their own, and the people who are mentioned. */
 @layer components {
+  /* The rows of a database are no text of the page, whatever that looks like. */
+  .blk-rows {
+    flex: 1;
+    min-inline-size: 0;
+    margin-block: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: normal;
+  }
+
   .ProseMirror .page-link,
   .ProseMirror .blk-page {
     color: var(--ink);

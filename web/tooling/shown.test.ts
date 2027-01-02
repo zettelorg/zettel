@@ -192,14 +192,14 @@ describe("what shows a block that somebody wrote", () => {
   });
 
   // The other frame that the app has is the player of another site, which shows nothing that
-  // somebody wrote and is the editor's alone: where a text is only read, there is none.
+  // somebody wrote. One file makes it, for who writes a page and for a visitor.
   it("has one frame, at one address, and one file that makes it", () => {
     const frames = /createElement\("iframe"\)|<iframe/;
-    expect(naming(frames)).toEqual([
+    expect(naming(frames)).toEqual(["ui/shown/embed/Player.tsx", "ui/shown/html/frame.ts"]);
+    expect(takers("ui/shown/embed/Player")).toEqual([
       "editor/ui/shown/embed/EmbedBlock.tsx",
-      "ui/shown/html/frame.ts",
+      "features/blocks/cards.tsx",
     ]);
-    expect(naming(frames, shown)).toEqual(["ui/shown/html/frame.ts"]);
     expect(naming(/["\x27`]\/sandbox\//)).toEqual(["ui/shown/html/frame.ts"]);
     const frame = read("ui/shown/html/frame.ts");
     expect(/setAttribute\("sandbox", "([^"]*)"\)/.exec(frame)?.[1]).toBe("allow-scripts");
@@ -223,6 +223,8 @@ describe("what shows a block that somebody wrote", () => {
       "features/blocks/shownParts.ts",
       "features/blocks/framed.tsx",
       "features/blocks/picture.tsx",
+      "features/blocks/cards.tsx",
+      "features/blocks/players.ts",
       "features/blocks/set-formula.tsx",
     ];
     const blocks = shown.filter((path) => path.startsWith("features/blocks/"));
@@ -235,6 +237,7 @@ describe("what shows a block that somebody wrote", () => {
     expect(naming(takesLater, first)).toEqual([]);
     expect(naming(/import\("\.\/written"\)/, blocks)).toEqual(["features/blocks/shown.tsx"]);
     expect(naming(/import\("\.\/shownParts"\)/, blocks)).toEqual(["features/blocks/written.tsx"]);
+    expect(naming(/import\("\.\/cards"\)/, blocks)).toEqual(["features/blocks/link-leaves.tsx"]);
     expect(takers("ui/shown/code/colours")).toEqual(["features/blocks/coloured.tsx"]);
   });
 });

@@ -27,7 +27,9 @@ use crate::words::words;
 /// the code. `search_as_text`: of a saved
 /// search there is what it asks for. `web_view_as_link` and `rendered_note_as_link`: what the note showed is behind a
 /// link. `drawing_as_text`: of a drawing, a mind map or a spreadsheet there are the words that could be found, and the
-/// original as a file. `link_unresolved`: a link leads to a note that is not imported, and is text. On a page that was
+/// original as a file. `relation_map_redrawn`: of a relation map there is a diagram that is drawn anew, without the places of its
+/// notes, and a list of links; only the list if there are too many. `relation_map_notes_gone`: notes on such a map that the
+/// export does not have, which Trilium keeps there when somebody deletes them. `link_unresolved`: a link leads to a note that is not imported, and is text. On a page that was
 /// there before it is still a link, to a page that never came or that the importer cannot open.
 /// `continued_on_subpages`: the note has more blocks than a page can have, and goes on in pages below its own;
 /// the count is how many. `page_too_large`: the page has the original as a file, because its text
@@ -146,6 +148,8 @@ pub enum ImportWarning {
     NameGuessed,
     CommentUnclear,
     PictureVersionLeftOut,
+    RelationMapRedrawn,
+    RelationMapNotesGone,
     PeopleInValuesLeftOut,
     RelationsLeftOut,
     PropertyTaken,
@@ -233,6 +237,8 @@ words!(ImportWarning {
     NameGuessed = "name_guessed",
     CommentUnclear = "comment_unclear",
     PictureVersionLeftOut = "picture_version_left_out",
+    RelationMapRedrawn = "relation_map_redrawn",
+    RelationMapNotesGone = "relation_map_notes_gone",
     PeopleInValuesLeftOut = "people_in_values_left_out",
     RelationsLeftOut = "relations_left_out",
     PropertyTaken = "property_taken",

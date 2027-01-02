@@ -1,13 +1,12 @@
 import { today } from "@/api/days";
 import { nodeOf } from "@/api/page-node";
-import { type OfGroup, type RowSpot, sayMove, sayNewRow, valueAfter } from "@/api/rows";
+import { sayNewRow } from "@/api/rows";
 import { asPageTitle } from "@/api/single-line";
 import type {
   Database,
   GroupKey,
   NamedValue,
   PageId,
-  PropertyId,
   Row,
   SaidValue,
   SearchRows,
@@ -15,17 +14,19 @@ import type {
 import { type CellAt, type Change, type ColumnId, TITLE, ValueWrites } from "@/features/properties";
 
 import {
+  type Added,
   byPage,
-  holdTab,
   inParts,
   type MoveTo,
   newId,
   notMade,
+  spotOf,
   textOf,
   withValues,
 } from "./desk-parts";
 import { History, type Step, type Undone } from "./history";
 import type { Requests } from "./requests";
+import { RowMoves } from "./row-moves";
 import { RowNames } from "./row-names";
 import { asWords, Sheet } from "./rows/sheet";
 import type { Spot } from "./rows/shown";
@@ -40,9 +41,6 @@ export interface NewRowPlace {
   said: Record<string, SaidValue>;
   spot: Spot;
 }
-
-const spotOf = (spot: Spot, after: PageId | null): RowSpot =>
-  after !== null ? { to: "after", row: after } : { to: spot === "start" ? "first" : "last" };
 
 /**
  * Everything that a person does to the rows of one database, whichever view they look at: each change is shown at once,
@@ -60,9 +58,7 @@ export class Desk {
   readonly #making = new Set<PageId>();
   /** The pages of the rows that were made here, by what the rows were called before there was one. */
   readonly #pages = new Map<PageId, PageId>();
-  /** The last move of each row that is on its way, with what the row has of the property after it. */
-  readonly #moving = new Map<PageId, { to?: PropertyId; now?: SaidValue }>();
-  #moved: Promise<unknown> = Promise.resolve();
+  readonly #moves: RowMoves;
   /** What is on its way beside the values, or has a step for the undo still to come. */
   readonly #doing = new Set<Promise<unknown>>();
   /** What the columns were called that somebody has seen here, also those that are gone. */
@@ -83,6 +79,13 @@ export class Desk {
     this.#names = new RowNames(requests.search);
     this.#steps = new Steps(requests, hears);
     this.#sender = new Sender(requests, this.#steps, hears.landed);
+    this.#moves = new RowMoves(requests, this.#steps, {
+      ...hears,
+      database: database.id,
+      pageOf: (id) => this.pageOf(id),
+      begins: () => this.history.now(),
+      did: (step, at) => this.history.add(step, at),
+    });
     this.writes = new ValueWrites<Group>(`rows.${database.id}`, database.id, {
       send: (changes, group) => this.#send(changes, group),
       look: (at) => this.#look(at),
@@ -181,7 +184,7 @@ export class Desk {
       sort_key: null,
       values: [...place.values],
     };
-    sheet.fix({ id, page: null, set: place.set, goneFrom: null, spot: place.spot, row });
+    sheet.fix({ id, page: null, set: place.set, goneFrom: [], spot: place.spot, row });
     const next = asWords(asPageTitle(title));
     const sent = this.writes.write({ ...this.newCell(id, place), next }, group);
     return { id, made: sent.then(() => this.pageOf(id)) };
@@ -207,49 +210,14 @@ export class Desk {
     }
   }
 
-  /**
-   * Takes a row into another group, or to another place, or both, as one change. Several are sent in the order in which
-   * the person has made them, because each says what the row goes after.
-   */
-  async move(sheet: Sheet, id: PageId, { set, to, from, spot, isOrdered }: MoveTo): Promise<void> {
-    const page = this.pageOf(id);
-    const row = sheet.view().rowOf(id);
-    if (page === null || row === undefined) return;
-    const goneFrom = from !== null && from.group !== to?.group.group ? from.group : null;
-    const into = to === null ? null : { ...to, seen: this.#seenBy(id, to) };
-    const mine =
-      into === null || from === null ? {} : { to: into.property.id, now: valueAfter(into, from) };
-    const at = this.history.now();
-    this.#moving.set(id, mine);
-    sheet.fix({ id, page, set, goneFrom, spot, row, isMoving: true });
-    const place = spotOf(spot, typeof spot === "object" ? this.pageOf(spot.after) : null);
-    const send = () => this.#requests.move(page, sayMove(into, from, isOrdered ? place : null));
-    const sent = this.#moved.then(send).then(({ was, values, title: name }) => {
-      this.#landed(page, { title: name, values });
-      if (was !== undefined)
-        this.history.add(this.#steps.place(page, was, `the place of “${name || "Untitled"}”`), at);
-    });
-    this.#moved = sent.catch(() => undefined);
-    holdTab(sent, this.#database.id, row.title);
-    try {
-      await this.#do(sent);
-      await sheet.rows.settled();
-    } catch (error) {
-      // It can be another row by now: the person sees what is there.
-      this.changed([page]);
-      throw error;
-    } finally {
-      if (this.#moving.get(id) === mine) {
-        this.#moving.delete(id);
-        sheet.release(id);
-      }
-    }
+  /** Takes a row into another group, or to another place, or both, as one change. */
+  move(sheet: Sheet, id: PageId, to: MoveTo): Promise<void> {
+    return this.#do(this.#moves.one(sheet, id, to));
   }
 
-  /** What a move replaces: what the person saw, or has made of it with a move that is still on its way. */
-  #seenBy(id: PageId, to: OfGroup): SaidValue {
-    const before = this.#moving.get(id);
-    return before?.to === to.property.id && before.now !== undefined ? before.now : to.seen;
+  /** Puts rows that stand together somewhere else in their list, one behind the other, as one change. */
+  moveMany(sheet: Sheet, ids: readonly PageId[], set: GroupKey, spot: Spot): Promise<void> {
+    return this.#do(this.#moves.several(sheet, ids, { set, spot }));
   }
 
   /**
@@ -388,12 +356,4 @@ export interface NewRow {
   title: string;
   /** How many cells it has. */
   cells: number;
-}
-
-/** A row that is being made. */
-export interface Added {
-  /** What it is called on the screen meanwhile. */
-  id: PageId;
-  /** Its page, once there is one. `null`: it could not be made, which is said. */
-  made: Promise<PageId | null>;
 }

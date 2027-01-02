@@ -151,7 +151,7 @@ pub(crate) fn convert_page(page: &str) -> Result<ConvertedNote> {
              ]},
             {"noteId": "picture", "title": "Picture", "type": "image", "mime": "image/jpeg",
              "dataFileName": "Picture.jpg"},
-            {"noteId": "sketch", "title": "Sketch", "type": "relationMap",
+            {"noteId": "sketch", "title": "Sketch", "type": "noteMap",
              "mime": "application/json", "dataFileName": "Sketch.json"}
         ]
     }]);

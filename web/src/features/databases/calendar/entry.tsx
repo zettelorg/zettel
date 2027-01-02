@@ -33,7 +33,7 @@ export interface EntryProps {
 
 /** A row on its days: a bar that opens it, and that can be carried to another day. */
 export function EntryBar({ bar, days, first, last, mayMove, carrying, onGo }: EntryProps) {
-  const { rows, onOpen, say } = useShown();
+  const { rows, onOpen, say, how } = useShown();
   const { now, setNow, begin, end, attachEntry } = carrying;
   const { id, lane, goesBefore, goesAfter } = bar;
   const box = useRef<HTMLButtonElement>(null);
@@ -84,7 +84,7 @@ export function EntryBar({ bar, days, first, last, mayMove, carrying, onGo }: En
       tabIndex={-1}
       data-entry={id}
       aria-label={`${title}, ${when}`}
-      aria-describedby={mayMove ? "calendar-how" : undefined}
+      aria-describedby={mayMove ? how : undefined}
       aria-pressed={isHeld || undefined}
       onKeyDown={onKeyDown}
       onClick={(event) => {

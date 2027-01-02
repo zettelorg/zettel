@@ -87,7 +87,7 @@ export function Done({ shown, status }: DoneProps) {
       </Part>
       {outcome.failed > 0 && (
         <Part title="Pages without their text">
-          <Items of={shown.id} state="failed" label="Pages without their text" />
+          <Items of={shown.id} which={{ state: "failed" }} label="Pages without their text" />
         </Part>
       )}
       {outcome.skipped > 0 && (
@@ -97,13 +97,21 @@ export function Done({ shown, status }: DoneProps) {
             show={`Show the ${many(outcome.skipped, words.note, words.notes)} one by one`}
             hide={`Hide the ${words.notes}`}
           >
-            <Items of={shown.id} state="skipped" label={`${words.Notes} that were left out`} />
+            <Items
+              of={shown.id}
+              which={{ state: "skipped" }}
+              label={`${words.Notes} that were left out`}
+            />
           </Folded>
         </Part>
       )}
-      <Warnings warnings={outcome.warnings} title="What differs from the original" />
-      {/* Of an export of Zettel nothing is kept from the beginning. */}
-      {report.source === "trilium" && <Kept shown={shown} mib={report.record_mib} />}
+      <Warnings of={shown.id} warnings={outcome.warnings} title="What differs from the original" />
+      {/* Of any other export something is kept only if the report has something to name. */}
+      {report.source === "trilium" ? (
+        <Kept shown={shown} mib={report.record_mib} />
+      ) : (
+        <KeptOfLeft shown={shown} mib={report.record_mib} />
+      )}
       <Another label="Import another export" />
     </div>
   );

@@ -49,7 +49,7 @@ macro_rules! good_links_cte {
         )
     };
 }
-pub(super) use good_links_cte;
+pub(crate) use good_links_cte;
 
 /// `WITH … link AS (…), lists AS (…)`: the link that a visitor holds, if it is good now, and the access lists
 /// whose pages it shows. Go on with a comma and another `WITH` query, or with a `SELECT`.
@@ -57,8 +57,8 @@ pub(super) use good_links_cte;
 /// `$1` is the workspace, `$2` who keeps the link, `$3` full access and `$4` `NULL`, as `as_person` binds them;
 /// `$5` is the link and `$6` the hash of its secret. A statement's own values start at `$7`.
 ///
-/// - `link` has one row or none: `page_id`, `access_list_id` and `has_below`. None if it is not a good link
-///   (`good_links_cte!`), or has another secret by now.
+/// - `link` has one row or none: `page_id`, `access_list_id`, `has_below`, and `has_values` for what databases are made of.
+///   None if it is not a good link (`good_links_cte!`), or has another secret by now.
 /// - `lists` has the list of the page, and those that add people to it, directly or not. A restricted page has
 ///   one that stands alone, so it is not there, nor is any list below it.
 macro_rules! visited_cte {
@@ -66,7 +66,8 @@ macro_rules! visited_cte {
         concat!(
             $crate::public::shown::good_links_cte!("l.id = $5"),
             ", link AS MATERIALIZED (
-               SELECT page_id, access_list_id, shows = 'page_and_below' AS has_below FROM good
+               SELECT page_id, access_list_id, shows <> 'page' AS has_below,
+                      shows = 'page_below_and_values' AS has_values FROM good
                 WHERE secret_sha256 = $6
              ), lists AS (
                SELECT access_list_id AS id FROM link
@@ -77,7 +78,7 @@ macro_rules! visited_cte {
         )
     };
 }
-pub(super) use visited_cte;
+pub(crate) use visited_cte;
 
 /// The same, and `up AS (…)`: from each page of `$pages`, an array of ids, up to the page of the link. Then
 /// `shown AS (…)` has the ids of those that the link shows.
@@ -106,7 +107,7 @@ macro_rules! shown_cte {
         )
     };
 }
-pub(super) use shown_cte;
+pub(crate) use shown_cte;
 
 /// `above AS (…), public AS (…)`: the pages whose public links show the live page `$page` of the workspace `$1`,
 /// as `(page_id, distance, has_below)`, for the people of the workspace. For after a `WITH RECURSIVE`.
@@ -136,9 +137,9 @@ macro_rules! shows_page_cte {
                 WHERE (SELECT l.inherits_from IS NULL FROM access_lists l
                         WHERE l.workspace_id = $1 AND l.page_id = above.id) IS NOT TRUE
              ), public AS (
-               SELECT l.page_id, above.distance, bool_or(l.shows = 'page_and_below') AS has_below FROM above
+               SELECT l.page_id, above.distance, bool_or(l.shows <> 'page') AS has_below FROM above
                  JOIN public_links l ON l.workspace_id = $1 AND l.page_id = above.id
-                WHERE (above.distance = 0 OR l.shows = 'page_and_below') AND ",
+                WHERE (above.distance = 0 OR l.shows <> 'page') AND ",
             $crate::public::not_over!("l"),
             " GROUP BY l.page_id, above.distance
              )"
@@ -215,7 +216,7 @@ macro_rules! public_pages_cte {
                  OFFSET 0
                ) up
              ), shown AS (
-               SELECT around.id, l.shows = 'page_and_below' AS has_below FROM public_links l
+               SELECT around.id, l.shows <> 'page' AS has_below FROM public_links l
                  JOIN around ON around.id = l.page_id
                 WHERE l.workspace_id = $1 AND ",
             $crate::public::not_over!("l"),

@@ -4,6 +4,7 @@ import { testId } from "@/test/ids";
 
 import { fromTable, layOut, toTable } from "./clip";
 import { type Cursor, type Grid, HEADER, kept, moved, only, rangeOf } from "./cursor";
+import { landingAt } from "./drop";
 import { gridAction, type Pressed } from "./keys";
 import { linesOf, type Line } from "./lines";
 import { pushedBy } from "./use-anchor";
@@ -196,5 +197,77 @@ describe("what is in view while others change the table", () => {
 
   it("stays where it is when the first row in view has gone itself", () => {
     expect(pushedBy(all, lines(1, 2, 4, 5, 6), null, inView)).toBe(0);
+  });
+
+  it("does not go along with a row that the person sends away, even the one that they are in", () => {
+    const put = testId("PageId", 3);
+    // The first one in view leaves, and the others close up.
+    expect(pushedBy(all, lines(1, 2, 4, 5, 6, 3), "3", inView, put)).toBe(-1);
+    expect(pushedBy(all, lines(3, 1, 2, 4, 5, 6), "3", inView, put)).toBe(0);
+  });
+});
+
+describe("where a row goes that is let go over a line", () => {
+  const id = (n: number) => testId("PageId", n);
+  const set = (
+    key: string,
+    numbers: number[],
+    more: { missing?: number; tail?: number[] } = {},
+  ) => ({
+    key,
+    group: null,
+    count: 9,
+    ids: numbers.map(id),
+    missing: more.missing ?? 0,
+    tail: (more.tail ?? []).map(id),
+  });
+  const sets = [set("a", [1, 2, 3]), set("b", [4], { missing: 5, tail: [5] })];
+  const row = (key: string, n: number): Line => ({ is: "row", key: `${n}`, set: key, id: id(n) });
+  const byHand = { sets, isOrdered: true };
+  const spotOver = (line: Line, half: "above" | "below", n = 2) =>
+    landingAt(line, half, { id: id(n), from: "a", all: [id(n)] }, byHand)?.spot;
+
+  it("is beside that row, without counting itself", () => {
+    expect(spotOver(row("a", 1), "above")).toBe("start");
+    expect(spotOver(row("a", 1), "below")).toEqual({ after: id(1) });
+    expect(spotOver(row("a", 3), "above")).toEqual({ after: id(1) });
+    expect(spotOver(row("a", 3), "below")).toEqual({ after: id(3) });
+    expect(spotOver(row("a", 2), "below")).toEqual({ after: id(1) });
+  });
+
+  it("is the same for several that go together, and where they are over one of them", () => {
+    const over = (n: number, half: "above" | "below") =>
+      landingAt(
+        row("c", n),
+        half,
+        { id: id(3), from: "c", all: [id(2), id(3)] },
+        {
+          sets: [set("c", [1, 2, 3, 4])],
+          isOrdered: true,
+        },
+      )?.spot;
+    expect(over(1, "above")).toBe("start");
+    expect(over(4, "above")).toEqual({ after: id(1) });
+    expect(over(4, "below")).toEqual({ after: id(4) });
+    expect([over(2, "below"), over(3, "above"), over(3, "below")]).toEqual(
+      Array(3).fill({ after: id(1) }),
+    );
+  });
+
+  it("is the end below rows that nobody has read, and nowhere among those", () => {
+    expect(spotOver(row("b", 5), "above")).toBe("end");
+    const missing: Line = { is: "missing", key: "b/m", set: "b", at: 1 };
+    expect(landingAt(missing, "above", { id: id(2), from: "a", all: [id(2)] }, byHand)).toBeNull();
+  });
+
+  it("is another group as a whole where something sorts the rows", () => {
+    const sorted = { sets, isOrdered: false };
+    expect(landingAt(row("b", 4), "below", { id: id(2), from: "a", all: [id(2)] }, sorted)).toEqual(
+      {
+        set: "b",
+        spot: "start",
+        mark: { key: "b/group", edge: "into" },
+      },
+    );
   });
 });

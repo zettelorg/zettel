@@ -7,16 +7,16 @@ import { Icon, IconButton } from "@/ui";
 import { ContentsLeaf, LEVELS } from "./contents";
 import { InlineText } from "./inline";
 import { FileLeaf, ImageLeaf, PageLeaf, TableLeaf, UnknownLeaf } from "./leaves";
-import { PreviewLeaf, type Card } from "./link-leaves";
+import { type Card, LinkLeaf, type Playable } from "./link-leaves";
 import type { Look } from "./looks";
 import { type First, Shown } from "./shown";
 import type { BlockSources, ReadBlock, ReadContent } from "./sources";
 
 /**
  * A line of text. One that the editor shows as a preview or a player is its line here, with its words and
- * its link. Only a visitor is given a card instead of such a line, which is a leaf.
+ * its link. Only a visitor is given a card or a player instead of such a line, which is a leaf.
  */
-type TextContent = Exclude<Extract<ReadContent, { type: TextKind }>, Card>;
+type TextContent = Exclude<Extract<ReadContent, { type: TextKind }>, Card | Playable>;
 type LeafContent = Exclude<ReadContent, TextContent>;
 
 /** A length in CSS that is a number: how deep a block is. */
@@ -168,10 +168,13 @@ function leaf(content: LeafContent, sources: BlockSources, first: First): ReactN
       return <ImageLeaf content={content} sources={sources} />;
     case "file":
       return <FileLeaf content={content} sources={sources} />;
+    // Where a page is only read, the rows are behind a link.
+    case "database":
     case "page_link":
       return <PageLeaf content={content} sources={sources} />;
     case "link_preview":
-      return <PreviewLeaf content={content} sources={sources} />;
+    case "embed":
+      return <LinkLeaf content={content} sources={sources} />;
     case "table":
       return <TableLeaf content={content} sources={sources} />;
     case "unsupported":

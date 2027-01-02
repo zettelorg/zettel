@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "nodes": {
     "codeBlock": {
       "group": "block",
@@ -21,6 +21,17 @@
       "attributes": {
         "id": null,
         "indent": 0
+      }
+    },
+    "databaseBlock": {
+      "group": "block",
+      "content": "",
+      "marks": false,
+      "attributes": {
+        "id": null,
+        "indent": 0,
+        "pageId": null,
+        "viewId": null
       }
     },
     "divider": {

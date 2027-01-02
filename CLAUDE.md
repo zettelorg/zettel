@@ -46,7 +46,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   (`zettel/records.rs`).
   `crates/server/src/imports/` makes pages of what they find: one engine, which asks a `Source` (`source.rs`) and knows no program. A further program is one
   more `Source` with a folder beside `trilium/` and `zettel/`. An id in a file names something in that file and never becomes an id in the database: it is a `Foreign`, and
-  a test has the list of who may open one. A time from a file is a `PastTime`. **Whatever Zettel exports it imports**: a
+  a test has the list of who may open one. A time from a file is a `PastTime`.
+  What a warning is about (`WarningDetails`) is a piece of somebody's note: `Tally` alone cuts and keeps it, with a limit for each note, `store_read_notes` holds
+  the limit for the import, and only whoever has made the import reads it. A title in the source of a diagram goes through `label` (`map.rs`). **Whatever Zettel exports it imports**: a
   new limit of either side gets its case in `crates/export/tests/export/reliable.rs`, and no entry is packed tighter than `MOST_RATIO`.
   **A folder of Markdown**, also a vault of Obsidian, is `vault/`: it says what each note is and where each link leads, by paths. What its texts say is read by
   `read_foreign` in `crates/doc/src/markdown/foreign/`, which goes through the one parser and gives [`Changed`] for whatever a page says in another way. Such a note
@@ -84,6 +86,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page or about words in its text: whoever reads the page reads them, by `readable_threads!`. One about words is there once its mark is stored, and until then it is `placing`: every statement that names `comment_threads`, `comments` or `notifications` says `there!` or `not_there!`, which `tests/db/comments/there.rs` holds), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now. A mention in the text of a page has a row in `page_mentions` for as long as the page is there, which holds that it tells once: `mentions.rs` stores it with the projection and finds who wrote it in the log, and `telling.rs` tells, a minute later, or within an hour of the page being shared. What one writer mentions somebody for on one page is told one by one, and is one entry where the inbox is read (`is_entry!`). Whatever stores a text without an entry of the log says with `Begins` whether its mentions are new), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag or a comment, calls
   `search::touch_search`, or `read_again_of_tag` for what very many pages have: that only writes down which ones (`search_again`), and the server has them read
   again later, a thousand at a time (`crates/server/src/search/again.rs`).
+  **No row of `users` is ever deleted** (`identity/deleting.rs`): that of a deleted account stays, emptied, because what the person did among others refers to it, and
+  `users_deleted_check` holds what it says. A table with a key to `users` that cascades is decided about in `crates/db/tests/catalog/accounts.rs`. What they leave goes one workspace after another
+  (`tenancy/leaving.rs`), and for good after 30 days (`goes_at`).
   `meaning/` has the numbers of pages for search by meaning, and knows no rights: ask it for pages that somebody can read. What models there are, which one answers in a workspace and when its numbers may go is
   `Standing` (`meaning/standing.rs`) and nothing else, which `crates/server/src/meaning/chaos_tests.rs` holds with random choices. `Db::may_go` is asked before each request to a model of somebody else.
   `properties/`, `rows/` and `databases/` are for what pages have values of (`docs/databases.md` says it for people). `KnownProperties` (`properties/known.rs`) is the
@@ -146,7 +151,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   have sent its address to somebody else. `scim/` is where a program of the provider writes that list, with a secret that opens nothing else: its routes are in no document, so no tool and no
   command is made of them, and `crates/oidc-mock/src/scim.rs` sends what authentik does. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
   `zettel-export` writes, one page at a time and only what the caller can open, and has a share of the memory for what an export keeps
-  until its end (`exports/room.rs`). `imports/` also has the
+  until its end (`exports/room.rs`). An answer that breaks off cannot say why, so `exports/last.rs` keeps that in memory for whoever began it (`get_export_state`). `imports/` also has the
   worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
   (`imports/memory.rs`). `previews/` has a worker as well, for the previews of links. What a page may have in a frame is in
   `http/frames.rs`. What becomes of one note of each kind is in
@@ -521,6 +526,13 @@ several links, and nobody asks first what the others show, because one of them m
 account does, has that worker look once more with the lock (`WriteTx::look_again_at_links`). A change to a link says only what somebody has changed, each beside what they saw there (`sayLinkChange` in
 `web/src/api/link-change.ts`), and `take_in_hand` alone gives a link another keeper, with the line that names both.
 
+**What a link shows is `PublicReach`**, one value and not two: with `page_below_and_values` also the columns and values of the databases that it shows. Ask
+`has_below` and `has_values`, and in SQL `link.has_values`. What a visitor gets of those has types of its own (`crates/api/src/public_values.rs`), and every kind
+of property is decided about in `crates/db/src/properties/visited.rs`. Which rows a view has is decided by the code for members (`rows/list.rs`) of what
+`facts::visited` reads, which has nothing that the link does not show: no hidden page in a relation, nobody who made a row, no reader who is `me`. A list goes on after
+the id of a row, never after a `RowPlace`, which says by what a row is sorted, and a group of a person has a key that stands for them (`Visitor::in_place_of`).
+An admin of the workspace ends any link by its id (`end_public_link`) and can do nothing else with one of a page that they have no full access to.
+
 **A page has several links, and the address of each is a secret that is kept.** A visitor is found by a hash of it. Beside the hash the server keeps
 the address, sealed with `ZETTEL_SECRET_KEY` or, without that key, as it is (`KeptAddress`), so that a person with full access to the page, with a session, can copy it again: nobody else gets one, no token, no AI client and
 not the assistant (`Scope::require_person` in the database, `FullMemberSession` at the route). Every statement that names the columns `address_sealed` and `address_plain` is in
@@ -528,7 +540,7 @@ not the assistant (`Scope::require_person` in the database, `FullMemberSession` 
 the audit line there if it opened (`AskedAddress`), and by `inspect_link_addresses`, for `zettel verify`. Only `Addresses` (`crates/server/src/public/address.rs`)
 seals one and opens one. `crates/db/tests/db/public/sealed.rs` and `crates/server/src/address_exits_tests.rs` read the sources and have the list of each
 file that names any of this: a new one is a decision. A list, an export, a search, a log line and an error have no address. What a link is to the person
-who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once: a link from before every address was kept), `ShownAddress`, `PublicLinkEnding`. The most links of one page is
+who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once: a link from before every address was kept), `ShownAddress`. The most links of one page is
 `PublicLinkSettings::MAX_PER_PAGE`, counted under the lock of the workspace, and what a page shows to anybody is the most that any of its links shows
 (`crates/db/src/public/shown.rs`).
 
@@ -550,12 +562,12 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   In a line it is the mark `math` on its source, which `editor/ui/formula/drawing.ts` stands in for while nobody is in it; on its own it is code in the language `math`.
 - **What a person has folded** is never in the document: `flat/outlinePlugin.ts` hides what is below a closed toggle or heading, opens it for a caret, and `ui/pageFolds.ts` keeps
   both in this browser.
-- **A frame of another site** is made in one place, `editor/ui/shown/embed/EmbedBlock.tsx`, after a press of its reader, and
-  only at the address that `embedOf` makes of a link: the browser's copy of `zettel_doc::embeds`, held to the server's
-  examples (`embeds.json`). No address of a frame is typed or stored, a press is kept nowhere, and where blocks are only
-  read there is the link. A preview is a textBlock of the kind `link_preview`, an embed one of the kind `embed`: the line is
+- **A frame of another site** is made in one place, `PlayerRoom` in `ui/shown/embed/Player.tsx`, after a press of its reader, and
+  only at the address that `embedOf` (`api/embed-of.ts`) makes of a link: the browser's copy of `zettel_doc::embeds`, held to the server's
+  examples (`embeds.json`). The editor (`EmbedBlock`) and a visitor's page (`features/blocks/cards.tsx`) both use that one. No address of a frame is typed or
+  stored, a press is kept nowhere, and an older version has the link. A preview is a textBlock of the kind `link_preview`, an embed one of the kind `embed`: the line is
   the link, and `shownLink` (`OneLink::of` on the server) says when it is one. The picture of a preview is a file of this
-  server. A page shows one such frame at a time (`Players` in `embed/pressed.ts`), for as long as its block is on the page
+  server. A page shows one such frame at a time (`Players` in `embed/players.ts`), for as long as its block is on the page
   (`onPage`): one that comes back is a card. A block that is moved across it does not move it (`embed/playing.ts`), because a frame that leaves the document for a moment starts over. Whatever gives the keyboard to a frame of ours calls `makeWay` first: a frame
   that takes the keyboard from another frame tells the page nothing. `docs/embeds.md` says it for people, with what the
   three engines do with such a frame.
@@ -633,7 +645,13 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   What the app writes as text it reads back as the same value: a number only by `numbers.ts`, which is tried in many languages.
   What a request says is in `web/src/api/{values,rows,views}.ts`.
   Filters and order are the person's own (`OwnSetup`) until they are saved. What only a database looks like is in `databases.css`, which comes with its code: a class of
-  Tailwind that nothing else has is in what every first page loads. Tests play `DatabaseServer` (`testing/server.ts`).
+  Tailwind that nothing else has is in what every first page loads. Tests play `DatabaseServer` (`web/src/test/databases/server.ts`).
+- **A database in the text of a page** is the block `databaseBlock`, which has the id of a page and perhaps of a view, and never a row or a name. The editor makes a place for it
+  (`editor/ui/rows/places.ts`) and nothing else; `features/page/text-databases.tsx` draws the one `DatabaseView` there, by portals, so the session, the tree and the panel are
+  those of the page. `InText` (`features/databases/context.ts`) is all that differs there: the first rows alone (`table/few.ts`), a view for each place, and a way to all of them. A second one on the
+  page is usual: no fixed `id`, every drag says whose it is, and a `Desk` that is on the screen is held (`Living.hold`), or opening one would end the writes of another.
+  What is pressed in such a block is no step of the text (`OWN_KEYS`). All of its code is in one file that the first database fetches (`features/page/database-parts.ts`).
+  A view that is copied or imported is called by `view_in` (`crates/doc/src/blocks/copy.rs`), for the database and for each text that shows it: so neither has to ask the other.
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.

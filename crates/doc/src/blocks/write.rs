@@ -123,8 +123,9 @@ pub fn write_inside(blocks: &[Block], depth: Indent) -> Result<Vec<Node>, WriteE
         .collect()
 }
 
-/// Finds what [`replace`](super::replace()) would refuse in any case, from the blocks of a page alone: content that
-/// can only be read, and is not on the page. It says nothing about what a merge or another version has left there.
+/// The one rule for content that can only be read: it stays on a page that has it, and nobody brings it there.
+/// [`replace`](super::replace()) asks it before anything else, and whoever has the blocks of a page alone asks it here,
+/// and is told the same. What only the document of a page can say comes after that: whether a block can be moved.
 ///
 /// The page has each block once. So of the blocks that read the same and can only be read, no more may be wanted
 /// than are there: one more would have to be written. A block that the page has under the same id is that one,
@@ -133,8 +134,7 @@ pub fn write_inside(blocks: &[Block], depth: Indent) -> Result<Vec<Node>, WriteE
 ///
 /// # Errors
 ///
-/// For the first block with such content for which the page has none left. Of two that read the same,
-/// [`replace`](super::replace()) can name the other one as new: it looks at the ends of a page first.
+/// For the first block with such content for which the page has none left.
 pub fn check_new(current: &[Block], wanted: &[Block]) -> Result<(), WriteError> {
     check_new_among(current, wanted, &KnownThreads::default())
 }
@@ -150,10 +150,19 @@ pub fn check_new_among(
     wanted: &[Block],
     known: &KnownThreads,
 ) -> Result<(), WriteError> {
+    // As they would be on the page: a comment on no text is none, and an id is that of the first block with it.
+    threads_to_write(current, &canonical(wanted), known).map(drop)
+}
+
+/// The same for blocks that are [`canonical`] already. It gives the threads that they may name: those whose mark
+/// the page has, whatever it names, and the `known` ones.
+pub(super) fn threads_to_write<'a>(
+    current: &'a [Block],
+    wanted: &[Block],
+    known: &'a KnownThreads,
+) -> Result<Threads<'a>, WriteError> {
     let mut threads_there = threads(current);
     threads_there.extend(known.set());
-    // As they would be on the page: a comment on no text is none, and an id is that of the first block with it.
-    let wanted = canonical(wanted);
     let is_new = |block: &Block| {
         let has_comments = !threads(slice::from_ref(block)).is_subset(&threads_there);
         has_comments || unknown_name(block).is_some()
@@ -174,7 +183,7 @@ pub fn check_new_among(
             return Err(ReadOnly::Comment.at(*place));
         }
     }
-    Ok(())
+    Ok(threads_there)
 }
 
 /// The name of a block that this version does not know.
@@ -221,6 +230,7 @@ pub(super) fn node_name(content: &BlockContent) -> &str {
         BlockContent::Image { .. } => NodeKind::Image,
         BlockContent::File { .. } => NodeKind::File,
         BlockContent::PageLink { .. } => NodeKind::PageBlock,
+        BlockContent::Database { .. } => NodeKind::DatabaseBlock,
         BlockContent::Table { .. } => NodeKind::Table,
         BlockContent::Unsupported { name, .. } => return name,
     };
@@ -310,6 +320,9 @@ pub(super) fn own_attributes(content: &BlockContent) -> Attributes {
         BlockContent::PageLink { page_id } => {
             attributes.with(attribute::PAGE_ID, Some(page_id.0.to_string()))
         }
+        BlockContent::Database { page_id, view_id } => attributes
+            .with(attribute::PAGE_ID, Some(page_id.0.to_string()))
+            .with(attribute::VIEW_ID, view_id.map(|id| id.0.to_string())),
         BlockContent::Paragraph { .. }
         | BlockContent::Bulleted { .. }
         | BlockContent::Toggle { .. }
@@ -349,7 +362,8 @@ pub(super) fn body(content: &BlockContent, threads: &Threads<'_>) -> Result<Vec<
         | BlockContent::Contents
         | BlockContent::Image { .. }
         | BlockContent::File { .. }
-        | BlockContent::PageLink { .. } => Ok(Vec::new()),
+        | BlockContent::PageLink { .. }
+        | BlockContent::Database { .. } => Ok(Vec::new()),
     }
 }
 

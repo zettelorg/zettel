@@ -1,5 +1,6 @@
-import { sayRestore } from "@/api/place";
+import { sayPlace, sayRestore } from "@/api/place";
 import { request } from "@/api/request";
+import type { RowSpot } from "@/api/rows";
 import type { Seen, SeenRows } from "@/api/seen";
 import type {
   ChangePage,
@@ -7,6 +8,7 @@ import type {
   MoveRow,
   NewRow,
   PageId,
+  PagesWere,
   SearchRows,
   WorkspaceId,
 } from "@/api/types";
@@ -23,6 +25,28 @@ export function requestsOf(workspace_id: WorkspaceId, page_id: PageId) {
     make: (body: NewRow) => request(`POST ${D}/rows`, { path, body }),
     move: (row_page_id: PageId, body: Seen<MoveRow>) =>
       request(`PATCH ${D}/rows/{row_page_id}`, { path: { ...path, row_page_id }, body }),
+    /** Several rows, one behind the other. */
+    moveMany: (rows: readonly PageId[], spot: RowSpot) =>
+      request(`POST ${W}/pages/move`, {
+        path: { workspace_id },
+        query: { public: "ask" },
+        body: {
+          ...sayPlace({
+            parent: { in: "page", page_id },
+            order: spot.to === "after" ? { to: "after", page_id: spot.row } : spot,
+          }),
+          page_ids: [...rows],
+          // They stay in their database, and with that with its readers.
+          access_change: "ask",
+        },
+      }),
+    /** Pages go back to where they stood together. */
+    moveBack: (body: PagesWere) =>
+      request(`POST ${W}/pages/move`, {
+        path: { workspace_id },
+        query: { public: "ask" },
+        body: { ...body, access_change: "ask" },
+      }),
     changeMany: (body: SeenRows) => request(`PATCH ${D}/rows`, { path, body }),
     change: (row: PageId, body: Seen<ChangeValues>) =>
       request(`PATCH ${W}/pages/{page_id}/properties`, { path: of(row), body }),

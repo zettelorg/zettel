@@ -26,6 +26,11 @@ export function stepOf(tr: Transaction): StepName | null {
   return isMarked ? "markKey" : null;
 }
 
+/** On an element in the text that has an undo of its own, and keeps the keyboard: what is done there is no step of the page. */
+export const OWN_KEYS = "data-own-keys";
+
+const hasOwnKeys = (target: Element): boolean => target.closest(`[${OWN_KEYS}]`) !== null;
+
 type Field = HTMLInputElement | HTMLTextAreaElement;
 
 const fieldOf = (target: EventTarget | null): Field | null =>
@@ -58,7 +63,8 @@ function stopOwnUndo(event: InputEvent, entered: Entered): void {
 function passKeys(event: KeyboardEvent, editor: Editor): void {
   const wanted = asked(event);
   const { target } = event;
-  if (wanted === null || !(target instanceof Element) || fieldOf(target)) return;
+  if (wanted === null || !(target instanceof Element) || fieldOf(target) || hasOwnKeys(target))
+    return;
   const { dom } = editor.view;
   const isInText = dom.contains(target) && target.closest("[data-block-control]") === null;
   if (isInText) return;
@@ -73,6 +79,7 @@ function giveFocusBack(event: MouseEvent, editor: Editor): void {
   const { target } = event;
   const button = target instanceof Element ? target.closest("[data-block-control] button") : null;
   if (event.detail === 0 || !button || button.hasAttribute("aria-haspopup")) return;
+  if (hasOwnKeys(button)) return;
   queueMicrotask(() => {
     if (document.activeElement === button && !editor.isDestroyed) focusText(editor);
   });

@@ -6,6 +6,7 @@ use uuid::Uuid;
 use zettel_api::{AiConnectionId, AiModelName, PageId, WorkspaceId};
 use zettel_meaning::{MadeBy, Size};
 
+use super::standing::Goes;
 use crate::assistant::{StoredConnection, connection_of};
 use crate::codec::decode;
 use crate::principal::still_admin;
@@ -431,7 +432,7 @@ impl Db {
         Ok(())
     }
 
-    /// Takes away some of what was made in a workspace by none of these. Says whether there can be more.
+    /// Takes away some of what may go in a workspace. Says whether there can be more.
     ///
     /// # Errors
     ///
@@ -439,22 +440,30 @@ impl Db {
     pub async fn forget_other_page_readers(
         &self,
         workspace: WorkspaceId,
-        kept: &[MadeBy],
+        goes: &Goes,
     ) -> Result<bool, DbError> {
         const AT_ONCE: i64 = 200;
-        let kept = stored(kept);
+        // Whether whoever is among these goes, or everybody else.
+        let (named, go) = match goes {
+            Goes::AllBut(kept) => (stored(kept), false),
+            Goes::Only(gone) => (stored(gone), true),
+        };
         // First of all: whoever chooses such a model again must not take what is left for everything.
-        sqlx::query("DELETE FROM meaning_done WHERE workspace_id = $1 AND made_by <> ALL($2)")
-            .bind(workspace.0)
-            .bind(&kept)
-            .execute(&self.pool)
-            .await?;
-        let gone = sqlx::query(
-            "DELETE FROM page_meaning WHERE ctid = ANY(ARRAY(
-               SELECT ctid FROM page_meaning WHERE workspace_id = $1 AND made_by <> ALL($2) LIMIT $3))",
+        sqlx::query(
+            "DELETE FROM meaning_done WHERE workspace_id = $1 AND (made_by = ANY($2)) = $3",
         )
         .bind(workspace.0)
-        .bind(&kept)
+        .bind(&named)
+        .bind(go)
+        .execute(&self.pool)
+        .await?;
+        let gone = sqlx::query(
+            "DELETE FROM page_meaning WHERE ctid = ANY(ARRAY(
+               SELECT ctid FROM page_meaning WHERE workspace_id = $1 AND (made_by = ANY($2)) = $3 LIMIT $4))",
+        )
+        .bind(workspace.0)
+        .bind(&named)
+        .bind(go)
         .bind(AT_ONCE)
         .execute(&self.pool)
         .await?;

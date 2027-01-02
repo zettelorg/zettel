@@ -12,6 +12,7 @@ import type { LongLines } from "./LongLines";
 import type { PageId } from "./PageId";
 import type { TableRow } from "./TableRow";
 import type { TodoState } from "./TodoState";
+import type { ViewId } from "./ViewId";
 
 export type BlockContent = { "type": "paragraph", text: Array<Inline>, } | { "type": "heading", level: HeadingLevel, text: Array<Inline>, } | { "type": "bulleted", text: Array<Inline>, } | { "type": "numbered", 
 /**
@@ -41,4 +42,12 @@ align: ImageAlign, } | { "type": "file",
 /**
  * `null` while the file is uploaded, or when it is lost.
  */
-file_id: FileId | null, name: string, } | { "type": "page_link", page_id: PageId, } | { "type": "link_preview", text: Array<Inline>, } | { "type": "embed", text: Array<Inline>, } | { "type": "table", rows: Array<TableRow>, } | { "type": "unsupported", name: string, text: string, };
+file_id: FileId | null, name: string, } | { "type": "page_link", page_id: PageId, } | { "type": "database", 
+/**
+ * The page of the database.
+ */
+page_id: PageId, 
+/**
+ * One of its views. `null`, or a view that is gone, is the first one.
+ */
+view_id: ViewId | null, } | { "type": "link_preview", text: Array<Inline>, } | { "type": "embed", text: Array<Inline>, } | { "type": "table", rows: Array<TableRow>, } | { "type": "unsupported", name: string, text: string, };

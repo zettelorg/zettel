@@ -128,6 +128,10 @@ pub enum Warning {
     RenderedNoteAsLink,
     /// A drawing, a mind map or a spreadsheet: its words, and the original as a file.
     DrawingAsText,
+    /// A relation map, of which there is a diagram that is drawn anew and a list of links.
+    RelationMapRedrawn,
+    /// A note on a relation map that the export does not have: Trilium keeps the ids of deleted ones.
+    RelationMapNotesGone,
     /// Another note shown inline, imported as a link to it.
     IncludedNoteAsLink {
         /// The included note.
@@ -378,6 +382,8 @@ impl Warning {
             | Self::WebViewAsLink
             | Self::RenderedNoteAsLink
             | Self::DrawingAsText
+            | Self::RelationMapRedrawn
+            | Self::RelationMapNotesGone
             | Self::IncludedNoteAsLink { .. }
             | Self::EmbedAsLink { .. }
             | Self::NoteImageAsLink { .. }
@@ -426,6 +432,8 @@ impl fmt::Display for Warning {
             Self::SearchAsText => f.write_str("a saved search was kept as text"),
             Self::WebViewAsLink => f.write_str("a web view became a link"),
             Self::RenderedNoteAsLink => f.write_str("what another note renders became a link"),
+            Self::RelationMapRedrawn => f.write_str("a relation map was drawn anew"),
+            Self::RelationMapNotesGone => f.write_str("a note on a relation map is gone"),
             Self::DrawingAsText => f.write_str("a drawing was kept as its words and a file"),
             Self::IncludedNoteAsLink { note } => write!(f, "included note `{note}` became a link"),
             Self::EmbedAsLink { address } => write!(f, "embedded `{address}` became a link"),

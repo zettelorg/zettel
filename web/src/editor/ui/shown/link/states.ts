@@ -1,6 +1,6 @@
 import type { LinkPreview, LinkPreviewContent, LinkPreviewState } from "@/api/types";
 
-import { type Embed, embedOf } from "../embed/embedOf";
+import { type Embed, embedOf } from "@/api/embed-of";
 import type { Asked, Offers, Try } from "./links";
 
 /** What is known of the links of a page at one moment, for one block to read its own state from. */

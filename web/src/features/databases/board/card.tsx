@@ -57,7 +57,7 @@ export function Card({
   onFocus,
   onArrow,
 }: CardProps) {
-  const { rows, onOpen } = useShown();
+  const { rows, onOpen, how } = useShown();
   const { attachCard, now, onKeyDown } = carrying;
   const box = useRef<HTMLButtonElement>(null);
   const row = rows.rowOf(id);
@@ -85,7 +85,7 @@ export function Card({
       type="button"
       data-card={id}
       tabIndex={isTabStop ? 0 : -1}
-      aria-describedby={mayMove ? "board-how" : undefined}
+      aria-describedby={mayMove ? how : undefined}
       aria-pressed={isHeld || undefined}
       onFocus={onFocus}
       onKeyDown={keys}

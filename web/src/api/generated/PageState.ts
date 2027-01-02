@@ -4,6 +4,6 @@ import type { Timestamp } from "./Timestamp";
 
 export type PageState = { "state": "live" } | { "state": "trashed", at: Timestamp, 
 /**
- * `null` once that account is deleted.
+ * `null` if nobody knows.
  */
 by: Person | null, };

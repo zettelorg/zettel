@@ -3,7 +3,7 @@ use std::io::{Cursor, Read as _};
 
 use anyhow::{Context as _, Result, anyhow};
 use futures_util::FutureExt as _;
-use zettel_api::{ApiTokenSecret, ExportFormat, PageId, ThreadState, TokenScope};
+use zettel_api::{ApiTokenSecret, ExportFormat, LastExport, PageId, ThreadState, TokenScope};
 use zettel_db::{Channel, SecretHash};
 use zettel_export::{Manifest, PageRecord, Why};
 use zettel_test_support::fixtures::{BodyWorld, Comments, Tree, words};
@@ -13,8 +13,8 @@ use super::*;
 use crate::content::testing::Stage;
 use crate::http::Haste;
 
-fn told<T>(answer: Result<T, AppError>) -> Result<T> {
-    answer.map_err(|error| anyhow!(error))
+fn told<T>(answer: Result<T, impl Into<Early>>) -> Result<T> {
+    answer.map_err(|early| anyhow!(early.into().error))
 }
 
 /// The export of all that the member can open, which is looked at again before every piece.
@@ -34,6 +34,10 @@ async fn program(stage: &Stage) -> Result<Scope> {
 
 async fn begun_as(stage: &Stage, scope: &Scope) -> Result<Export> {
     BodyWorld::create(&stage.test_db, &stage.world.a, &stage.pages).await?;
+    of_the_workspace(stage, scope).await
+}
+
+async fn of_the_workspace(stage: &Stage, scope: &Scope) -> Result<Export> {
     let state = &stage.state;
     let line = Haste::default();
     let turn = told(state.exports().turn(scope.user_id(), &line).await)?;
@@ -182,7 +186,7 @@ async fn whoever_is_let_in_no_longer_gets_no_further_page() -> Result<()> {
             ended = match export.next().await {
                 Ok(Some(_)) => None,
                 Ok(None) => Some(None),
-                Err(error) => Some(Some(ApiError::from(error).code())),
+                Err(error) => Some(Some(ApiError::from(error.error).code())),
             };
             taken += usize::from(ended.is_none());
         }
@@ -216,7 +220,7 @@ async fn what_is_ready_is_not_for_who_was_removed_while_they_waited() -> Result<
     }
     let remove = "DELETE FROM memberships WHERE role = 'member'";
     stage.test_db.run(remove, &[]).await?;
-    let refused = export.next().await.err().context("it went on")?;
+    let refused = export.next().await.err().context("it went on")?.error;
     assert_eq!(ApiError::from(refused).code(), ApiErrorCode::NotFound);
     drop(export);
     stage.close().await
@@ -273,7 +277,7 @@ async fn an_export_that_takes_too_long_breaks_off_and_gives_the_turn_back() -> R
     told(export.next().await)?.context("no bytes")?;
     assert_eq!(export.longest, LONGEST);
     export.longest = export.began.elapsed();
-    let refused = export.next().await.err().context("it went on")?;
+    let refused = export.next().await.err().context("it went on")?.error;
     let said = refused.to_string();
     assert_eq!(said, TOOK_TOO_LONG);
     assert_eq!(ApiError::from(refused).code(), ApiErrorCode::RateLimited);
@@ -362,8 +366,69 @@ async fn whoever_loses_the_page_gets_no_further_thread_of_it() -> Result<()> {
     until_threads(&mut export).await?;
     let tree = Tree::new(&stage.test_db, &stage.world.a);
     tree.by(&stage.world.a.owner).trash(page).await?;
-    let refused = export.next().await.err().context("it went on")?;
+    let refused = export.next().await.err().context("it went on")?.error;
     assert_eq!(ApiError::from(refused).code(), ApiErrorCode::NotFound);
     drop(export);
+    stage.close().await
+}
+
+/// What breaks off an export that has begun, and what its reader is told of it.
+type Cut = (fn(&mut Export), ExportEnd);
+
+/// The answer itself cannot say why it broke off, so the server keeps that for whoever began it.
+#[tokio::test]
+async fn whoever_began_an_export_is_told_why_it_broke_off() -> Result<()> {
+    let stage = Stage::new().await?;
+    let program = program(&stage).await?;
+    let last = stage.state.exports().last().clone();
+    assert_eq!(last.of(&stage.scope), LastExport::Never);
+    let export = begun(&stage).await?;
+    assert!(matches!(last.of(&stage.scope), LastExport::Running { .. }));
+    axum::body::to_bytes(export.body(), usize::MAX).await?;
+    assert!(matches!(last.of(&stage.scope), LastExport::Whole { .. }));
+
+    let cuts: [Cut; 5] = [
+        (|_| {}, ExportEnd::NotTaken),
+        (|it| it.longest = Duration::ZERO, ExportEnd::TookTooLong),
+        (
+            |it| it.kept = Kept::of_nothing(),
+            ExportEnd::NotEnoughMemory,
+        ),
+        (|it| it.archive = None, ExportEnd::ServerFault),
+        (|it| it.state.shutdown().cancel(), ExportEnd::ServerStopped),
+    ];
+    let why = |last: LastExport| match last {
+        LastExport::BrokeOff { why, .. } => Some(why),
+        LastExport::Never | LastExport::Running { .. } | LastExport::Whole { .. } => None,
+    };
+    for (cut, expected) in cuts {
+        let mut export = of_the_workspace(&stage, &stage.scope).await?;
+        cut(&mut export);
+        if expected != ExportEnd::NotTaken {
+            let taken = axum::body::to_bytes(export.body(), usize::MAX).await;
+            assert!(taken.is_err(), "{expected:?}");
+        } else {
+            drop(export);
+        }
+        assert_eq!(why(last.of(&stage.scope)), Some(expected));
+    }
+    // A program of the same person has begun none.
+    assert_eq!(last.of(&program), LastExport::Never);
+    stage.close().await
+}
+
+#[tokio::test]
+async fn whoever_loses_what_they_export_is_told_that() -> Result<()> {
+    let stage = Stage::new().await?;
+    let export = begun(&stage).await?;
+    let demote = "UPDATE memberships SET role = 'guest' WHERE role = 'member'";
+    stage.test_db.run(demote, &[]).await?;
+    let taken = axum::body::to_bytes(export.body(), usize::MAX).await;
+    assert!(taken.is_err());
+    let last = stage.state.exports().last().of(&stage.scope);
+    let LastExport::BrokeOff { why, .. } = last else {
+        anyhow::bail!("{last:?}");
+    };
+    assert_eq!(why, ExportEnd::NotAllowed);
     stage.close().await
 }

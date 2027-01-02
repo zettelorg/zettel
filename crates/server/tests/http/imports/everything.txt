@@ -2,7 +2,6 @@ What was found in the export, and became no page:
 image "lost.png" in "root": MissingFile
 text "[protected]" in "root": Protected
 text "Markdown" in "root": UnsupportedFormat
-relationMap "Relations" in "root": UnsupportedType
 noteMap "Note map" in "root": UnsupportedType
 launcher "Launcher" in "root": UnsupportedType
 doc "Doc" in "root": UnsupportedType
@@ -13,6 +12,15 @@ text "No id" in "the top": InvalidId
 text "Nobody" in "the top": CloneWithoutOriginal
 text "Soup" in "Bread": again, it is page 2
 text "Bread" in "root": again, it is page 3
+
+What the report says that something is about:
+"Formats", CommentRemoved: "a note to myself" 1x
+"Pictures", MissingAttachment: "../root/pictures0000_gone.txt" 1x
+"Pictures", LinkUnresolved: "another (../root/pictures0000_gone.txt)" 1x
+"Links", LinkRemoved: "javascript:alert(1)" 1x
+"Links", AddressAsText: "ftp://example.org/b" 1x
+"Links", LinkUnresolved: "elsewhere (#root/elsewhere000)" 1x
+"Relations", LinkUnresolved: "Note map (notemap00000)" 1x
 
 # "Imported from Trilium" the root made
     # "root" root imported
@@ -68,11 +76,12 @@ text "Bread" in "root": again, it is page 3
           - file "photo.png" image/png 33 7b19cb59d01885dc74f780d3be2d2918
           - warned [{"count": 1, "warning": "missing_attachment"}, {"count": 1, "warning": "remote_image_as_link"}, {"count": 1, "warning": "link_unresolved"}, {"count": 1, "warning": "attachment_without_content"}, {"count": 1, "warning": "damaged_file"}]
         # "Links" links0000000 imported
-          paragraph {"text":[{"page_id":"<soup00000000>","type":"page_link"},{"marks":[],"text":", ","type":"text"},{"marks":[{"href":"zettel:page/<soup00000000>","type":"link"}],"text":"how to boil","type":"text"},{"marks":[],"text":", the plan, elsewhere, ","type":"text"},{"marks":[{"href":"https://example.org/a","type":"link"}],"text":"web","type":"text"},{"marks":[],"text":", old web (ftp://example.org/b), bad","type":"text"}]}
+          paragraph {"text":[{"page_id":"<soup00000000>","type":"page_link"},{"marks":[],"text":", ","type":"text"},{"marks":[{"href":"zettel:page/<soup00000000>","type":"link"}],"text":"how to boil","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"href":"zettel:page/<relations000>","type":"link"}],"text":"the plan","type":"text"},{"marks":[],"text":", elsewhere, ","type":"text"},{"marks":[{"href":"https://example.org/a","type":"link"}],"text":"web","type":"text"},{"marks":[],"text":", old web (ftp://example.org/b), bad","type":"text"}]}
           paragraph {"text":[{"page_id":"<bread0000000>","type":"page_link"}]}
           - names <bread0000000>
+          - names <relations000>
           - names <soup00000000>
-          - warned [{"count": 1, "warning": "included_note_as_link"}, {"count": 1, "warning": "link_removed"}, {"count": 1, "warning": "address_as_text"}, {"count": 2, "warning": "link_unresolved"}]
+          - warned [{"count": 1, "warning": "included_note_as_link"}, {"count": 1, "warning": "link_removed"}, {"count": 1, "warning": "address_as_text"}, {"count": 1, "warning": "link_unresolved"}]
         # "Board" board0000000 imported
           - warned [{"count": 1, "warning": "collection_layout_lost"}]
         # "Sketch" script000000 imported
@@ -111,9 +120,14 @@ text "Bread" in "root": again, it is page 3
           file {"file_id":"<Mind map.json>","name":"Mind map.json"}
           - file "Mind map.json" application/octet-stream 86 bbcd7768971d047e3fc96a50549aac7b
           - warned [{"count": 1, "warning": "drawing_as_text"}]
-        # "Below" belowcanvas0 imported
-          paragraph {"text":[{"marks":[],"text":"Under a map.","type":"text"}]}
-          - warned [{"count": 1, "warning": "parent_not_imported"}]
+        # "Relations" relations000 imported
+          code {"language":"mermaid","long_lines":"scroll","text":"flowchart LR\n  n1[\"Soup\"]\n  n2[\"Bread\"]\n  n3[\"Note map\"]\n  n1 -->|\"goesWith\"| n2\n"}
+          bulleted {"text":[{"page_id":"<soup00000000>","type":"page_link"}]}
+          bulleted {"text":[{"page_id":"<bread0000000>","type":"page_link"}]}
+          bulleted {"text":[{"marks":[],"text":"Note map","type":"text"}]}
+          - names <bread0000000>
+          - names <soup00000000>
+          - warned [{"count": 1, "warning": "link_unresolved"}, {"count": 1, "warning": "relation_map_redrawn"}, {"count": 1, "warning": "relation_map_notes_gone"}]
         # "Render" render000000 imported
           paragraph {"text":[{"page_id":"<script000000>","type":"page_link"}]}
           - names <script000000>
@@ -124,6 +138,9 @@ text "Bread" in "root": again, it is page 3
         # "Web view" webview00000 imported
           paragraph {"text":[{"marks":[{"href":"https://example.org/view","type":"link"}],"text":"https://example.org/view","type":"text"}]}
           - warned [{"count": 1, "warning": "web_view_as_link"}]
+        # "Below" belowcanvas0 imported
+          paragraph {"text":[{"marks":[],"text":"Under a map.","type":"text"}]}
+          - warned [{"count": 1, "warning": "parent_not_imported"}]
         # "Sheet" sheet0000000 imported
           file {"file_id":"<Sheet.json>","name":"Sheet.json"}
           - file "Sheet.json" application/octet-stream 2 99914b932bd37a50b983c5e7c90ae93b

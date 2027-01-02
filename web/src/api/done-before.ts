@@ -132,10 +132,12 @@ const answers: { [Route in Change]: Again<Route> } = {
   ...assistant,
   ...databases,
   "DELETE /api/auth/connect": never,
+  "DELETE /api/me": nothing,
   "DELETE /api/me/sessions": nothing,
   "DELETE /api/me/sessions/{session_id}": nothing,
   "DELETE /api/me/sign-in/{provider}": nothing,
   "DELETE /api/admin/sso/scim": nothing,
+  "DELETE /api/admin/users/{user_id}": nothing,
   "DELETE /api/admin/workspaces/{workspace_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}": nothing,
@@ -155,6 +157,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/public-links/{link_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": ({ ask, input }) =>
     tagsOf(ask, input.path),
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}": nothing,
@@ -227,8 +230,10 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/text-help/{help_id}/stop": nothing,
   "POST /api/workspaces/{workspace_id}/pages": ({ ask, input, made }) =>
     page(ask, input.path.workspace_id, idOf.page(made)),
-  // Several pages are moved, brought back and tagged at once by programs alone.
-  "POST /api/workspaces/{workspace_id}/pages/move": never,
+  // Where the rows of a database were that were moved together is gone with the answer: that one is not taken back.
+  "POST /api/workspaces/{workspace_id}/pages/move": () =>
+    Promise.resolve({ now: [], went_along: [], readers: [], was: [] }),
+  // Several pages are brought back and tagged at once by programs alone.
   "POST /api/workspaces/{workspace_id}/pages/restore": never,
   "POST /api/workspaces/{workspace_id}/pages/tags": never,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": accessChanged,

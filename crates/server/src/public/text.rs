@@ -16,7 +16,9 @@ use zettel_api::{
     UserId, WebLink,
 };
 use zettel_doc::blocks::{OneLink, canonical_line};
+use zettel_doc::embeds::embed_of;
 
+use crate::Embeds;
 use crate::app_error::AppError;
 
 /// What the text may name, because its reader gets it as well.
@@ -30,6 +32,16 @@ pub(super) struct Known<'a> {
     files: BTreeSet<FileId>,
     /// What was found behind a link that the page shows as a preview. Nothing where the server shows no previews.
     previews: BTreeMap<WebLink, PublicLinkPreview>,
+    /// Whether the server shows videos and the like of other sites to anybody.
+    embeds: Embeds,
+}
+
+/// An address on this server that is no public link leads a visitor nowhere, and may say what a workspace is
+/// called and which pages it has.
+pub(super) fn leads_inside(address: &str, origin: &str) -> bool {
+    Url::parse(address).is_ok_and(|url| {
+        url.origin().ascii_serialization() == origin && !url.path().starts_with("/shared/")
+    })
 }
 
 impl<'a> Known<'a> {
@@ -37,6 +49,7 @@ impl<'a> Known<'a> {
         origin: &'a str,
         (pages, people, files): (&[PublicPageRef], &[(UserId, DisplayName)], &[StoredFile]),
         previews: Vec<LinkPreview>,
+        embeds: Embeds,
     ) -> Result<Self, AppError> {
         let people = people.iter().enumerate().map(|(place, (person, _))| {
             let place = u32::try_from(place).map_err(|error| AppError::Internal(error.into()))?;
@@ -48,6 +61,7 @@ impl<'a> Known<'a> {
             people: people.collect::<Result<_, _>>()?,
             files: files.iter().map(|file| file.id).collect(),
             previews: previews.into_iter().filter_map(for_visitor).collect(),
+            embeds,
         })
     }
 
@@ -59,12 +73,8 @@ impl<'a> Known<'a> {
         self.files.get(&file).copied()
     }
 
-    /// An address on this server that is no public link leads a visitor nowhere, and may say what a workspace is
-    /// called and which pages it has.
     fn leads_inside(&self, address: &str) -> bool {
-        Url::parse(address).is_ok_and(|url| {
-            url.origin().ascii_serialization() == self.origin && !url.path().starts_with("/shared/")
-        })
+        leads_inside(address, self.origin)
     }
 
     /// `None` for a look that says something about what the visitor does not see: then the text has none.
@@ -142,6 +152,20 @@ impl<'a> Known<'a> {
         let href = link.href();
         let shown = self.previews.get(href)?;
         (!self.leads_inside(href.as_str())).then(|| (href.clone(), shown.clone()))
+    }
+
+    /// Where the one link of a line leads that is shown as a video, a map or the like, if there is such a thing behind it, with the
+    /// picture that stands there until the visitor asks for it. Their browser makes the address of the frame, by the same rules as for
+    /// a member, and loads nothing of it before.
+    fn player(&self, line: &[Inline]) -> Option<(WebLink, Option<FileId>)> {
+        let link = OneLink::of(line)?;
+        let href = link.href();
+        let is_shown = match self.embeds {
+            Embeds::On => embed_of(&href.clone().into()).is_some(),
+            Embeds::Off => false,
+        };
+        let picture = || self.previews.get(href).and_then(|shown| shown.picture);
+        is_shown.then(|| (href.clone(), picture()))
     }
 
     fn row(&self, row: TableRow) -> PublicTableRow {
@@ -223,7 +247,8 @@ impl<'a> Known<'a> {
                 file_id: file_id.and_then(|file| self.file(file)),
                 name,
             },
-            B::PageLink { page_id } => P::PageLink {
+            // Of a database a visitor gets the link alone: its rows and their values are not in this text.
+            B::PageLink { page_id } | B::Database { page_id, .. } => P::PageLink {
                 page_id: self.page(page_id),
             },
             // A card where there is something to show on it. Else the block is its line, with the words that
@@ -234,9 +259,11 @@ impl<'a> Known<'a> {
                     text: self.line(text),
                 },
             },
-            // The line alone: no player is drawn for somebody whom nobody knows.
-            B::Embed { text } => P::Paragraph {
-                text: self.line(text),
+            B::Embed { text } => match self.player(&text) {
+                Some((href, picture)) => P::Embed { href, picture },
+                None => P::Paragraph {
+                    text: self.line(text),
+                },
             },
             B::Table { rows } => P::Table {
                 rows: rows.into_iter().map(|row| self.row(row)).collect(),

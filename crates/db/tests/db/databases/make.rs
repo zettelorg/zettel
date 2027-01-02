@@ -151,6 +151,10 @@ async fn a_copy_of_a_database_is_one_of_its_own() -> Result<()> {
     }
     let names: Vec<_> = new.views.iter().map(|view| view.name.as_str()).collect();
     assert_eq!(names, ["All tasks", "By status"]);
+    // A text that was copied with it finds them by these ids.
+    for (old, new) in old.views.iter().zip(&new.views) {
+        assert_eq!(new.id, zettel_doc::blocks::view_in(copy.id, old.id));
+    }
     let status = new.columns.first().map(|column| column.id);
     assert_eq!(new.views[1].group_by, status);
     assert_eq!(

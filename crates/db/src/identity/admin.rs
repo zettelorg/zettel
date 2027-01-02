@@ -21,7 +21,7 @@ use crate::{Actor, Db, DbError, InstanceAdmin, InstanceAudit, Refusal};
 
 const NOT_YOURSELF: Refusal =
     Refusal::new(ApiErrorCode::Conflict, "you cannot do this to yourself");
-const LAST_ADMIN: Refusal = Refusal::new(
+pub(super) const LAST_ADMIN: Refusal = Refusal::new(
     ApiErrorCode::LastAdmin,
     "this server needs at least one enabled admin",
 );
@@ -124,10 +124,11 @@ impl Db {
     ///
     /// Fails if the query fails.
     pub async fn users(&self, _: &InstanceAdmin) -> Result<Vec<AdminUser>, DbError> {
-        let rows: Vec<UserRow> =
-            sqlx::query_as(select_users!("ORDER BY lower(u.display_name), u.id"))
-                .fetch_all(&self.pool)
-                .await?;
+        let rows: Vec<UserRow> = sqlx::query_as(select_users!(
+            "WHERE u.deleted_at IS NULL ORDER BY lower(u.display_name), u.id"
+        ))
+        .fetch_all(&self.pool)
+        .await?;
         rows.into_iter().map(AdminUser::try_from).collect()
     }
 
@@ -214,7 +215,7 @@ impl Db {
 async fn lock_account(conn: &mut PgConnection, user: UserId) -> Result<Option<Current>, DbError> {
     let row: Option<(String, bool, bool)> = sqlx::query_as(
         "SELECT instance_role, disabled_at IS NULL, disabled_by_provider FROM users
-          WHERE id = $1 FOR NO KEY UPDATE",
+          WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE",
     )
     .bind(user.0)
     .fetch_optional(conn)

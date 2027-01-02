@@ -14,7 +14,7 @@ import type { BlockLook } from "../slash/catalogue";
 export type Look =
   | { is: "block"; block: BlockLook }
   /** `icon`: the emoji of the page, if it has one. */
-  | { is: "page"; icon: string | null; place: string }
+  | { is: "page"; icon: string | null; isDatabase: boolean; place: string }
   | { is: "person"; hint: string };
 
 /** One line of a menu that opens while typing. */

@@ -7,11 +7,12 @@ use serde::Deserialize as _;
 use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use zettel_api::{
-    FileId, ImageWidth, Inline, LinkHref, LinkTarget, Mark, MarkdownLoss, PageId, UserId,
+    FileId, ImageWidth, Inline, LinkHref, LinkTarget, Mark, MarkdownLoss, PageId, UserId, ViewId,
 };
 
 use super::formula::formulas;
-use super::{Losses, Names, OtherWords, Reading, SEPARATOR, USER, shown};
+use super::shown::Title;
+use super::{Losses, Names, OtherWords, Reading, SEPARATOR, USER};
 use crate::blocks::{Line, ShownAs, single_line};
 
 /// The most bytes of addresses in the text of one page. A long address on every other word of a
@@ -48,26 +49,6 @@ pub(super) struct OpenLink<'a> {
     title: Title,
     /// Only a text from elsewhere says it.
     width: Option<ImageWidth>,
-}
-
-/// What stands behind the address of a link, in quotes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Title {
-    None,
-    /// One of our words: the link is shown as this, if its paragraph is nothing else.
-    Shows(ShownAs),
-    /// What a link shows when the pointer is over it. No link of a page has that.
-    Other,
-}
-
-impl Title {
-    fn of(title: &str) -> Self {
-        match shown::read(title) {
-            Some(shown) => Self::Shows(shown),
-            None if title.is_empty() => Self::None,
-            None => Self::Other,
-        }
-    }
 }
 
 impl<'a> Piece<'a> {
@@ -177,6 +158,10 @@ pub(super) enum Alone {
         name: String,
     },
     PageLink(PageId),
+    Database {
+        page_id: PageId,
+        view_id: Option<ViewId>,
+    },
 }
 
 pub(super) fn read_line(pieces: Vec<Piece<'_>>, state: &mut State<'_>) -> ReadLine {
@@ -279,8 +264,7 @@ struct Link {
     has_own_text: bool,
     /// How many links and images are open inside.
     inside: usize,
-    /// As what its title says that it is shown.
-    shows: Option<ShownAs>,
+    title: Title,
     width: Option<ImageWidth>,
 }
 
@@ -420,7 +404,7 @@ impl Reader<'_, '_> {
         // Inside another link no title says anything.
         let is_lost = match link.title {
             Title::None => false,
-            Title::Shows(_) => self.link.is_some(),
+            Title::Shows(_) | Title::Database(_) => self.link.is_some(),
             Title::Other => true,
         };
         if is_lost {
@@ -442,12 +426,25 @@ impl Reader<'_, '_> {
             text: Line::default(),
             has_own_text: false,
             inside: 0,
-            shows: match link.title {
-                Title::Shows(shown) => Some(shown),
-                Title::None | Title::Other => None,
-            },
+            title: link.title,
             width: link.width,
         });
+    }
+
+    /// What one of our words behind the address says of the line. Where it says nothing, it is lost.
+    fn read_title(&mut self, link: &Link) {
+        let is_kept = match link.title {
+            Title::None | Title::Other => return,
+            // It is about a link to another site. A second link says the same or nothing.
+            Title::Shows(shown) => {
+                let is_web = link.target.href().is_some_and(|href| href.web().is_some());
+                is_web && !link.is_image && *self.shows.get_or_insert(shown) == shown
+            }
+            Title::Database(_) => matches!(self.alone, Some(Alone::Database { .. })),
+        };
+        if !is_kept {
+            self.state.lost.insert(MarkdownLoss::LinkTitle);
+        }
     }
 
     fn close_link(&mut self, is_last: bool) {
@@ -464,14 +461,7 @@ impl Reader<'_, '_> {
             let reading = self.state.reading;
             self.alone = alone(&link, &text).filter(|alone| reading.has_block(alone));
         }
-        // One of our words says something of a link to another site. A second link says the same or nothing.
-        if let Some(shown) = link.shows {
-            let is_web = link.target.href().is_some_and(|href| href.web().is_some());
-            let is_kept = is_web && !link.is_image && *self.shows.get_or_insert(shown) == shown;
-            if !is_kept {
-                self.state.lost.insert(MarkdownLoss::LinkTitle);
-            }
-        }
+        self.read_title(&link);
         if link.is_image && self.alone.is_none() {
             self.state.lost.insert(MarkdownLoss::Image);
         }
@@ -550,6 +540,13 @@ fn alone(link: &Link, text: &[Inline]) -> Option<Alone> {
     let file_id = match &link.target {
         Target::Href(href) => match href.target() {
             LinkTarget::File(id) => Some(id),
+            // Its words are the title of the database, whatever somebody has written there: the block has none.
+            LinkTarget::Page(page_id)
+                if !link.is_image
+                    && let Title::Database(view_id) = link.title =>
+            {
+                return Some(Alone::Database { page_id, view_id });
+            }
             LinkTarget::Page(id) if !link.is_image && !link.has_own_text => {
                 return Some(Alone::PageLink(id));
             }

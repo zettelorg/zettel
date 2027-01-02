@@ -119,7 +119,10 @@ impl Weight {
             | BlockContent::Image { alt: text, .. }
             | BlockContent::File { name: text, .. } => self.bytes += text.len(),
             BlockContent::Table { rows } => self.add_rows(rows),
-            BlockContent::Divider | BlockContent::Contents | BlockContent::PageLink { .. } => {}
+            BlockContent::Divider
+            | BlockContent::Contents
+            | BlockContent::PageLink { .. }
+            | BlockContent::Database { .. } => {}
             BlockContent::Paragraph { text }
             | BlockContent::Heading { text, .. }
             | BlockContent::Bulleted { text }

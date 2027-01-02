@@ -2,7 +2,7 @@ import { ChevronsLeftRight, ChevronsRightLeft, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import type { GroupKey, PageId, Property } from "@/api/types";
-import { readTitle, TextEditor, TITLE, valueText } from "@/features/properties";
+import { readTitle, TextEditor } from "@/features/properties";
 import { atLeastLevel } from "@/features/sharing";
 import { Button, Icon, IconButton } from "@/ui";
 
@@ -174,13 +174,13 @@ function Column(props: ColumnProps) {
 
 /** A database as a board: a column for each option, person or tick, and a card for each row. */
 export function BoardView() {
-  const { database, view, rows, setup, editable } = useShown();
+  const { database, view, rows, setup, editable, how } = useShown();
   const board = useRef<HTMLDivElement>(null);
   const property = database.columns.find(({ id }) => id === view.group_by);
   const [ownFolds, setOwnFolds] = useState<readonly GroupKey[] | null>(null);
   const folded = ownFolds ?? view.folded;
   const [wanted, setFocused] = useState<string | null>(null);
-  const carrying = useCarrying(rows.sets, (id) => valueText(rows.valueOf(id, TITLE)) || "Untitled");
+  const carrying = useCarrying(rows.sets);
   const { now } = carrying;
   // Under the pointer the card stays where it was taken, and a line says where it would go. With the keys it goes along.
   const columns = now?.by === "keys" ? withCarried(rows.sets, now.id, now.from, now.to) : rows.sets;
@@ -222,7 +222,7 @@ export function BoardView() {
   );
   return (
     <>
-      <p id="board-how" hidden>
+      <p id={how} hidden>
         {HOW}
       </p>
       <div ref={board} className="db-board" {...kept}>

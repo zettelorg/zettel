@@ -54,11 +54,15 @@ export function Twisty({ twist, onToggle }: TwistyProps) {
   );
 }
 
+/** What a page without an emoji is drawn with: a database is a table, and any other page a sheet of paper. */
+export const signOf = (kind: PageKind): LucideIcon => (kind === "database" ? Table2 : FileText);
+
 /** The emoji of a page, or the sheet of paper that every page without one gets, and a database its table. */
 export function PageGlyph({ icon, kind }: { icon: PageIcon | null; kind: PageKind }) {
   if (icon === null) {
-    const sheet = kind === "database" ? Table2 : FileText;
-    return <Icon icon={sheet} className="text-ink-faint in-aria-[current=page]:text-current" />;
+    return (
+      <Icon icon={signOf(kind)} className="text-ink-faint in-aria-[current=page]:text-current" />
+    );
   }
   return (
     <span

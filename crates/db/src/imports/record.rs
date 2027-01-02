@@ -1,13 +1,15 @@
 //! What is kept of an export with its import: each note as Trilium describes it, with the labels, relations and all
-//! else that a page cannot show yet. It counts for the workspace until somebody deletes it.
+//! else that a page cannot show yet, and what the warnings of the report are about. It counts for the workspace until somebody deletes it.
 //!
 //! The small part of the record stays for good: which note became which page. So another import of the same export
 //! finds the pages all the same, and brings this along again.
 
-use zettel_api::{ApiErrorCode, ImportId, WorkspaceRole};
+use uuid::Uuid;
+use zettel_api::{ApiErrorCode, ImportId, UserId, WorkspaceRole};
 
+use super::over::{Fate, NOT_OVER, Which, end};
 use super::{ImportJob, Progress};
-use crate::write::retry;
+use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope};
 
 /// How many notes lose it in one step.
@@ -18,6 +20,40 @@ impl Refusal {
         ApiErrorCode::Conflict,
         "this import is not over, and still needs what is kept of its export",
     );
+}
+
+/// Ends the imports of somebody whose account was deleted, and deletes what is kept of their exports, as
+/// [`Db::delete_import_record`] does: pieces of private notes, which nobody else may read. The pages that were made stay. The
+/// caller tells the worker of imports after its commit.
+pub(crate) async fn give_up_imports(tx: &mut WorkspaceTx, user: UserId) -> Result<(), DbError> {
+    let workspace = tx.scope().workspace_id();
+    let under_way: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM imports WHERE workspace_id = $1 AND created_by = $2 AND status = ANY($3)",
+    )
+    .bind(workspace.0)
+    .bind(user.0)
+    .bind(NOT_OVER)
+    .fetch_all(tx.conn())
+    .await?;
+    for import in under_way.into_iter().map(ImportId) {
+        let which = Which {
+            workspace,
+            import,
+            from: &NOT_OVER,
+            taken_by: None,
+        };
+        // Its server may have ended it at this moment, which is as good.
+        let _over = end(tx.conn(), which, Fate::Cancelled).await?;
+    }
+    sqlx::query(
+        "UPDATE imports SET record_bytes = 0, raw_goes = TRUE
+          WHERE workspace_id = $1 AND created_by = $2 AND root_page_id IS NOT NULL",
+    )
+    .bind(workspace.0)
+    .bind(user.0)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
 }
 
 impl Db {
@@ -70,10 +106,10 @@ impl Db {
     /// Fails if a query fails.
     pub async fn clear_import_record(&self, job: &ImportJob) -> Result<Progress, DbError> {
         let cleared = sqlx::query(
-            "UPDATE import_items SET raw = NULL
+            "UPDATE import_items SET raw = NULL, details = '[]'
               WHERE workspace_id = $1 AND import_id = $2 AND ordinal = ANY(ARRAY(
                 SELECT ordinal FROM import_items
-                 WHERE workspace_id = $1 AND import_id = $2 AND raw IS NOT NULL LIMIT $3))",
+                 WHERE workspace_id = $1 AND import_id = $2 AND (raw IS NOT NULL OR details <> '[]') LIMIT $3))",
         );
         let cleared = cleared.bind(job.workspace.0).bind(job.import.0);
         let cleared = cleared.bind(AT_ONCE).execute(&self.pool).await?;

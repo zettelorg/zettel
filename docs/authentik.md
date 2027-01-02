@@ -342,7 +342,7 @@ the API, and it reads nothing but the list itself. It is for this authentik alon
 `sso-move-issuer` it goes on, and so does the list. **New secret** replaces it, and the old one can go on working until authentik has used the new one. **Turn off** ends it, and deletes
 the list. The accounts stay.
 
-**What it does not do:** Zettel shows no pictures of people, so it takes none. It says nothing back to authentik, and authentik deletes no account in Zettel.
+**What it does not do:** Zettel shows no pictures of people, so it takes none. It says nothing back to authentik, and authentik deletes no account in Zettel. If you [delete one](configuration.md#deleting-an-account) whose person is still on the list, the list makes no other for them.
 
 **Not tried with authentik itself:** what it sends was read in its source (2026.11.1), and Zettel is tested with a program that sends the same. The names of the fields in step 2 and 3 can
 differ a little.

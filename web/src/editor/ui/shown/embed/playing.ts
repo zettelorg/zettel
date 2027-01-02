@@ -3,17 +3,15 @@ import type { Node } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
-import type { BlockId } from "@/api/types";
-
 import { idOf } from "../../../flat/model";
 
 /**
  * Whose frame of another site each page shows now, for what has to know of it before the code of the players is there.
  * `Players` says it here whenever that changes, and nothing else does.
  */
-const playing = new WeakMap<Editor, BlockId>();
+const playing = new WeakMap<Editor, string>();
 
-export function setPlaying(editor: Editor, block: BlockId | null): void {
+export function setPlaying(editor: Editor, block: string | null): void {
   if (block === null) playing.delete(editor);
   else playing.set(editor, block);
 }

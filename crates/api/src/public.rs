@@ -13,9 +13,9 @@ use crate::parts::wire_list;
 use crate::words::words;
 use crate::{
     BlockColor, CellKind, CellSpan, CodeLanguage, DisplayName, FileId, HeadingLevel, HtmlHeight,
-    Icon, ImageAlign, ImageWidth, Indent, LinkHref, LongLines, PageId, PageTitle, Person,
-    PreviewDescription, PreviewHost, PreviewTitle, PublicLinkId, SecretUrl, StoredFile, Timestamp,
-    TodoState, WebLink,
+    Icon, ImageAlign, ImageWidth, Indent, LinkHref, LongLines, PageId, PageKind, PageTitle, Person,
+    PreviewDescription, PreviewHost, PreviewTitle, PublicDatabase, PublicLinkId, PublicNamedValue,
+    SecretUrl, StoredFile, Timestamp, TodoState, WebLink,
 };
 
 /// Which pages a public link shows. Of the pages below only those that are shared like the page, or with more
@@ -29,9 +29,33 @@ use crate::{
 pub enum PublicReach {
     Page,
     PageAndBelow,
+    /// Also the columns and the values of the databases among them. Without that a database is its text and a list of its rows.
+    PageBelowAndValues,
 }
 
-words! { PublicReach { Page = "page", PageAndBelow = "page_and_below" } }
+words! { PublicReach {
+    Page = "page", PageAndBelow = "page_and_below", PageBelowAndValues = "page_below_and_values"
+} }
+
+impl PublicReach {
+    /// Whether the pages below are shown.
+    #[must_use]
+    pub const fn has_below(self) -> bool {
+        match self {
+            Self::Page => false,
+            Self::PageAndBelow | Self::PageBelowAndValues => true,
+        }
+    }
+
+    /// Whether the columns and the values of databases are shown.
+    #[must_use]
+    pub const fn has_values(self) -> bool {
+        match self {
+            Self::Page | Self::PageAndBelow => false,
+            Self::PageBelowAndValues => true,
+        }
+    }
+}
 
 /// What the caller says to a page that anybody could read afterwards, because of the public link of a page above it. `ask`,
 /// and nothing at all, refuses that with `would_be_public`. `accept` agrees, for a person: a program cannot.
@@ -98,7 +122,7 @@ pub struct PublicLink {
     pub settings: PublicLinkSettings,
     pub standing: PublicLinkStanding,
     pub address: PublicLinkAddress,
-    /// `null` once that account is deleted.
+    /// `null` if nobody knows.
     pub made_by: Option<Person>,
     pub made_at: Timestamp,
     /// Who answers for it: whoever made it, or changed it last. It ends when they have no full access to the
@@ -160,15 +184,6 @@ pub enum ShownAddress {
     ShownOnce,
 }
 
-/// Whether the reader may end a public link.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum PublicLinkEnding {
-    Allowed,
-    /// Only somebody with full access to its page ends a link, and an admin of the workspace is no exception.
-    TakesFullAccess,
-}
-
 /// The page that a public link was made for, as an admin sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -177,7 +192,6 @@ pub enum PublicLinkPage {
         page_id: PageId,
         title: PageTitle,
         icon: Option<Icon>,
-        ending: PublicLinkEnding,
     },
     /// One that the reader may not open. Neither its id nor its title is sent, and the link has no name here.
     HiddenPage,
@@ -216,6 +230,7 @@ pub struct PublicPageRef {
     pub page_id: PageId,
     pub title: PageTitle,
     pub icon: Option<Icon>,
+    pub kind: PageKind,
 }
 
 /// A page as a visitor reads it: the text as it was some seconds after the last edit.
@@ -235,6 +250,10 @@ pub struct PublicPage {
     pub people: Vec<DisplayName>,
     /// The pictures and files in the text, each once.
     pub files: Vec<StoredFile>,
+    /// What a database is made of, for a link that shows that. `null` for any other page, and with any other link.
+    pub database: Option<PublicDatabase>,
+    /// What a row has in the columns of its database, in their order. Empty unless the link shows values, and the database too.
+    pub values: Vec<PublicNamedValue>,
 }
 
 wire_list! {
@@ -318,13 +337,19 @@ pub enum PublicContent {
         page_id: Option<PageId>,
     },
     /// A line that is one link to another site, as a card. Where the server has nothing to show on one, or
-    /// shows no previews, such a block is a paragraph with its line, and so is one that shows a player: a visitor
-    /// gets no player.
+    /// shows no previews, such a block is a paragraph with its line.
     LinkPreview {
         href: WebLink,
         /// What the server found behind the link when somebody who writes the page asked it to look. Nothing is
         /// fetched because a visitor reads the page.
         shown: PublicLinkPreview,
+    },
+    /// A line that is one link to a video, a map or music of another site, which is shown in a frame of that site once the
+    /// visitor asks for it, and not before. On a server that shows none, such a block is a paragraph with its line.
+    Embed {
+        href: WebLink,
+        /// What stands there until then, to download like one of `files`. It is not in that list.
+        picture: Option<FileId>,
     },
     Table {
         rows: Vec<PublicTableRow>,
@@ -441,5 +466,6 @@ mod tests {
     #[test]
     fn a_link_with_the_pages_below_shows_more() {
         assert!(PublicReach::Page < PublicReach::PageAndBelow);
+        assert!(PublicReach::PageAndBelow < PublicReach::PageBelowAndValues);
     }
 }

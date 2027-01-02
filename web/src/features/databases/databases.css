@@ -13,6 +13,16 @@
     overscroll-behavior-x: contain;
   }
 
+  /* In a text only the first rows are there, all of them at once. */
+  .db-table[data-few] {
+    max-block-size: none;
+    overflow-block: hidden;
+  }
+
+  .blk-rows .db-board {
+    max-block-size: 26rem;
+  }
+
   .db-names {
     z-index: 20;
   }
@@ -99,6 +109,52 @@
   .db-day:hover .db-offer,
   .db-offer:focus-visible {
     opacity: 1;
+  }
+
+  /* A row that is dragged, and the line that says where it would go. */
+  .db-row[data-dragged] {
+    opacity: 0.45;
+  }
+
+  .db-cell[data-handle] {
+    -webkit-touch-callout: none;
+  }
+
+  .db-grip {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    display: grid;
+    inline-size: 0.625rem;
+    place-items: center;
+    overflow: hidden;
+    color: var(--ink-faint);
+    cursor: grab;
+  }
+
+  .db-row[data-drop]::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    z-index: 15;
+    block-size: 2px;
+    background: var(--accent);
+    pointer-events: none;
+  }
+
+  .db-row[data-drop="above"]::after {
+    inset-block-start: -1px;
+  }
+
+  .db-row[data-drop="below"]::after {
+    inset-block-end: -1px;
+  }
+
+  .db-row[data-drop="into"]::after {
+    inset-block: 0;
+    block-size: auto;
+    border: 2px solid var(--accent);
+    background: none;
   }
 
   .db-head[data-over] {

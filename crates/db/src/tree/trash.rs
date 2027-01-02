@@ -4,8 +4,8 @@ use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, MovedPage, Page, PageId, PageRestore, PartOf, RestorePlace,
-    SeveralPages, TrashCursor, TrashPart, TrashedPage, TrashedPages,
+    AccessLevel, ApiErrorCode, MovedPage, Page, PageId, PageKind, PageRestore, PartOf,
+    RestorePlace, SeveralPages, SpaceId, TrashCursor, TrashPart, TrashedPage, TrashedPages, UserId,
 };
 
 use super::announce::{announce_gone, announce_new, with_lists};
@@ -40,7 +40,9 @@ macro_rules! trash_lines {
     ($which:literal) => {
         concat!(
             readable_cte!(),
-            "SELECT p.id, p.title, p.icon, ",
+            "SELECT p.id, p.title, p.icon,
+                    EXISTS (SELECT 1 FROM databases d WHERE d.workspace_id = $1 AND d.page_id = p.id)
+                      AS is_database, ",
             readable_level!("p.access_list_id"),
             " AS level, p.trashed_at, ",
             account!("p.trashed_by"),
@@ -75,6 +77,7 @@ struct TrashRow {
     id: Uuid,
     title: String,
     icon: Option<String>,
+    is_database: bool,
     level: i16,
     trashed_at: OffsetDateTime,
     trashed_by: Option<Uuid>,
@@ -98,6 +101,7 @@ impl TryFrom<TrashRow> for TrashedPage {
             id: PageId(row.id),
             title: decode(row.title)?,
             icon: row.icon.map(decode).transpose()?,
+            kind: PageKind::new(row.is_database),
             at: row.trashed_at.into(),
             by: person(row.trashed_by, row.trasher_name)?,
             level,
@@ -134,6 +138,50 @@ impl Tops {
         announce_gone(tx, with_lists(trashed));
         Ok(())
     }
+}
+
+/// Puts all of a space in the trash that nobody but `owner` can open, each page with what is below it. A page that they
+/// shared with somebody stays where it is, and so does what it is in. Only the access lists say so: that a link shows a page
+/// to anybody makes it nobody's work.
+pub(crate) async fn trash_unshared(
+    tx: &mut WorkspaceTx,
+    space: SpaceId,
+    owner: UserId,
+) -> Result<(), DbError> {
+    let trashed: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "WITH RECURSIVE shared AS (
+           SELECT l.id FROM access_lists l
+            WHERE l.workspace_id = $1 AND l.space_id = $2
+              AND EXISTS (SELECT 1 FROM access_grants g WHERE g.workspace_id = $1 AND g.access_list_id = l.id
+                                                          AND g.user_id IS DISTINCT FROM $3)
+           UNION
+           SELECT l.id FROM shared s JOIN access_lists l ON l.workspace_id = $1 AND l.inherits_from = s.id
+         ), kept AS (
+           SELECT p.id, p.parent_id FROM pages p
+            WHERE p.workspace_id = $1 AND p.space_id = $2 AND p.trashed_at IS NULL
+              AND p.access_list_id IN (SELECT id FROM shared)
+           UNION
+           SELECT up.id, up.parent_id FROM kept k JOIN pages up ON up.workspace_id = $1 AND up.id = k.parent_id
+         ), sub AS (
+           SELECT p.id, p.id AS root FROM pages p
+            WHERE p.workspace_id = $1 AND p.space_id = $2 AND p.trashed_at IS NULL
+              AND p.id NOT IN (SELECT id FROM kept)
+              AND (p.parent_id IS NULL OR p.parent_id IN (SELECT id FROM kept))
+           UNION ALL
+           SELECT c.id, s.root FROM sub s
+             JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id AND c.trashed_at IS NULL
+         )
+         UPDATE pages p SET trashed_at = now(), trash_root_id = sub.root, trashed_by = $3 FROM sub
+          WHERE p.workspace_id = $1 AND p.id = sub.id
+         RETURNING p.id, p.access_list_id",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(space.0)
+    .bind(owner.0)
+    .fetch_all(tx.conn())
+    .await?;
+    announce_gone(tx, with_lists(trashed));
+    Ok(())
 }
 
 impl PageInTrash {

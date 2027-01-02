@@ -33,6 +33,10 @@ pub enum InstanceAudit<'a> {
     UserEnabled {
         user: UserId,
     },
+    /// By themselves, or by an admin.
+    UserDeleted {
+        user: UserId,
+    },
     UserMadeAdmin {
         user: UserId,
     },
@@ -179,6 +183,7 @@ impl InstanceAudit<'_> {
             }
             Self::UserDisabled { user } => plain(A::UserDisabled, user.0),
             Self::UserEnabled { user } => plain(A::UserEnabled, user.0),
+            Self::UserDeleted { user } => plain(A::UserDeleted, user.0),
             Self::UserMadeAdmin { user } => plain(A::UserMadeAdmin, user.0),
             Self::UserAdminRemoved { user } => plain(A::UserAdminRemoved, user.0),
             Self::ResetLinkCreated { user } => plain(A::ResetLinkCreated, user.0),

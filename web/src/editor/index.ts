@@ -11,6 +11,7 @@ import {
   NO_WORK,
   NOWHERE,
   type UnsavedWork,
+  type WayOut,
 } from "./session/board";
 import type { SaveState } from "./session/save-state";
 
@@ -38,6 +39,7 @@ export type {
 } from "./ui/comments/talk";
 export type { HelpStanding, HelpText, Running, Suggestion, TextHelp, Wish } from "./ui/help/talk";
 export type { PageDirectory, PageEntry } from "./ui/pages/directory";
+export type { DatabasePlace, DatabasePlaces } from "./ui/rows/places";
 export type { PeopleDirectory, PersonEntry } from "./ui/people/directory";
 export type { Asked as AskedOfServer, Followed, LinkSource } from "./ui/shown/link/links";
 
@@ -150,12 +152,16 @@ export async function closeAllBodies(elsewhere: () => Promise<Elsewhere> = nowhe
 }
 
 /**
- * Somebody else is about to sign in at this browser. If a tab has something unsaved of whoever was
- * there before, the person is asked: this rejects with `KeptOpen` when they do not go on.
+ * Somebody else is about to sign in at this browser, or the person to delete their account. If a tab
+ * has something unsaved, they are asked: this rejects with `KeptOpen` when they do not go on. Every
+ * page stays open.
  */
-export async function askBeforeTakingOver(elsewhere: () => Promise<Elsewhere>): Promise<void> {
+export async function askBefore(
+  way: Exclude<WayOut, "sign_out">,
+  elsewhere: () => Promise<Elsewhere>,
+): Promise<void> {
   if (loaded === null && isClear(await elsewhere())) return;
-  await (await load()).pool.leave("sign_in", elsewhere);
+  await (await load()).pool.leave(way, elsewhere);
 }
 
 const isClear = (there: Elsewhere): boolean => isNoWork(there) && there.silent === 0;

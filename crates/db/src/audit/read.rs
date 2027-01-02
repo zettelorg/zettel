@@ -119,6 +119,7 @@ fn secret_of(action: AuditAction) -> Secret {
         | A::WorkspaceDeleted
         | A::UserDisabled
         | A::UserEnabled
+        | A::UserDeleted
         | A::UserMadeAdmin
         | A::UserAdminRemoved
         | A::ResetLinkCreated
@@ -147,6 +148,7 @@ fn secret_of(action: AuditAction) -> Secret {
         | A::MemberRemovedByGroup
         | A::MemberDisconnected
         | A::MemberGivenUp
+        | A::MemberDeleted
         | A::MemberLeft
         | A::OwnerRecovered
         | A::GroupCreated

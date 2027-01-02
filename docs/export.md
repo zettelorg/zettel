@@ -30,7 +30,7 @@ the folder `zettel/`: [the file of the page](#zettelpagespage-idjson) has them, 
 the export is still good, and what role its owner has. Once the session has ended, the token is revoked, the account is disabled, or
 its owner has left the workspace or has a lower role than at the beginning, such as a member who became a guest, the connection ends.
 What has arrived then has no directory and no `zettel/export.json`, so no program opens it, and it names no page that was still to
-come. The log of the server says `an export ended early`, and why.
+come.
 
 The archive is written while it is sent, page by page, so a workspace of any size needs little memory. The answer has no length,
 and **it is whole only if its last entry is `zettel/export.json`**. A download that broke off has no directory, and no program opens
@@ -40,6 +40,24 @@ come back. A reader who takes less than 16 KiB a second loses the connection, an
 export in the browser of somebody who is signed in, where the browser says where a request comes from, as all current ones do: it
 would take their turn. Whoever clicks one gets the app, where they can export what they want, and what a page asks for by itself is
 refused with the status 403 and the code `cross_origin`. An address that you type or keep as a bookmark works, and so does every program with a token.
+
+### When a download breaks off
+
+The browser says only that it failed. As long as Zettel is open in the tab where the download began, it says why. `ztl export` says it as well, and keeps no
+file. A program asks `GET /api/workspaces/{workspace_id}/export/state`: it has the `state` of the last export that was begun there, and `why` it broke off.
+
+| `why`               | What happened                                                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `not_taken`         | the connection was closed from the other side, as by whoever stops a download, or took less than 16 KiB a second |
+| `took_too_long`     | it took longer than twelve hours                                                                                 |
+| `not_allowed`       | whoever began it may not read any more what was left of it, or has a lower role now                              |
+| `not_enough_memory` | it had more files than the server had memory for, beside the other exports                                       |
+| `server_stopped`    | the server was stopped                                                                                           |
+| `server_fault`      | something is wrong on the server                                                                                 |
+
+A person is told of every export that they began at a browser, and a token of those that were begun with it alone. Whoever is signed out or no member any more is told
+nothing. The server keeps this in memory, so one that was started anew says `never`. Its log says `an export ended early` for each, and the reason in full, but for
+`not_taken`, which is not a fault.
 
 ## What is in it
 
@@ -138,6 +156,9 @@ A link that a page shows as a preview or as an embed is a paragraph with that li
 and its title is `preview` or `embed`: `[Our plan for June](https://example.org/trip "preview")`. Every program reads a link, and Zettel
 knows the block again by the title. What was fetched of the other site is not in the archive, and neither is its picture.
 
+The rows of a database in the text of a page are a link to the page of the database, alone in its paragraph, and its title is `database`, or that and the
+id of the view that is shown: `[Tasks](Tasks.md "database 0190b2f0-7c3a-7e4b-9a51-0242ac120004")`. The rows are files of their own, if they are in the archive.
+
 Markdown has no word for how code and pictures look: whether the long lines of a block of code are broken, how wide a picture is and
 where on its line it is. The file of the page for Zettel has all of that (`long_lines`, `width` and `align`). It has the properties of
 the page as well, and what a database is made of.
@@ -221,7 +242,7 @@ version.
 | `icon`                     | Its icon, or `null`.                                                                                                            |
 | `tags`                     | The ids of its tags. The manifest has their names and colours.                                                                  |
 | `created_at`, `updated_at` | Times.                                                                                                                          |
-| `created_by`               | The id of the account that made it, or `null` once that is deleted.                                                             |
+| `created_by`               | The id of the account that made it, also after that was deleted, or `null` if nobody knows.                                     |
 | `edited_by`                | Who edited it last, and through what, as the tree of the API says it to this reader, or `null`.                                 |
 | `files`                    | Its files whose bytes are in the archive: what `GET …/files` says of each (`id`, `name`, `kind`, `size_bytes`), and its `path`. |
 | `properties`               | What it has of its properties: what `GET …/pages/{page_id}/properties` says, each with its kind, its options and its `value`.   |

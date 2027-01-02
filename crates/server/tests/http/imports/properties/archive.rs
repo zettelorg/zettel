@@ -96,6 +96,12 @@ impl Page {
         self
     }
 
+    /// Its text, as blocks.
+    pub(super) fn says(mut self, blocks: &[Value]) -> Self {
+        self.json["content"]["blocks"] = json!(blocks);
+        self
+    }
+
     pub(super) fn tagged(mut self) -> Self {
         self.json["tags"] = json!([id(TAG)]);
         self

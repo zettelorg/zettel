@@ -1,20 +1,7 @@
 import type { GroupKey, PageId } from "@/api/types";
 
-import type { ShownSet, Spot } from "../rows/shown";
-
-/** Where a card is, or would go: in which column, and how many cards are above it. */
-export interface CardPlace {
-  set: GroupKey;
-  at: number;
-}
-
-type Columns = readonly Pick<ShownSet, "key" | "ids">[];
-
-/** Where a card stands. */
-export function placeIn(columns: Columns, set: GroupKey, id: PageId): CardPlace | null {
-  const at = columns.find(({ key }) => key === set)?.ids.indexOf(id) ?? -1;
-  return at < 0 ? null : { set, at };
-}
+import type { Lists, RowPlace } from "../rows/place";
+import type { ShownSet } from "../rows/shown";
 
 const step = {
   ArrowUp: [0, -1],
@@ -32,12 +19,12 @@ export const arrowOf = (key: string): ArrowKey | undefined => arrows.find((one) 
  * goes past. Without an order by hand only the column can be another one.
  */
 export function carried(
-  columns: Columns,
-  { set, at }: CardPlace,
+  columns: Lists,
+  { set, at }: RowPlace,
   key: ArrowKey,
   id: PageId,
   isOrdered: boolean,
-): CardPlace {
+): RowPlace {
   const [across, down] = step[key];
   const index = columns.findIndex((column) => column.key === set);
   const column = columns[index + across];
@@ -47,16 +34,9 @@ export function carried(
   return { set: column.key, at: Math.min(room, Math.max(0, at + down)) };
 }
 
-/** The same place, said by the card above it. */
-export function spotAt(columns: Columns, { set, at }: CardPlace, id: PageId): Spot {
-  const others = columns.find(({ key }) => key === set)?.ids.filter((one) => one !== id) ?? [];
-  const after = others[at - 1];
-  return after === undefined ? "start" : { after };
-}
-
 /** The card beside another one, for the arrows. `columns` are those of which the cards are drawn. */
 export function besideCard(
-  columns: Columns,
+  columns: Lists,
   set: GroupKey,
   id: PageId,
   key: ArrowKey,
@@ -82,7 +62,7 @@ export function withCarried<Column extends Pick<ShownSet, "key" | "ids">>(
   columns: readonly Column[],
   id: PageId,
   from: GroupKey,
-  to: CardPlace,
+  to: RowPlace,
 ): Column[] {
   return columns.map((column) => {
     if (column.key !== from && column.key !== to.set) return column;

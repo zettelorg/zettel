@@ -1,6 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Editor } from "@tiptap/core";
-import { type ReactNode, useEffect, useId, useMemo, useRef, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { keys } from "@/api/keys";
 import type { AccessLevel, BlockId, PageId, WorkspaceId } from "@/api/types";
@@ -21,6 +29,8 @@ import type { Maker, Typing } from "./session/view";
 import "./session/session.css";
 import { useLed } from "./useLed";
 import type { BlockUiOptions, PageDirectory, TextComments, TextHelp } from "./ui";
+import { Databases } from "./ui/rows/Databases";
+import { createDatabasePlaces, type DatabasePlaces } from "./ui/rows/places";
 import { pageFolds } from "./ui/pageFolds";
 import { pageFiles } from "./ui/files/pageFiles";
 import type { LinkSource } from "./ui/shown/link/links";
@@ -39,6 +49,8 @@ export interface PageBodyProps {
   comments: TextComments | null;
   /** Whoever helps with the text. The same object, as `pages` is. `null` where nobody does. */
   help: TextHelp | null;
+  /** Draws the rows of databases in the text, and chooses one for it. It is asked once there is such a thing. */
+  databases: (places: DatabasePlaces) => ReactNode;
   /**
    * Who made the page, once the page itself has said: `null` until then. Of a page that turns out
    * to be gone, only whoever made it gets all of its text to copy.
@@ -301,7 +313,8 @@ function useGone(isGone: boolean, workspace: WorkspaceId, page: PageId): void {
 }
 
 function Open({ session, workspace, page, level, mention, ...given }: OpenProps) {
-  const { pages, links, comments, help } = given;
+  const { pages, links, comments, help, databases } = given;
+  const [places] = useState(createDatabasePlaces);
   const view = useSyncExternalStore(
     (listener) => session.subscribe(listener),
     () => session.view,
@@ -311,11 +324,12 @@ function Open({ session, workspace, page, level, mention, ...given }: OpenProps)
       pages,
       comments,
       help,
+      databases: places,
       links: pageLinks(links),
       files: pageFiles(workspace, page),
       folds: pageFolds(page),
     }),
-    [pages, comments, help, links, workspace, page],
+    [pages, comments, help, places, links, workspace, page],
   );
   const stopped = stoppedFor(view);
   const waiting = waitingFor(view);
@@ -339,6 +353,7 @@ function Open({ session, workspace, page, level, mention, ...given }: OpenProps)
           />
         </Shown>
       )}
+      <Databases places={places} draw={databases} />
     </>
   );
 }

@@ -53,7 +53,8 @@ unresolved_links: number,
  */
 kept_attributes: number, 
 /**
- * What the record of the import takes: every note as an export of Trilium describes it, without its content. It counts
+ * What the record of the import takes: every note as an export of Trilium describes it, without its content, and what the
+ * warnings about a note are about. It counts
  * for the workspace until somebody deletes it, and is 0 then. Rounded up.
  */
 record_mib: number, by_type: Array<TypeCount>, labels: ReportedLabels, warnings: Array<WarningTotal>, };

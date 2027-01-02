@@ -1,55 +1,44 @@
 import { addressOf } from "./address";
 import { linked } from "./inline";
-import { later, useLater } from "./later";
+import { fetchedLater } from "./later";
 import type { BlockSources, ReadContent } from "./sources";
-
-interface LinkLeafProps {
-  href: string;
-  sources: BlockSources;
-}
-
-/** A link on a line of its own, as its address: a link for a reader who may follow it. */
-function LinkLeaf({ href, sources }: LinkLeafProps) {
-  return <div className="rb-text">{linked(href, href, sources)}</div>;
-}
 
 /** A link with what the server found behind it, which only a visitor of a public link is given. */
 export type Card = Extract<ReadContent, { type: "link_preview"; shown: unknown }>;
+/** A link to a video, a map or the like, which only a visitor of a public link is given as such. */
+export type Playable = Extract<ReadContent, { type: "embed"; picture: unknown }>;
 
-interface PreviewLeafProps {
-  content: Card;
+export interface LinkLeafProps<Content extends Card | Playable> {
+  content: Content;
   sources: BlockSources;
 }
 
-const card = later(() => import("@/ui/LinkCard"));
 /** As high as a card with a picture is at least (`link-card.css`), so that little moves when it comes. */
 const PICTURE_HEIGHT = "6.5rem";
 
 /**
- * The card of a link, for a visitor: what the server found came with the page, and the picture is a file of
- * this server. It is a card only for an address of another site that this reader is to get. Anything else is
- * the link, or its words, and so is a card whose code is still on its way.
+ * What a link is drawn as that is more than its address. It is a file of its own, which a text without such a block never asks
+ * for. Until it is here, and if it does not come, the block is the link.
  */
-export function PreviewLeaf({ content, sources }: PreviewLeafProps) {
-  const here = useLater(card);
-  const { href, shown } = content;
-  const address = addressOf(href, sources);
-  if (!address?.isOutside) return <LinkLeaf href={href} sources={sources} />;
-  if (here === null) {
-    return (
-      <div style={shown.picture === null ? undefined : { minBlockSize: PICTURE_HEIGHT }}>
-        <LinkLeaf href={href} sources={sources} />
-      </div>
-    );
+const useCards = fetchedLater(() => import("./cards"));
+
+/**
+ * A link on a line of its own, as a card with what was found behind it or with the player that it leads to. It is that only for an
+ * address of another site that this reader is to get. Anything else is the link, or its words.
+ */
+export function LinkLeaf({ content, sources }: LinkLeafProps<Card | Playable>) {
+  const { href } = content;
+  const isCard = addressOf(href, sources)?.isOutside === true;
+  const cards = useCards(isCard);
+  const line = <div className="rb-text">{linked(href, href, sources)}</div>;
+  if (!isCard || cards === "none") return line;
+  if (cards === "coming") {
+    const hasPicture = content.type === "link_preview" && content.shown.picture !== null;
+    return <div style={hasPicture ? { minBlockSize: PICTURE_HEIGHT } : undefined}>{line}</div>;
   }
-  return (
-    <here.LinkCard
-      href={address.href}
-      title={shown.title}
-      description={shown.description}
-      host={shown.host}
-      picture={shown.picture === null ? null : sources.file(shown.picture, "inline")}
-      rel="noopener noreferrer nofollow"
-    />
+  return content.type === "embed" ? (
+    <cards.PlayedLeaf content={content} sources={sources} orElse={line} />
+  ) : (
+    <cards.PreviewLeaf content={content} sources={sources} />
   );
 }

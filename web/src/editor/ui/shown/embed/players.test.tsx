@@ -18,7 +18,7 @@ import {
 } from "../../testing";
 import { fakeLinks, FRAME, line, linkLine, VIDEO } from "../link/testing";
 import { comes, html, lastFrame } from "../testing";
-import { TOOK_KEYBOARD } from "./EmbedBlock";
+import { TOOK_KEYBOARD } from "@/ui/shown/embed/Player";
 import {
   madeWay,
   NO_PLAYERS,
@@ -28,7 +28,7 @@ import {
   playerOf,
   type Pressed,
   put,
-} from "./pressed";
+} from "@/ui/shown/embed/players";
 
 closePagesAfterEach();
 afterEach(() => vi.unstubAllGlobals());

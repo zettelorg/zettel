@@ -114,6 +114,28 @@ export const databaseScreens: readonly Screen[] = [
   },
   {
     route: "/w/$slug/p/$pageRef",
+    address: ({ withRows }) => withRows,
+    name: "a database in the text of a page",
+    open: (page) => {
+      const text = page.getByRole("textbox", { name: "Page text" });
+      return Promise.resolve(text.getByRole("gridcell", { name: "Order seeds" }));
+    },
+  },
+  {
+    route: "/w/$slug/p/$pageRef",
+    address: ({ withRows }) => withRows,
+    name: "choosing a database for a text",
+    open: async (page) => {
+      await page.getByText("What is to do:").click();
+      await page.keyboard.press("End");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("/existing");
+      await page.keyboard.press("Enter");
+      return page.getByRole("dialog").getByRole("button", { name: /^Garden/ });
+    },
+  },
+  {
+    route: "/w/$slug/p/$pageRef",
     address: ({ page }) => page,
     name: "adding a property",
     open: async (page) => {

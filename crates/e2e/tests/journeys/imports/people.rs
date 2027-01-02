@@ -8,6 +8,7 @@ use zettel_e2e::{Person, Stage, refused, until};
 use zettel_test_support::trilium::{everything, export, picture};
 
 use super::{done, gate, notes, ready, start, start_with, status, upload};
+use crate::command_line::{json, sign_in};
 
 /// The admin imports where only they can look, and then the member imports the same.
 #[tokio::test]
@@ -44,6 +45,21 @@ async fn a_second_person_gets_pages_of_their_own_and_hears_nothing_of_the_first(
     assert_eq!(outcome.existing, 0);
     let theirs = picture(&stage.db, hidden).await?;
     assert_eq!(picture(&stage.db, own).await?, theirs);
+
+    // Whoever has made it reads at a shell what was lost in which note, also in the table for people.
+    let about = |items: &ImportItems| {
+        let shown = items.items.iter().filter_map(|item| match &item.note {
+            ImportedNote::Shown { details, .. } => Some(details.len()),
+            ImportedNote::Private => None,
+        });
+        shown.sum::<usize>()
+    };
+    let shell = sign_in(&stage.server, &a.member.email, &a.slug).await?;
+    let list = format!("imports list-items {} --warning link_removed", second.0);
+    let items: ImportItems = json(&shell, &list).await?;
+    ensure!(about(&items) > 0, "{items:?}");
+    let table = shell.run(&list).await?;
+    ensure!(table.printed().contains("javascript:"), "{table:?}");
 
     // The admin sees that there was one, and not what is in it.
     let items: ImportItems = admin.call("list_import_items", &[&second]).get().await?;

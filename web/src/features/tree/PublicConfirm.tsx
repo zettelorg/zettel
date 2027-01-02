@@ -75,7 +75,7 @@ export const unlessAskedToPublish = (sending: Promise<unknown>): Promise<unknown
  * not: then it is a link further up that does, though the place has one too.
  */
 const showsBelow = (asked: PagePublicLinks | undefined): boolean =>
-  asked?.items.some(({ settings }) => settings.shows === "page_and_below") === true;
+  asked?.items.some(({ settings }) => settings.shows !== "page") === true;
 
 /**
  * The page whose link will show what comes below a page, as it reads in a sentence: `“Plan”`.

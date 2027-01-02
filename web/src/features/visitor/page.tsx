@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, FileText, Globe } from "lucide-react";
-import { type CSSProperties, useEffect, useMemo, useRef } from "react";
+import { ChevronLeft, FileText, Globe, Table2 } from "lucide-react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 
 import { errorCode } from "@/api/errors";
 import type { PageId, PublicLinkSecret, PublicPage, PublicPageRef } from "@/api/types";
@@ -12,6 +12,7 @@ import { Button, Icon, Skeleton } from "@/ui";
 import { focusStill } from "@/lib/focus";
 import { hrefOf } from "./address";
 import { Gone, NoPage, Trouble, useWindowTitle } from "./notices";
+import { useDatabaseParts } from "./database-parts";
 import { belowQuery, pageQuery } from "./queries";
 import { sourcesOf } from "./sources";
 
@@ -28,8 +29,10 @@ const belowBar: CSSProperties & { "--shown-head-top": string } = {
 
 const nameOf = ({ title }: Pick<PublicPageRef, "title">): string => title || UNTITLED;
 
-function Glyph({ icon }: Pick<PublicPageRef, "icon">) {
-  if (icon === null) return <Icon icon={FileText} className="text-ink-faint" />;
+function Glyph({ icon, kind }: Pick<PublicPageRef, "icon" | "kind">) {
+  if (icon === null) {
+    return <Icon icon={kind === "database" ? Table2 : FileText} className="text-ink-faint" />;
+  }
   return (
     <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center leading-none">
       {icon}
@@ -110,7 +113,7 @@ function Bar({ secret, path, page }: WhereProps) {
 
 /** A page without a text. A database has none as a rule, and is not empty: what is in it is listed below. */
 function Blank({ secret, page, shows }: BelowProps & Pick<PublicPage, "shows">) {
-  const isWhole = shows === "page_and_below";
+  const isWhole = shows !== "page";
   const below = useInfiniteQuery({ ...belowQuery(secret, page), enabled: isWhole });
   const isEmpty = !isWhole || below.data?.length === 0;
   return isEmpty ? (
@@ -150,7 +153,7 @@ function Below({ secret, page }: BelowProps) {
               href={hrefOf(secret, one.page_id)}
               className="-mx-1.5 flex min-h-row items-center gap-2 rounded-sm px-1.5 py-1 text-base hover:bg-hover"
             >
-              <Glyph icon={one.icon} />
+              <Glyph {...one} />
               <span
                 dir="auto"
                 className={`min-w-0 flex-1 truncate ${one.title === "" ? "text-ink-faint" : ""}`}
@@ -210,9 +213,13 @@ interface ShownProps {
 }
 
 function Shown({ secret, shown, arrived }: ShownProps) {
-  const { page, path, blocks, shows } = shown;
+  const { page, path, blocks, shows, database, values } = shown;
   useWindowTitle(nameOf(page));
-  const sources = useMemo(() => sourcesOf(secret, shown), [secret, shown]);
+  // Of this page, for as long as it is read: another one begins with none.
+  const [playing] = useState(() => ({}));
+  const sources = useMemo(() => sourcesOf(secret, shown, playing), [secret, shown, playing]);
+  const fetched = useDatabaseParts(database !== null || values.length > 0);
+  const parts = typeof fetched === "object" ? fetched : null;
   // Somebody who followed a link to this page is told where they are, and Tab goes on from there.
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -239,13 +246,21 @@ function Shown({ secret, shown, arrived }: ShownProps) {
               </span>
             </h1>
           </header>
-          {blocks.length === 0 ? (
+          {parts !== null && values.length > 0 && (
+            <parts.RowValues secret={secret} values={values} />
+          )}
+          {blocks.length > 0 && <Blocks blocks={blocks} sources={sources} />}
+          {blocks.length === 0 && database === null && (
             <Blank secret={secret} page={page.page_id} shows={shows} />
-          ) : (
-            <Blocks blocks={blocks} sources={sources} />
           )}
         </article>
-        {shows === "page_and_below" && <Below secret={secret} page={page.page_id} />}
+        {database !== null && parts !== null ? (
+          <parts.ShownDatabase secret={secret} page={page.page_id} database={database} />
+        ) : (
+          // The list does not stand in for a table that is still on its way.
+          shows !== "page" &&
+          (database === null || fetched === "none") && <Below secret={secret} page={page.page_id} />
+        )}
       </main>
       <Foot />
     </>

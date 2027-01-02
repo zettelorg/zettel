@@ -42,7 +42,7 @@ export interface Elsewhere extends UnsavedWork {
 export const NOWHERE: Elsewhere = { ...NO_WORK, silent: 0 };
 
 /** What the person is about to do that would take what is unsaved out of the browser. */
-export type WayOut = "sign_out" | "sign_in";
+export type WayOut = "sign_out" | "sign_in" | "delete_account";
 
 /**
  * The question before everything unsaved goes from the browser, here and in other tabs. While

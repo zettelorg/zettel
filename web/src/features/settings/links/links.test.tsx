@@ -14,7 +14,7 @@ import { anaAs } from "../test-data";
 const W = "/api/workspaces/{workspace_id}";
 const LIST = `GET ${W}/public-links`;
 const SWITCH = `PUT ${W}/public-links`;
-const END = `DELETE ${W}/pages/{page_id}/public-links/{link_id}`;
+const END = `DELETE ${W}/public-links/{link_id}`;
 const TREE = `GET ${W}/tree`;
 const path = "/w/family/settings/links";
 const workspace_id = testId("WorkspaceId", 1);
@@ -26,7 +26,6 @@ const plan: WorkspacePublicLink = {
     page_id: testId("PageId", 1),
     title: "Plan",
     icon: null,
-    ending: "allowed",
   },
   link: aPublicLink({
     settings: { name: "Press", shows: "page_and_below", ends_at: null },
@@ -35,7 +34,7 @@ const plan: WorkspacePublicLink = {
   }),
 };
 const budget: WorkspacePublicLink = {
-  page: { kind: "page", page_id: testId("PageId", 2), title: "", icon: null, ending: "allowed" },
+  page: { kind: "page", page_id: testId("PageId", 2), title: "", icon: null },
   link: aPublicLink({
     id: testId("PublicLinkId", 2),
     settings: { name: null, shows: "page", ends_at: daysFromNow(5) },
@@ -102,10 +101,9 @@ describe("the public links of a workspace", () => {
     // Whoever made it has left the workspace: nobody is named.
     expect(second).not.toHaveTextContent("by Ana");
 
-    // A page that the reader cannot open has no name, no way to it, and nothing to do with it.
+    // A page that the reader cannot open has no name and no way to it.
     const third = await row(/^A page you cannot open/);
     expect(within(third).queryByRole("link")).not.toBeInTheDocument();
-    expect(within(third).queryByRole("button")).not.toBeInTheDocument();
     expect(third).toHaveTextContent("kept by Ben");
     // Nor is anything said of what its link is called, not even that it has no name.
     expect(third).not.toHaveTextContent("No name");
@@ -117,37 +115,6 @@ describe("the public links of a workspace", () => {
     renderApp(path);
     expect(await row(/^Plan/)).toHaveTextContent(/It opens nothing for now/);
     expect(await row(/^Untitled/)).not.toHaveTextContent(/opens nothing/);
-  });
-
-  it("offers no ending to an admin who has no full access to the page, and says who can end it", async () => {
-    // Whether the reader may end a link is in the list's answer, for each row.
-    const levels = ["view", "comment", "edit"] as const;
-    const others = levels.map((level, at): WorkspacePublicLink => {
-      const page_id = testId("PageId", 10 + at);
-      return {
-        page: {
-          kind: "page",
-          page_id,
-          title: `Only ${level}`,
-          icon: null,
-          ending: "takes_full_access",
-        },
-        link: aPublicLink({ id: testId("PublicLinkId", 10 + at) }),
-      };
-    });
-    serve(listed([plan, ...others]));
-    renderApp(path);
-    for (const level of levels) {
-      const one = await row(new RegExp(`^Only ${level}`));
-      expect(within(one).getByRole("link", { name: `Only ${level}` })).toBeInTheDocument();
-      expect(within(one).queryByRole("button")).not.toBeInTheDocument();
-      expect(one).toHaveTextContent("Somebody with full access to the page can end this link.");
-    }
-    const own = await row(/^Plan/);
-    expect(
-      within(own).getByRole("button", { name: /^Actions for the public link/ }),
-    ).toBeInTheDocument();
-    expect(own).not.toHaveTextContent("Somebody with full access");
   });
 
   it("never has an address in it", async () => {
@@ -228,7 +195,7 @@ describe("ending a link from the list", () => {
     expect(await row(/^Untitled/)).toBeInTheDocument();
     expect(api.calls(END)).toEqual([
       {
-        path: { workspace_id, page_id: testId("PageId", 1), link_id: testId("PublicLinkId", 1) },
+        path: { workspace_id, link_id: testId("PublicLinkId", 1) },
         query: {},
         body: null,
       },
@@ -248,27 +215,36 @@ describe("ending a link from the list", () => {
     expect(await screen.findByRole("alertdialog", { name })).toBeInTheDocument();
   });
 
-  it("says who can end it when the reader has no full access to the page, and keeps the row", async () => {
+  it("says why when the reader is no admin any more, and keeps the row", async () => {
     const { user } = serve(listed([plan]), { [END]: () => apiFailure("forbidden") });
     renderApp(path);
     const dialog = await menu(user);
     await user.click(within(dialog).getByRole("button", { name: "End link" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "You did not end the public link “Press” of “Plan”. Only somebody with full access to that page can end a link of it. Turning public links off ends all of them.",
+      "You did not end the public link “Press” of “Plan”. Only an admin of the workspace can end a link from here, and you are none any more.",
     );
     expect(screen.getByRole("row", { name: /^Plan/, hidden: true })).toBeInTheDocument();
   });
 
-  it("does not say that the address works when the page went to the trash meanwhile", async () => {
-    const { user } = serve(listed([plan]), { [END]: () => apiFailure("page_trashed") });
+  it("ends a link of a page that the admin cannot open, and says no more about that page", async () => {
+    const { api, user, change } = serve(listed([diary]), {
+      [END]: () => {
+        change(listed([]));
+        return null;
+      },
+    });
     renderApp(path);
-    const dialog = await menu(user);
-    await user.click(within(dialog).getByRole("button", { name: "End link" }));
-    const said = await within(dialog).findByRole("alert");
-    expect(said).toHaveTextContent(
-      "You did not end the public link “Press” of “Plan”. That page is in the trash, and its links have ended with that.",
+    await user.click(
+      within(await row(/^A page you cannot open/)).getByRole("button", {
+        name: "Actions for this public link of a page you cannot open",
+      }),
     );
-    expect(said).not.toHaveTextContent("still works");
+    await user.click(await screen.findByRole("menuitem", { name: "End link…" }));
+    const name = "End this public link of a page you cannot open?";
+    const dialog = await screen.findByRole("alertdialog", { name });
+    await user.click(within(dialog).getByRole("button", { name: "End link" }));
+    expect(await screen.findByText("No public links")).toBeInTheDocument();
+    expect(api.calls(END)[0]?.path).toEqual({ workspace_id, link_id: diary.link.id });
   });
 
   it("changes nothing after Cancel", async () => {

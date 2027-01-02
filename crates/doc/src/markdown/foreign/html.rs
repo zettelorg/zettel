@@ -1,6 +1,7 @@
 //! The few pieces of HTML in Markdown that mean something on a page: comments and pictures.
 
 use super::super::{ICON, SEPARATOR};
+use super::{Changed, Changes};
 
 /// A picture, as its tag says it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -13,9 +14,9 @@ pub(super) struct Picture {
     pub(super) link: Option<String>,
 }
 
-/// Takes the comments out, and says how many there were. The two that mean something to a page stay.
-pub(super) fn without_comments(html: &str) -> (String, usize) {
-    let (mut kept, mut rest, mut comments) = (String::new(), html, 0);
+/// Takes the comments out, and tells of each. The two that mean something to a page stay.
+pub(super) fn without_comments(html: &str, changed: &mut Changes) -> String {
+    let (mut kept, mut rest) = (String::new(), html);
     while let Some(at) = rest.find("<!--") {
         let (before, from) = rest.split_at(at);
         kept.push_str(before);
@@ -24,12 +25,13 @@ pub(super) fn without_comments(html: &str) -> (String, usize) {
         if end.is_none() || [ICON, SEPARATOR].contains(&comment) {
             kept.push_str(comment);
         } else {
-            comments += 1;
+            let text = comment.trim_start_matches("<!--").trim_end_matches("-->");
+            changed.tell(Changed::CommentRemoved, text);
         }
         rest = after;
     }
     kept.push_str(rest);
-    (kept, comments)
+    kept
 }
 
 /// What some HTML shows that is nothing but pictures.

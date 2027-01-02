@@ -1,14 +1,20 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import type { PageId, Property } from "@/api/types";
 import { plainText } from "@/features/properties";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
+import { drag } from "@/test/drag";
 import { random } from "@/test/random";
 
 import { openTasks } from "./testing/open";
-import type { DatabaseServer } from "./testing/server";
-import { amount, aRow, aView, notes, points, tasks, words } from "./testing/things";
+import type { DatabaseServer } from "@/test/databases/server";
+import { amount, aRow, aView, notes, points, tasks, words } from "@/test/databases/things";
+
+vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", async () => {
+  const { fakeAdapter } = await import("@/test/drag");
+  return fakeAdapter;
+});
 
 const W = "/api/workspaces/{workspace_id}";
 const VALUES = `PATCH ${W}/pages/{page_id}/properties` as const;
@@ -200,6 +206,23 @@ class World {
     fireEvent.click(this.pick(screen.getAllByRole("tab")));
   }
 
+  /** Takes a row, holds it while others go on, and lets it go over another line or gives it up. */
+  drags(): void {
+    // A press on the name of a row leaves the field that somebody is in.
+    this.#ends("leave");
+    const all = () => [...document.querySelectorAll<HTMLElement>("main [data-row]")];
+    if (all().length === 0) return;
+    const held = drag(this.pick(all()));
+    for (let n = this.pick([0, 1, 2]); n > 0; n -= 1) {
+      if (this.next() < 0.5) this.answers();
+      else this.others();
+    }
+    const line = all().length === 0 ? null : this.pick(all()).closest<HTMLElement>('[role="row"]');
+    if (held !== null && line !== null) held.over(line, { part: this.pick([0, 1]) });
+    if (this.next() < 0.8) held?.drop();
+    else held?.cancel();
+  }
+
   decides(): void {
     // A press beside a field leaves it.
     this.#ends("leave");
@@ -240,6 +263,7 @@ const events: readonly [often: number, name: string, happens: (world: World) => 
   [5, "others", (world) => world.others()],
   [1, "another view", (world) => world.goes()],
   [2, "decides", (world) => world.decides()],
+  [3, "drags", (world) => world.drags()],
 ];
 const each = events.flatMap(([often, name, happens]) =>
   Array.from({ length: often }, () => [name, happens] as const),

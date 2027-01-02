@@ -8,7 +8,7 @@ use super::super::super::inline::{OpenLink, Piece};
 use super::super::super::parse::Step;
 use super::super::glance::{has_scheme, split_part};
 use super::super::html::{self, only_pictures, without_comments};
-use super::super::{Address, Changed, Leads, count, picture_width};
+use super::super::{Address, Changed, Leads, picture_width};
 use super::{At, Reader, text};
 
 /// The most of an odd address that is shown behind its text, in characters.
@@ -118,10 +118,9 @@ impl<'a, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, '_, I> {
                     words.steps.push(text(" "));
                 }
                 Event::InlineHtml(html) => {
-                    let (kept, comments) = without_comments(&html);
-                    count(self.changed, Changed::CommentRemoved, comments);
+                    let kept = without_comments(&html, self.changed);
                     let inner = only_pictures(&kept).unwrap_or_default();
-                    count(self.changed, Changed::PictureVersion, inner.versions);
+                    self.changed.count(Changed::PictureVersion, inner.versions);
                     let inner = inner.all.into_iter();
                     let before = words.pictures.len();
                     words.pictures.extend(inner.map(|picture| Named {
@@ -229,7 +228,7 @@ impl<'a, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, '_, I> {
             Way::Here => return words.steps.into_iter().for_each(|step| self.push(step)),
             Way::To(Leads::Nowhere) => return self.words_and_address(words, address),
             Way::Odd => {
-                self.count(Changed::AddressAsText);
+                self.changed.tell(Changed::AddressAsText, address);
                 return self.words_and_address(words, address);
             }
             Way::To(Leads::Page { page, title }) => {

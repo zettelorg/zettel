@@ -1,5 +1,5 @@
 //! What somebody with a public link gets of previews and players: what was fetched for the people who write the
-//! page, and the link of a player. Nothing is fetched because a visitor reads.
+//! page, and the card of a player. Nothing is fetched because a visitor reads.
 
 use zettel_api::{
     CreatedPublicLink, LinkHref, PublicContent, PublicInline, PublicLinkPreview, PublicMark,
@@ -27,6 +27,14 @@ fn line(words: &str, link: &str) -> PublicContent {
             text: words.to_owned(),
             marks: vec![PublicMark::Link { href }],
         }],
+    }
+}
+
+/// Of which nothing was fetched.
+fn player() -> PublicContent {
+    PublicContent::Embed {
+        href: web(VIDEO),
+        picture: None,
     }
 }
 
@@ -80,8 +88,8 @@ async fn a_visitor_reads_what_was_fetched_and_has_nothing_fetched() -> Result<()
                 href: web(LINK),
                 shown: card
             },
-            // Its line and nothing else: a visitor's page draws no player.
-            line(VIDEO, VIDEO),
+            // What is there the visitor's browser asks for, if they want it.
+            player(),
             // Nothing was found behind it.
             line(NEVER_FETCHED, NEVER_FETCHED),
         ]
@@ -114,7 +122,7 @@ async fn a_visitor_reads_what_was_fetched_and_has_nothing_fetched() -> Result<()
     let contents: Vec<_> = read.blocks.into_iter().map(|block| block.content).collect();
     let lines = [
         line(WORDS, LINK),
-        line(VIDEO, VIDEO),
+        player(),
         line(NEVER_FETCHED, NEVER_FETCHED),
     ];
     assert_eq!(contents, lines);

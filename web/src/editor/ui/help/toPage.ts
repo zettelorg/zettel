@@ -85,6 +85,7 @@ type Leaf = Extract<
       | "image"
       | "file"
       | "page_link"
+      | "database"
       | "table"
       | "unsupported";
   }
@@ -133,6 +134,12 @@ function leafOf(schema: Schema, content: Leaf, shared: Values): Node | null {
       return schema.node("file", { ...shared, fileId: content.file_id, name: content.name });
     case "page_link":
       return schema.node("pageBlock", { ...shared, pageId: content.page_id });
+    case "database":
+      return schema.node("databaseBlock", {
+        ...shared,
+        pageId: content.page_id,
+        viewId: content.view_id,
+      });
     case "table": {
       const rows = content.rows.map((row) => rowOf(schema, row));
       return schema.node("table", shared, rows);
@@ -151,6 +158,7 @@ function nodeOf(schema: Schema, content: BlockContent, shared: Values): Node | n
     content.type === "image" ||
     content.type === "file" ||
     content.type === "page_link" ||
+    content.type === "database" ||
     content.type === "table" ||
     content.type === "unsupported"
   )

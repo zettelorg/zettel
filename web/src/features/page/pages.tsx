@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useParams, useRouter } from "@tanstack/react-router";
-import { Suspense, useEffect, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
 
 import type { Page, PageId, PageNode, PageState, UserId } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
@@ -26,7 +26,6 @@ import { Skeleton, VisuallyHidden } from "@/ui";
 
 import { focusStill } from "@/lib/focus";
 import { usePageDirectory } from "./directory";
-import { DatabasePage } from "./database-page";
 import { Edited } from "./edited";
 import { PageHeader } from "./header";
 import { usePageLinks } from "./links";
@@ -39,6 +38,10 @@ import { TrashedBanner } from "./trashed";
 import { usePageMenu } from "./use-page-menu";
 import { useVisit } from "./use-visit";
 import { pageView, type PageView } from "./view";
+
+const databaseParts = () => import("./database-parts");
+const DatabasePage = lazy(async () => ({ default: (await databaseParts()).DatabasePage }));
+const TextDatabases = lazy(async () => ({ default: (await databaseParts()).TextDatabases }));
 
 /** How long a title has to rest before the address follows it. */
 const ADDRESS_FOLLOWS_AFTER_MS = 1000;
@@ -169,6 +172,11 @@ function LivePage({ node, maker }: LivePageProps) {
   const comments = usePageComments(node, false);
   const talk = <PageComments node={node} pages={pages} trashed={false} comments={comments} />;
   const help = useTextHelp(node.id);
+  // The panel beside the page has room for one thing.
+  const beside = {
+    isTaken: comments.panel.is !== "closed",
+    onBeside: () => comments.show({ is: "closed" }),
+  };
   const mention = mentionIn(useLocation({ select: ({ hash }) => hash }));
   return (
     <>
@@ -193,12 +201,9 @@ function LivePage({ node, maker }: LivePageProps) {
         {node.kind === "database" && (
           <>
             <div className="mt-6 mb-8">
-              <DatabasePage
-                node={node}
-                editable={editable}
-                isTaken={comments.panel.is !== "closed"}
-                onBeside={() => comments.show({ is: "closed" })}
-              />
+              <Suspense>
+                <DatabasePage node={node} editable={editable} {...beside} />
+              </Suspense>
             </div>
             {/* The rows come first: they are what a database is opened for. */}
             {talk}
@@ -215,6 +220,11 @@ function LivePage({ node, maker }: LivePageProps) {
             links={links}
             comments={comments.text}
             help={help}
+            databases={(places) => (
+              <Suspense>
+                <TextDatabases places={places} page={node.id} editable={editable} beside={beside} />
+              </Suspense>
+            )}
             maker={maker}
             mention={mention}
           />

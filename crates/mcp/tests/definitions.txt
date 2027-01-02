@@ -2173,6 +2173,22 @@ out, and the view says `in_part`. `not_found`: the page is no database, or the c
   "type": "object"
 }
 
+=== get_export_state
+Says what became of the last export that the caller began in this workspace, and why it broke off if it did.
+
+A download that breaks off cannot say why, so ask here. `state` is `never`, `running`, `whole` or `broke_off`, and `why`
+says it of the last: `not_taken` if the connection was closed from the other side, or took less than 16 KiB a second.
+A token is told of the exports that were begun with it, and nobody of those of others. The server forgets it when it
+starts anew, and an export that ran then broke off.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+
 === get_notification_count
 Gets how many notifications the caller has not read in the workspace.
 
@@ -5181,6 +5197,31 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
                     "enum": [
                       "page_link"
                     ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "page_id",
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The rows of a database, shown in the page as its own page shows them: as a table, a board or a calendar. The\nblock holds nothing of them. Each reader gets what they can open, and somebody who cannot open the database\nis told that there is something, and not what.",
+                "properties": {
+                  "page_id": {
+                    "description": "The page of the database.",
+                    "type": "string"
+                  },
+                  "type": {
+                    "enum": [
+                      "database"
+                    ],
+                    "type": "string"
+                  },
+                  "view_id": {
+                    "description": "One of its views. `null`, or a view that is gone, is the first one.",
+                    "format": "id",
                     "type": "string"
                   }
                 },

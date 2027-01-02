@@ -38,7 +38,7 @@ const isSpace = (node: Node): boolean =>
 const saysSomething = (line: Fragment): boolean => line.content.some((node) => !isSpace(node));
 
 /** What is something without a word: not a line across the page, nor a file that is none. */
-const IS_THERE = ["image", "file", "pageBlock"];
+const IS_THERE = ["image", "file", "pageBlock", "databaseBlock"];
 
 /**
  * Whether a suggestion says anything. One that does not would only take the text away: nobody has asked for that. In a

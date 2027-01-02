@@ -70,6 +70,7 @@ fn canonical_content(content: &BlockContent) -> BlockContent {
         | BlockContent::Divider
         | BlockContent::Contents
         | BlockContent::PageLink { .. }
+        | BlockContent::Database { .. }
         | BlockContent::LinkPreview { .. }
         | BlockContent::Embed { .. }
         | BlockContent::Table { .. } => {}

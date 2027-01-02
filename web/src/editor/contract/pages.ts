@@ -10,6 +10,7 @@ export interface PageCase {
 const page = "0190b2f0-7c3a-7e4b-9a51-0242ac120002";
 const file = "0190b2f0-7c3a-7e4b-9a51-0242ac120003";
 const user = "0190b2f0-7c3a-7e4b-9a51-0242ac120001";
+const view = "0190b2f0-7c3a-7e4b-9a51-0242ac120004";
 /** Two comment threads. The server reads a mark only with the id of one, in these letters. */
 export const threads = {
   first: "0190b2f0-7c3a-7e4b-9a51-0242ac1200a1",
@@ -65,6 +66,8 @@ const everyBlock: PageCase = {
     },
     { type: "file", attrs: { id: "n", fileId: file, name: "report.pdf" } },
     { type: "pageBlock", attrs: { id: "o", pageId: page } },
+    { type: "databaseBlock", attrs: { id: "u", pageId: page, viewId: view } },
+    { type: "databaseBlock", attrs: { id: "v", pageId: page } },
     {
       type: "table",
       attrs: { id: "p", indent: 1 },
@@ -108,6 +111,8 @@ const everyBlock: PageCase = {
     block("m", 0, { type: "image", file_id: file, alt: "A lighthouse", width: 50, align: "end" }),
     block("n", 0, { type: "file", file_id: file, name: "report.pdf" }),
     block("o", 0, { type: "page_link", page_id: page }),
+    block("u", 0, { type: "database", page_id: page, view_id: view }),
+    block("v", 0, { type: "database", page_id: page, view_id: null }),
     block("p", 1, {
       type: "table",
       rows: [

@@ -17,6 +17,9 @@ use crate::warning::Warning;
 impl<'a> Converter<'a> {
     /// Every kind of image, wherever it is.
     pub(super) fn image(&mut self, id: NodeId, style: &Style, flow: &mut Flow) {
+        if !self.is_image(id) {
+            return;
+        }
         let address = self.image_address(id);
         let alt = self.dom.attribute(id, "alt").unwrap_or_default();
         match image_source(self.links, address) {
@@ -49,22 +52,37 @@ impl<'a> Converter<'a> {
         }
     }
 
-    /// Where the image is. `src` counts if it says anything. Otherwise it is the largest of what the image can be, or of
-    /// what the first `<source>` beside it says.
+    /// Whether there was ever anything to see: one without an address shows nothing, unless it says what it would show.
+    pub(super) fn is_image(&self, id: NodeId) -> bool {
+        let alt = self.dom.attribute(id, "alt").unwrap_or_default();
+        !alt.trim().is_empty() || !self.image_address(id).trim().is_empty()
+    }
+
+    /// Where the image is: the first of these places that says anything. Nothing that says so may be forgotten here, because an
+    /// image without an address is none, and goes without a word.
     fn image_address(&self, id: NodeId) -> &'a str {
         let dom = self.dom;
-        let src = dom.attribute(id, "src").unwrap_or_default();
-        if !src.trim().is_empty() {
-            return src;
-        }
-        let largest = |id| srcset::largest(dom.attribute(id, "srcset")?);
+        let said = |id, name| {
+            let address = dom.attribute(id, name)?;
+            (!address.trim().is_empty()).then_some(address)
+        };
+        let largest = |id, name| srcset::largest(said(id, name)?);
+        // A web page that loads its images late has a script that takes the address from there.
+        let late = |id| said(id, "data-src").or_else(|| largest(id, "data-srcset"));
         let picture = dom.node(id).and_then(|node| node.parent);
         let picture = picture.filter(|parent| dom.tag(*parent) == "picture");
-        let beside = || {
-            let mut beside = dom.children(picture?);
-            beside.find_map(|id| largest(id).filter(|_| dom.tag(id) == "source"))
+        let sources = || {
+            let beside = picture
+                .into_iter()
+                .flat_map(|picture| dom.children(picture));
+            beside.filter(|beside| dom.tag(*beside) == "source")
         };
-        largest(id).or_else(beside).unwrap_or(src)
+        said(id, "src")
+            .or_else(|| largest(id, "srcset"))
+            .or_else(|| sources().find_map(|source| largest(source, "srcset")))
+            .or_else(|| late(id))
+            .or_else(|| sources().find_map(|source| late(source).or_else(|| said(source, "src"))))
+            .unwrap_or_default()
     }
 
     /// Its sources are other files of the image in it, so they are no loss. Without an image a browser shows nothing.
@@ -148,7 +166,7 @@ fn image_source<'a>(links: &'a Links<'a>, address: &str) -> Found<'a> {
         }
         Address::Note { note, .. } => Found::Note(note),
         Address::SkippedNote(note) => Found::Skipped(note),
-        Address::SamePage
+        Address::SamePage(_)
         | Address::MissingAttachment
         | Address::Elsewhere { .. }
         | Address::Unknown

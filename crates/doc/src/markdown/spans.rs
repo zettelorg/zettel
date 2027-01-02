@@ -271,7 +271,7 @@ impl Writer<'_> {
                 body.push_str(&format!("]({USER}{})", user_id.0));
             }
             Inline::PageLink { page_id } => {
-                body.push_str(&page_link(*page_id, self.book));
+                body.push_str(&page_link(*page_id, None, self.book));
             }
         }
         body
@@ -299,11 +299,17 @@ fn is_word(c: char) -> bool {
 }
 
 /// A link to a page with its title.
-pub(super) fn page_link(page_id: PageId, book: Book<'_>) -> String {
+/// `title` is what stands behind the address, a word of ours.
+pub(super) fn page_link(page_id: PageId, title: Option<&str>, book: Book<'_>) -> String {
     let mut link = String::from("[");
     push_text(&mut link, book.names.page(page_id), Position::INSIDE);
     link.push_str("](");
     push_address(&mut link, &book.places.page(page_id));
+    if let Some(title) = title {
+        link.push_str(" \"");
+        link.push_str(title);
+        link.push('"');
+    }
     link.push(')');
     link
 }

@@ -158,6 +158,8 @@ impl Attributes {
             ("label", "originalFileName") => &mut self.oddities.file_name,
             ("label", "searchString") => &mut self.oddities.query,
             ("label", "webViewSrc") => &mut self.oddities.address,
+            ("label", "displayRelations") => &mut self.oddities.shown_relations,
+            ("label", "hideRelations") => &mut self.oddities.hidden_relations,
             ("relation", "renderNote") => &mut self.oddities.renders,
             _ => return Ok(()),
         };

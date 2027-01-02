@@ -1,4 +1,13 @@
-import { lazy, Suspense, useState, useSyncExternalStore } from "react";
+import {
+  type KeyboardEvent,
+  lazy,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { errorCode, errorMessage } from "@/api/errors";
 import type { OwnSetup } from "@/api/rows";
@@ -9,7 +18,7 @@ import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { Callout, showToast, TabPanel, VisuallyHidden } from "@/ui";
 
 import { daysIn, firstWeekday, type Span, spanNow } from "./calendar/span";
-import { ShownDatabase, type Shown } from "./context";
+import { type InText, ShownDatabase, type Shown } from "./context";
 import type { Desk } from "./desk";
 import type { Undone } from "./history";
 
@@ -29,6 +38,17 @@ const BoardView = lazy(async () => ({ default: (await import("./board/board-view
 const CalendarView = lazy(async () => ({
   default: (await import("./calendar/calendar-view")).CalendarView,
 }));
+
+/** Whether a key asks for an undo that nobody has answered, and that is not about the text of a field. */
+type Key = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "defaultPrevented"> & {
+  target: EventTarget | null;
+};
+
+export function isUndoKey(event: Key): boolean {
+  const isField = event.target instanceof HTMLElement && event.target.matches("input, textarea");
+  const isUndo = event.key.toLowerCase() === "z" && (event.ctrlKey || event.metaKey);
+  return isUndo && !isField && !event.defaultPrevented;
+}
 
 /** What is said about an undo. That it worked is to be seen, and is only read out. */
 function sayUndone(undone: Undone, verb: "undo" | "redo"): string {
@@ -110,11 +130,14 @@ export interface InViewProps {
   setup: Setup;
   onOpen: (row: PageId) => void;
   onView: (view: ViewId) => void;
+  inText: InText | null;
 }
 
 /** One view, with its tools. */
 export function InView(props: InViewProps) {
-  const { database, node, view, desk, editable, own, setOwn, setup, onOpen, onView } = props;
+  const { database, node, view, desk, editable, own, setOwn, setup, onOpen, onView, inText } =
+    props;
+  const how = useId();
   const [filtering, setFiltering] = useState(false);
   const [span, setSpan] = useState<Span>(() => spanNow("month"));
   const [said, setSaid] = useState("");
@@ -126,6 +149,12 @@ export function InView(props: InViewProps) {
   const first = view.layout === "calendar" ? 1000 : null;
   const depends = rowsDependOn(database, view, question, useToday());
   const [sheet, rows] = useSheet(desk, question, depends, first);
+
+  const isDrawn = rows.state.is !== "loading" || rows.sets.length > 0;
+  const drawn = useEffectEvent(() => inText?.onDrawn());
+  useEffect(() => {
+    if (isDrawn) drawn();
+  }, [isDrawn]);
 
   const groupedBy = database.columns.find(({ id }) => id === view.group_by);
   const placeOf: Shown["placeOf"] = (set) => {
@@ -149,6 +178,8 @@ export function InView(props: InViewProps) {
     sheet,
     rows,
     setup,
+    inText,
+    how,
     editable,
     isTouched: isNarrow || isCoarse,
     onOpen: (id) => {
@@ -185,10 +216,7 @@ export function InView(props: InViewProps) {
         className="outline-none"
         onKeyDown={(event) => {
           // The table hears its own keys. A field has an undo of its own.
-          const isField =
-            event.target instanceof HTMLElement && event.target.matches("input, textarea");
-          const isUndo = event.key.toLowerCase() === "z" && (event.ctrlKey || event.metaKey);
-          if (!isUndo || isField || event.defaultPrevented) return;
+          if (!isUndoKey(event)) return;
           event.preventDefault();
           (event.shiftKey ? shown.redo : shown.undo)();
         }}

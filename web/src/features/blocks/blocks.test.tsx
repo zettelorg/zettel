@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Table2 } from "lucide-react";
 import { describe, expect, it } from "vitest";
 
 import type { Block, BlockContent, Inline, Mark, PublicBlock, PublicContent } from "@/api/types";
@@ -10,7 +11,7 @@ import { addressOf } from "./address";
 import { Blocks } from "./blocks";
 import { DRAWN_AT_ONCE } from "./drawn";
 import { looksOf } from "./looks";
-import { noSources, type BlockSources, type ReadBlock } from "./sources";
+import { noSources, type BlockSources, type LinkedPage, type ReadBlock } from "./sources";
 
 const of = (content: BlockContent, indent = 0): Block => ({ id: null, indent, content });
 
@@ -109,6 +110,15 @@ describe("the blocks of a page, to read", () => {
     expect(screen.getAllByRole("link")).toHaveLength(2);
     expect(screen.getByText("Ben")).toBeInTheDocument();
     expect(screen.getByText("somebody")).toBeInTheDocument();
+  });
+
+  it("draws a linked page without an icon with the sign that whoever shows it has for it", () => {
+    const link = of({ type: "page_link", page_id: budget });
+    const titled = { title: "Budget", icon: null, href: "/w/family/p/budget" };
+    const signs = (page: LinkedPage) =>
+      show([link], { ...sources, page: () => page }).container.querySelector("svg")?.classList;
+    expect(signs(titled)).toContain("lucide-file-text");
+    expect(signs({ ...titled, sign: Table2 })).toContain("lucide-table-2");
   });
 
   it("draws code, a divider, a picture, a file, a table and a block it does not know", () => {

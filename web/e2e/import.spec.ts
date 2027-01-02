@@ -105,11 +105,11 @@ test("3. an export is read, reported with numbers that add up, imported, and its
   await expect(step(page, "What will be imported")).toBeFocused({ timeout: 30_000 });
   await expect(page.getByText("holds 4 notes.")).toBeVisible();
   await expect(page.getByText("These numbers do not add up")).toHaveCount(0);
-  // Three text notes become pages. The relation map is left out.
+  // Three text notes become pages. The note map is left out.
   const types = page.getByRole("table", { name: "Notes of the export by their type" });
   const counts = (type: RegExp) => types.getByRole("row", { name: type }).getByRole("cell");
   await expect(counts(/^Text notes/)).toHaveText(["3", "0"]);
-  await expect(counts(/^Relation maps/)).toHaveText(["0", "1"]);
+  await expect(counts(/^Note maps/)).toHaveText(["0", "1"]);
   await expect(counts(/^All notes/)).toHaveText(["3", "1"]);
   // Why notes are left out comes in numbers. The notes themselves are folded away until asked for.
   await expect(
@@ -198,6 +198,20 @@ test("6. a long report scrolls beside the sidebar, and one that is discarded imp
   await page.setViewportSize({ width: 1280, height: 480 });
   await expect(page.getByText(/^\d+× times/).last()).not.toBeInViewport();
   await expectFits(page);
+
+  // A line opens to the notes that it is about, with what was there, which nobody can press.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const line = page.getByRole("button", { name: /^Links whose address is not safe/ });
+  await line.click();
+  const about = page.getByRole("list", { name: /^Notes that this is about: Links whose/ });
+  await expect(about).toContainText("Clipped");
+  await expect(about).toContainText("javascript:void 0");
+  await expect(about.getByRole("link")).toHaveCount(0);
+  await expectFits(page);
+  await expectAccessible(page);
+  await line.click();
+  await expect(about).toHaveCount(0);
+
   await discard(page);
   const pagesAfter = await call(page, `GET ${W}/tree`, {
     path: { workspace_id: await workspaceId(page, "family") },
@@ -247,7 +261,7 @@ test("7. an admin sees that somebody imports and how much, can discard it, and l
   await expect(step(page, "An export of Ben waits to be imported")).toBeVisible();
   const screen = page.getByRole("main");
   await expect(screen).toContainText("It is not yours.");
-  // Five notes, of which the relation map is left out, and no file.
+  // Five notes, of which the note map is left out, and no file.
   await expect(screen.locator("dd")).toHaveText(["5", "4", "1", "0"]);
   for (const word of ["diagnosis", "Thursday", "Family tree", "recipe", "todo"]) {
     await expect(screen, word).not.toContainText(word);

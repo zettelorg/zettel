@@ -250,6 +250,12 @@ impl Writer<'_, '_> {
                 self.link("page", self.doc.page(*page_id), title);
                 self.below(below);
             }
+            // A link to its page: what a table of rows would show is in the files of those.
+            BlockContent::Database { page_id, .. } => {
+                let title = self.doc.names.page(*page_id);
+                self.link("database", self.doc.page(*page_id), title);
+                self.below(below);
+            }
             // Its line as somebody wrote it, and nothing that the other site has: no picture of it, and no frame.
             BlockContent::LinkPreview { text } | BlockContent::Embed { text } => {
                 self.out.open("p", &[("class", "link")]);

@@ -1,7 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { sourceOf } from "./blocks-html-page.ts";
-import { lines, openPage, openSame, paste } from "./blocks-page.ts";
+import { paste } from "./blocks-clipboard.ts";
+import { lines, openPage, openSame } from "./blocks-page.ts";
 import { expectFits } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 

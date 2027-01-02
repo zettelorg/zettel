@@ -13,7 +13,7 @@ use std::ops::Range;
 use uuid::Uuid;
 use zettel_api::{
     Block, BlockContent, BlockId, FileId, Inline, LinkHref, LinkTarget, Mark, PageId, UserId,
-    kept_of_answer,
+    ViewId, kept_of_answer,
 };
 
 use super::addresses::{Address, in_words, is_words};
@@ -51,6 +51,7 @@ fn numbered<T: PartialEq>(all: &mut Vec<T>, item: T) -> usize {
 struct Held {
     links: Vec<Address>,
     pages: Vec<PageId>,
+    views: Vec<ViewId>,
     files: Vec<FileId>,
     /// Each mention by itself: the same person can be mentioned twice.
     mentions: Vec<(Option<BlockId>, UserId)>,
@@ -173,6 +174,12 @@ impl Held {
             BlockContent::PageLink { page_id } => {
                 *page_id = PageId(stand_in(numbered(&mut self.pages, *page_id)));
             }
+            BlockContent::Database { page_id, view_id } => {
+                *page_id = PageId(stand_in(numbered(&mut self.pages, *page_id)));
+                if let Some(view) = view_id {
+                    *view = ViewId(stand_in(numbered(&mut self.views, *view)));
+                }
+            }
             BlockContent::Image {
                 file_id: Some(file),
                 ..
@@ -260,6 +267,12 @@ impl Held {
         }
         match &mut block.content {
             BlockContent::PageLink { page_id } => *page_id = self.page(*page_id)?,
+            BlockContent::Database { page_id, view_id } => {
+                *page_id = self.page(*page_id)?;
+                if let Some(view) = view_id {
+                    *view = *self.views.get(place_of(view.0)?)?;
+                }
+            }
             BlockContent::Image {
                 file_id, alt: text, ..
             }

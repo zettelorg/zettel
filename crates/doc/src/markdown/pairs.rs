@@ -172,6 +172,7 @@ fn text_of(content: &BlockContent) -> Vec<char> {
         | BlockContent::Divider
         | BlockContent::Contents
         | BlockContent::PageLink { .. }
+        | BlockContent::Database { .. }
         | BlockContent::Table { .. } => {
             let inlines = lines(content).into_iter().flatten();
             let texts = inlines.map(|inline| match inline {

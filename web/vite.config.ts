@@ -123,7 +123,6 @@ const screensShare = [
   "/src/ui/Avatar.tsx",
   "/src/ui/Badge.tsx",
   "/src/ui/Dialog.tsx",
-  "/src/ui/Tag.tsx",
   "/src/ui/VisuallyHidden.tsx",
   "/lucide-react/dist/esm/icons/arrow-down.mjs",
   "/lucide-react/dist/esm/icons/arrow-left.mjs",

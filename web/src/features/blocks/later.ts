@@ -1,29 +1,36 @@
 import { useEffect, useState } from "react";
 
-/** A part of a text that is a file of its own, as far as it is here: for what few texts have. */
-export interface Later<Part> {
-  here: Part | null;
-  load: () => Promise<Part>;
-}
+/** How far the fetching is. `none`: it was not asked for, or it did not come. */
+export type Fetched<Parts extends object> = Parts | "coming" | "none";
 
-export const later = <Part>(load: () => Promise<Part>): Later<Part> => ({ here: null, load });
-
-/** The part, once it has come, and `null` until then or without a connection. The next one is there at once. */
-export function useLater<Part>(part: Later<Part>): Part | null {
-  const [here, setHere] = useState(() => part.here);
-  useEffect(() => {
-    if (here !== null) return undefined;
-    let isOver = false;
-    part.load().then(
-      (come) => {
-        part.here = come;
-        if (!isOver) setHere(() => come);
-      },
-      () => undefined,
-    );
-    return () => {
-      isOver = true;
-    };
-  }, [here, part]);
-  return here;
+/**
+ * A file of its own that only some texts need, asked for by whatever needs it and fetched once. It stays here once it has
+ * come, so that the next one is shown at once and nothing flickers.
+ */
+export function fetchedLater<Parts extends object>(
+  load: () => Promise<Parts>,
+): (isWanted: boolean) => Fetched<Parts> {
+  let here: Parts | null = null;
+  return function useLater(isWanted) {
+    const [parts, setParts] = useState(here);
+    const [isLost, setLost] = useState(false);
+    const isAsked = isWanted && parts === null && !isLost;
+    useEffect(() => {
+      if (!isAsked) return undefined;
+      let isOver = false;
+      load().then(
+        (come) => {
+          here = come;
+          if (!isOver) setParts(come);
+        },
+        () => {
+          if (!isOver) setLost(true);
+        },
+      );
+      return () => {
+        isOver = true;
+      };
+    }, [isAsked]);
+    return parts ?? (isAsked ? "coming" : "none");
+  };
 }

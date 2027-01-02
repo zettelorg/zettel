@@ -8,6 +8,7 @@ import { createRandomId } from "../../schema/ids";
 import { focusText } from "../../focusText";
 import { type FlatBlock, idOf, indexAt, readBlocks } from "../../flat/model";
 import type { PersonEntry } from "../people/directory";
+import type { DatabasePlaces } from "../rows/places";
 import { asOneStep, canEdit, runAsStep, type StepName } from "../steps";
 import type { Entry, Source } from "../suggest/suggest";
 import { type PageDirectory, type PageEntry, UNTITLED } from "./directory";
@@ -26,11 +27,11 @@ const putting =
     });
   };
 
-const toEntry = ({ id, title, icon, place }: PageEntry): Entry => ({
+const toEntry = ({ id, title, icon, isDatabase = false, place }: PageEntry): Entry => ({
   id,
   label: title || UNTITLED,
   group: "Pages",
-  look: { is: "page", icon, place },
+  look: { is: "page", icon, isDatabase, place },
   shortcut: null,
   pick: putting("pageLink", () => ({ type: "pageLink", attrs: { pageId: id } })),
 });
@@ -73,6 +74,19 @@ export const askForPage = (editor: Editor): void => {
   editor.chain().insertContent("[[").scrollIntoView().run();
 };
 
+/** The database that the person chooses in a dialog of the app. Whoever gives up is in the text again. */
+export const chosenDatabase = (
+  editor: Editor,
+  { choosing }: DatabasePlaces,
+): Promise<PageId | null> =>
+  new Promise((resolve) => {
+    choosing.set((chosen) => {
+      choosing.set(null);
+      resolve(chosen);
+      if (chosen === null && !editor.isDestroyed) focusText(editor);
+    });
+  });
+
 /** The block of the page that the selection begins in: for a caret in a table, the table. */
 function blockAt({ doc, selection }: EditorState): FlatBlock | null {
   return readBlocks(doc)[indexAt(doc, selection.from)] ?? null;
@@ -85,8 +99,9 @@ function blockAt({ doc, selection }: EditorState): FlatBlock | null {
  */
 export async function addSubpage(
   editor: Editor,
-  make: PageDirectory["createSubpage"],
-  then?: (made: PageId) => void,
+  /** `null`: the person wants none after all. */
+  make: () => Promise<PageId | null>,
+  as: "pageBlock" | "databaseBlock" = "pageBlock",
 ): Promise<void> {
   if (!canEdit(editor)) return;
   const asked = blockAt(editor.state);
@@ -95,9 +110,11 @@ export async function addSubpage(
     // First what puts the block there: without it there would be a page that nothing shows.
     const { putBeside } = await import("./subpageParts");
     const pageId = await make();
-    runAsStep(editor, "subpage", putBeside(from, pageId));
-    then?.(pageId);
+    if (pageId !== null) runAsStep(editor, "subpage", putBeside(from, pageId, as));
   } catch {
-    showToast({ title: "The page could not be made", tone: "danger" });
+    showToast({
+      title: as === "pageBlock" ? "The page could not be made" : "The database could not be made",
+      tone: "danger",
+    });
   }
 }
