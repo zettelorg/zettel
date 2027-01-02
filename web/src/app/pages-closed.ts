@@ -1,5 +1,5 @@
 import { request } from "@/api/request";
-import { askBeforeTakingOver, closeAllBodies, KeptOpen } from "@/editor";
+import { askBefore, closeAllBodies, KeptOpen } from "@/editor";
 import { reload } from "@/lib/leave";
 
 import { askTabs } from "./tabs";
@@ -23,6 +23,14 @@ async function wentOn(asked: Promise<void>): Promise<boolean> {
 export const pagesClosed = (): Promise<boolean> => wentOn(closeAllBodies(askTabs));
 
 /**
+ * Whether the person goes on to delete their account: nothing is unsaved in any tab, or they drop it.
+ * Ask before the server is told, because nothing can be saved afterwards. The pages stay open: the
+ * server may refuse.
+ */
+export const mayDeleteAccount = (): Promise<boolean> =>
+  wentOn(askBefore("delete_account", askTabs));
+
+/**
  * Whether somebody else may sign in at this browser: no other tab has anything unsaved of whoever was
  * there before, or the person, told of it, goes on. The other tabs drop it when they hear who is
  * signed in now.
@@ -30,7 +38,7 @@ export const pagesClosed = (): Promise<boolean> => wentOn(closeAllBodies(askTabs
 export async function othersLetGo(): Promise<boolean> {
   takingOver = true;
   try {
-    const went = await wentOn(askBeforeTakingOver(askTabs));
+    const went = await wentOn(askBefore("sign_in", askTabs));
     // Not going on ends in a page that is loaded anew. Until then nothing else takes what is here.
     takingOver = !went;
     return went;

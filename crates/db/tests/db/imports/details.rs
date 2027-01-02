@@ -1,14 +1,15 @@
 //! What the warnings about a note are about: pieces of private notes.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use zettel_api::{
     ImportId, ImportStatus, ImportWarning, ImportedNote, PartOf, WarningCount, WarningDetails,
     WarningText,
 };
-use zettel_db::imports::{NewItem, ReadNote};
+use zettel_db::imports::{ImportStage, NewItem, ReadNote};
 use zettel_test_support::fixtures::Actor;
 
 use super::support::{Stage, note, read_note};
+use crate::support::session;
 
 const REMOVED: ImportWarning = ImportWarning::LinkRemoved;
 
@@ -117,5 +118,49 @@ async fn an_import_keeps_only_so_many() -> Result<()> {
         "{}",
         report.record_mib
     );
+    stage.end().await
+}
+
+/// They import something, and then something else, and delete their account while that is being made.
+#[tokio::test]
+async fn nothing_is_kept_for_somebody_whose_account_is_deleted() -> Result<()> {
+    let stage = Stage::new().await?;
+    let member = &stage.world.a.member;
+    for (id, is_over) in [("a", true), ("b", false)] {
+        let items = [note(0, id, None)];
+        let read = [lacks(&items[0], 1, &["file:///secret"])];
+        let import = stage.ready_from(member, (&items, &read), &[]).await?;
+        if is_over {
+            stage.run(member, import, &items).await?;
+        } else {
+            stage.started(member, import).await?;
+        }
+    }
+    let kept =
+        "SELECT source_id FROM import_items WHERE raw IS NOT NULL AND details <> '[]' ORDER BY 1";
+    assert_eq!(stage.texts(kept).await?, ["a", "b"]);
+    let made = stage.imported().await?;
+    let root = session(&stage.db, &stage.world.instance_admin).await?;
+    let root = root
+        .and_then(|it| it.instance_admin())
+        .context("no admin")?;
+    stage.db.delete_user(&root, member.id).await?;
+    stage.db.clean_up_dropped().await;
+    let states = "SELECT status FROM imports ORDER BY created_at";
+    assert_eq!(stage.texts(states).await?, ["done", "cancelled"]);
+    let counted = "SELECT coalesce(sum(record_bytes), 0)::text FROM imports";
+    assert_eq!(stage.texts(counted).await?, ["0"]);
+
+    // As the worker does.
+    while let Some(job) = stage.db.claim_import(&stage.writer).await? {
+        let _step = if matches!(job.stage, ImportStage::Clearing) {
+            stage.db.clear_import_record(&job).await?
+        } else {
+            stage.db.leave_it_at_that(&job).await?
+        };
+    }
+    let left = "SELECT source_id FROM import_items WHERE raw IS NOT NULL OR details <> '[]'";
+    assert!(stage.texts(left).await?.is_empty());
+    assert_eq!(stage.imported().await?, made, "the pages stay");
     stage.end().await
 }

@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import { signOut } from "@/app/session";
+import { leaveBrowser } from "@/app/session";
 import { refusals, settle, useChange } from "@/features/settings";
 
 /** What becomes of the person's workspaces if they delete their account now. */
@@ -35,7 +35,7 @@ export function useDeleteMe() {
     unknown: () => "We don't know if your account was deleted.",
     look: "The server did not say. Reload the page: if you have to sign in and cannot, it was.",
     known: () => deletionRefusals,
-    done: signOut,
+    done: leaveBrowser,
     settled: (_nothing, error) =>
       error === null ? undefined : settle(client, error, keys.ownDeletion),
   });

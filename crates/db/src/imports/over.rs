@@ -15,6 +15,9 @@ use crate::{Db, DbError, Refusal, Scope};
 /// How long a report waits for somebody to act on it.
 pub(super) const WAITS: Duration = Duration::from_hours(7 * 24);
 
+/// The states of an import that is not over.
+pub(super) const NOT_OVER: [&str; 4] = ["uploading", "analysing", "ready", "importing"];
+
 /// How long to wait for a database that is gone.
 const TRY_AGAIN: Duration = Duration::from_secs(1);
 
@@ -59,7 +62,7 @@ impl ImportJob {
     }
 }
 
-async fn end(
+pub(super) async fn end(
     conn: &mut PgConnection,
     which: Which<'_>,
     fate: Fate<'_>,
@@ -200,7 +203,7 @@ impl Db {
         let which = Which {
             workspace: scope.workspace_id(),
             import,
-            from: &["uploading", "analysing", "ready", "importing"],
+            from: &NOT_OVER,
             taken_by: None,
         };
         // One that is over is cancelled as much as it can be.

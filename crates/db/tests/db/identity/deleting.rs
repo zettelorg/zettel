@@ -371,3 +371,56 @@ async fn the_only_owner_leaves_once_there_is_another() -> Result<()> {
     assert!(found(&test_db, still, &owner).await?.is_empty());
     test_db.close().await
 }
+
+/// Leaves `owner` as the only one in this workspace.
+async fn alone(test_db: &TestDb, workspace: &Fixture) -> Result<()> {
+    let sql = "DELETE FROM memberships WHERE workspace_id = $1::uuid AND user_id <> $2::uuid";
+    let (id, owner) = (workspace.id.0.to_string(), workspace.owner.id.0.to_string());
+    test_db.run(sql, &[&id, &owner]).await?;
+    Ok(())
+}
+
+const LEFT: &str = "SELECT slug FROM workspaces WHERE deleted_at IS NULL AND $1 = '' ORDER BY 1";
+
+/// Somebody is let in four weeks after the workspace was left, and deletes their account as well.
+#[tokio::test]
+async fn whoever_goes_last_has_their_own_month() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    alone(&test_db, &world.a).await?;
+    delete(&db, &world, &world.a.owner).await?;
+    for sql in [
+        "UPDATE workspaces SET goes_at = goes_at - interval '28 days' WHERE goes_at IS NOT NULL",
+        "UPDATE users SET deleted_at = deleted_at - interval '28 days' WHERE deleted_at IS NOT NULL",
+    ] {
+        test_db.run(sql, &[]).await?;
+    }
+    let join = "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1::uuid, $2::uuid, 'member')";
+    let (a, late) = (world.a.id.0.to_string(), world.outsider.id.0.to_string());
+    test_db.run(join, &[&a, &late]).await?;
+    delete(&db, &world, &world.outsider).await?;
+    let due =
+        "SELECT (goes_at > now() + interval '29 days')::text FROM workspaces WHERE id = $1::uuid";
+    assert_eq!(found(&test_db, due, &a).await?, ["true"]);
+    // It is set once, and not again each time that somebody looks.
+    let date = "SELECT goes_at::text FROM workspaces WHERE id = $1::uuid";
+    let before = found(&test_db, date, &a).await?;
+    db.clean_up().await;
+    assert_eq!(found(&test_db, date, &a).await?, before);
+    test_db.close().await
+}
+
+/// The one that is due first cannot be ended.
+#[tokio::test]
+async fn a_workspace_that_cannot_be_ended_does_not_hold_up_the_next() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    for workspace in [&world.a, &world.b] {
+        alone(&test_db, workspace).await?;
+        delete(&db, &world, &workspace.owner).await?;
+    }
+    let stuck =
+        "ALTER TABLE workspaces ADD CONSTRAINT stuck CHECK (slug <> 'a' OR deleted_at IS NULL)";
+    test_db.run(stuck, &[]).await?;
+    a_month_later(&test_db, &db).await?;
+    assert_eq!(found(&test_db, LEFT, "").await?, ["a"]);
+    test_db.close().await
+}

@@ -266,7 +266,8 @@ pub struct AuditEntry {
     /// the reader can neither open nor has changed themselves in this entry.
     pub subject: Option<String>,
     /// What `subject` is called now, if it is an account, also one that has left the workspace, a group,
-    /// or a space or page that the reader can open. `null` for everything else, and once it is deleted.
+    /// or a space or page that the reader can open. A deleted account is called `Deleted person`. `null` for everything else,
+    /// and once a group, a space or a page is deleted.
     pub subject_name: Option<String>,
     /// Never holds a page title. `null` also for the name of a space whose `subject` is `null`.
     pub detail: Option<String>,
