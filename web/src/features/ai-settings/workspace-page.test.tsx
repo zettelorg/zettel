@@ -195,6 +195,25 @@ describe("the spaces it may read", () => {
     expect(sent).toEqual([{ assistant: "open" }]);
   });
 
+  it("says where the pages go at once if a model of somebody else reads them for search", async () => {
+    const { user } = open("member", {
+      [SPACES]: () => listOf([mine, team]),
+      "GET /api/workspaces/{workspace_id}/search/meaning": () => ({
+        is_on: true,
+        destination: cloud,
+        model: "bge-m3",
+      }),
+    });
+    await waitFor(async () =>
+      expect(await row("Ana")).toHaveTextContent("Search finds words only"),
+    );
+    expect(await row("Engineering")).not.toHaveTextContent("words only");
+    await user.click(screen.getByRole("button", { name: "Open Ana" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "The text of all its pages also goes to api.example.org at once",
+    );
+  });
+
   it("says before a team space is opened that a page is read for whoever can open that page", async () => {
     const closed: Space = { ...team, assistant: "closed" };
     const { user } = open("owner", { [SPACES]: () => listOf([closed]) });

@@ -33,7 +33,7 @@ pub struct Meanings<K> {
 /// As it is stored. To read it takes the processor a moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredMeaning<K> {
-    made_by: MadeBy,
+    mark: [u8; 16],
     passages: Vec<u8>,
     kind: PhantomData<K>,
 }
@@ -45,15 +45,14 @@ impl<K: Kind> StoredMeaning<K> {
     ///
     /// Fails if it is not what was written.
     pub fn read(&self, now: MadeBy) -> Result<Option<Passages<K>>, Damaged> {
-        let (made_by, passages) = (self.made_by, self.passages.as_slice());
-        Stored { made_by, passages }.read(now)
+        let (mark, passages) = (self.mark, self.passages.as_slice());
+        Stored { mark, passages }.read(now)
     }
 }
 
-fn made_by(stored: &[u8]) -> Result<MadeBy, Damaged> {
-    // The table has no other length.
-    let stored = stored.try_into().map_err(|_error| Damaged::Length)?;
-    Ok(MadeBy::from_stored(stored))
+/// The table has no other length.
+fn mark(stored: &[u8]) -> Result<[u8; 16], Damaged> {
+    stored.try_into().map_err(|_error| Damaged::Length)
 }
 
 /// The columns of a row, as they are in every statement that reads them.
@@ -67,13 +66,13 @@ pub(super) struct StoredRow {
 impl StoredRow {
     /// Nothing if another model than `now` has made it.
     pub(super) fn read(&self, now: MadeBy) -> Result<Option<PagePassages>, Damaged> {
-        let made_by = made_by(&self.made_by)?;
+        let mark = mark(&self.made_by)?;
         let text = Stored {
-            made_by,
+            mark,
             passages: &self.of_text,
         };
         let comments = Stored {
-            made_by,
+            mark,
             passages: &self.of_comments,
         };
         let read = text.read(now)?.zip(comments.read(now)?);
@@ -82,8 +81,8 @@ impl StoredRow {
 
     /// Whether it can be read, whoever has made it.
     pub(super) fn inspect(&self) -> Result<(), Damaged> {
-        let made_by = made_by(&self.made_by)?;
-        let stored = |passages| Stored { made_by, passages };
+        let mark = mark(&self.made_by)?;
+        let stored = |passages| Stored { mark, passages };
         stored(&self.of_text).inspect::<OfText>()?;
         stored(&self.of_comments).inspect::<OfComments>()
     }
@@ -99,26 +98,26 @@ macro_rules! meanings_of {
                SELECT asked.place, asked.id AS page_id, m.bytes
                  FROM unnest($2::uuid[]) WITH ORDINALITY AS asked (id, place)
                 CROSS JOIN LATERAL (
-                  SELECT made_by, octet_length(",
+                  SELECT octet_length(",
             $column,
-            ")::bigint AS bytes FROM page_meaning WHERE workspace_id = $1 AND page_id = asked.id OFFSET 0) m
+            ")::bigint AS bytes FROM page_meaning
+                   WHERE workspace_id = $1 AND page_id = asked.id AND made_by = $3 OFFSET 0) m
                  JOIN pages p ON p.workspace_id = $1 AND p.id = asked.id AND p.trashed_at IS NULL
                  JOIN workspaces w ON w.id = $1 AND w.deleted_at IS NULL
-                WHERE m.made_by = $3
              ), chosen AS MATERIALIZED (
                SELECT place, page_id, sum(bytes) OVER (ORDER BY place) - bytes < $4 AS has_room FROM sized
              )
              SELECT place, page_id, CASE WHEN has_room THEN
                       (SELECT ",
             $column,
-            " FROM page_meaning WHERE workspace_id = $1 AND page_id = chosen.page_id) END
+            " FROM page_meaning WHERE workspace_id = $1 AND page_id = chosen.page_id AND made_by = $3) END
                FROM chosen"
         )
     };
 }
 
 impl Db {
-    /// Stores what a model has made of a page, in place of what there was. Says whether there is such a page: nothing is
+    /// Stores what a model has made of a page, in place of what there was of the same model. Says whether there is such a page: nothing is
     /// stored for one that is in the trash or gone.
     ///
     /// # Errors
@@ -135,8 +134,8 @@ impl Db {
              SELECT p.workspace_id, p.id, $3, $4, $5, $6 FROM pages p
                JOIN workspaces w ON w.id = p.workspace_id AND w.deleted_at IS NULL
               WHERE p.workspace_id = $1 AND p.id = $2 AND p.trashed_at IS NULL
-             ON CONFLICT (workspace_id, page_id) DO UPDATE SET
-                    search_version = excluded.search_version, made_by = excluded.made_by,
+             ON CONFLICT (workspace_id, page_id, made_by) DO UPDATE SET
+                    search_version = excluded.search_version,
                     of_text = excluded.of_text, of_comments = excluded.of_comments",
         )
         .bind(workspace.0)
@@ -267,7 +266,7 @@ impl Db {
         };
         let pages = rows.into_iter().filter_map(|(_, page, passages)| {
             let stored = StoredMeaning {
-                made_by,
+                mark: made_by.to_stored(),
                 passages: passages?,
                 kind: PhantomData,
             };

@@ -10,9 +10,11 @@ use crate::{Cpu, Lane};
 
 /// Where the model comes from.
 #[derive(Debug, Clone)]
-pub enum ModelSource {
+pub(super) enum ModelSource {
     /// `ZETTEL_MEANING_MODEL`.
     Folder(PathBuf),
+    /// There is none, or there is too little memory for it.
+    Nowhere,
     /// A test has one.
     Ready(Arc<dyn Embed>),
 }
@@ -21,6 +23,7 @@ pub enum ModelSource {
 pub(super) async fn open(cpu: &Cpu, source: ModelSource) -> Option<Arc<dyn Embed>> {
     let folder = match source {
         ModelSource::Ready(model) => return Some(model),
+        ModelSource::Nowhere => return None,
         ModelSource::Folder(folder) => folder,
     };
     let place = folder.display().to_string();

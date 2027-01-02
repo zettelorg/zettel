@@ -224,5 +224,9 @@ pub(crate) async fn set_space_assistant(
         .db()
         .set_space_assistant(&scope, space_id, assistant)
         .await?;
+    if let Some(meaning) = state.meaning() {
+        // A model of somebody else reads what is open to the assistant.
+        meaning.look_again(scope.workspace_id());
+    }
     Ok(Json(space))
 }

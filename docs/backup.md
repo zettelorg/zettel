@@ -20,8 +20,8 @@ The backup is made and was read back: /home/ana/zettel/backups/zettel-2026-12-26
 
 If something goes wrong, it says why and makes no file. The older backups stay as they are: by hand it never deletes one.
 
-With [search by meaning](configuration.md#search-by-meaning), which is on in the container image, a backup also has what the model knows of the pages: about 13 MB more for 10,000 pages. After a restore nothing has to be
-read again.
+With [search by meaning](configuration.md#search-by-meaning), which is on in the container image, a backup also has what the model knows of the pages: about 13 MB more for 10,000 pages, and [more with a model of your own](limits.md#search-by-meaning). After a restore nothing has to be
+read again. Which model was chosen is in the backup as well: a server that it is put back onto sends the pages to the same address.
 
 ### Every night
 

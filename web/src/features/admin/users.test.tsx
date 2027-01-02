@@ -21,7 +21,7 @@ import {
 } from "./users-setup";
 
 describe("the pages about the server", () => {
-  it("are Users, Workspaces, Audit log, Single sign-on and Assistant", async () => {
+  it("are Users, Workspaces, Audit log, Single sign-on, Assistant and Search by meaning", async () => {
     serve();
     renderApp(path);
     const nav = await screen.findByRole("navigation", { name: "This server" });
@@ -32,6 +32,7 @@ describe("the pages about the server", () => {
       "Audit log",
       "Single sign-on",
       "Assistant",
+      "Search by meaning",
     ]);
     expect(links[1]).toHaveAttribute("href", "/admin/workspaces");
     expect(links[2]).toHaveAttribute("href", "/admin/audit");

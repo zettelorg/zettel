@@ -5,6 +5,9 @@ delete_assistant_connection      Refused  destroy  no: RefusesTokens  -         
 start_assistant_check            Refused  change   no: RefusesTokens  -              -              -
 list_instance_audit              Refused  read     no: RefusesTokens  -              -              -
 get_preview_use                  Refused  read     no: RefusesTokens  -              -              -
+get_meaning_overview             Refused  read     no: RefusesTokens  -              -              -
+set_meaning_model                Refused  share    no: RefusesTokens  -              -              -
+start_meaning_trial              Refused  change   no: RefusesTokens  -              -              -
 get_sso_overview                 Refused  read     no: RefusesTokens  -              -              -
 list_sso_rules                   Refused  read     no: RefusesTokens  -              -              -
 change_sso_rules                 Refused  share    no: RefusesTokens  -              -              -
@@ -197,6 +200,7 @@ list_public_links                Refused  read     no: RefusesTokens  -         
 set_public_links                 Refused  share    no: RefusesTokens  -              -              -
 list_recent_pages                Read     read     listed             run_read_tool  listed         in a space
 search_pages                     Read     read     core               listed         listed         in a space
+get_meaning_info                 Refused  read     no: RefusesTokens  -              -              -
 rebuild_search                   Admin    change   listed             run_tool       run_tool       -
 get_search_state                 Admin    read     listed             run_read_tool  run_read_tool  -
 list_spaces                      Read     read     listed             run_read_tool  listed         in a space

@@ -4,6 +4,9 @@
 mod chat;
 mod reading;
 mod thoughts;
+mod vectors;
+
+use std::time::Duration;
 
 use reqwest::{RequestBuilder, Response, header};
 use serde::Deserialize;
@@ -79,15 +82,23 @@ impl Compatible {
         if answer.status().is_success() {
             return Ok(answer);
         }
+        let wait = wait(answer.headers());
         // Without its words it is a refusal all the same.
         let words = read(answer, REFUSAL).await.unwrap_or_default();
         let words: Value = serde_json::from_slice(&words).unwrap_or_default();
-        Err(Broken::of_status(
-            status,
-            message(&words),
-            self.key.as_ref(),
-        ))
+        Err(Broken {
+            wait,
+            ..Broken::of_status(status, message(&words), self.key.as_ref())
+        })
     }
+}
+
+/// How long it asks to be left alone, in seconds. Nobody who is asked for a text says a date.
+fn wait(headers: &header::HeaderMap) -> Option<Duration> {
+    let seconds = headers.get(header::RETRY_AFTER)?.to_str().ok()?;
+    Some(Duration::from_secs(u64::from(
+        seconds.trim().parse::<u32>().ok()?,
+    )))
 }
 
 /// The words of a refusal: `{"error": {"message": …}}`, `{"error": …}` or `{"message": …}`.

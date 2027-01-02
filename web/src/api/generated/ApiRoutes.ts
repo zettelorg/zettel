@@ -112,6 +112,10 @@ import type { LoginRequest } from "./LoginRequest";
 import type { MarkdownBody } from "./MarkdownBody";
 import type { MarkdownVersion } from "./MarkdownVersion";
 import type { Me } from "./Me";
+import type { MeaningInfo } from "./MeaningInfo";
+import type { MeaningModelInput } from "./MeaningModelInput";
+import type { MeaningOverview } from "./MeaningOverview";
+import type { MeaningTrialInput } from "./MeaningTrialInput";
 import type { Member } from "./Member";
 import type { MemberList } from "./MemberList";
 import type { MoveColumn } from "./MoveColumn";
@@ -297,6 +301,7 @@ export type ApiRoutes = {
   "GET /api/admin/assistant": { path: null; query: null; body: null; response: AiOverview };
   "GET /api/admin/audit": { path: null; query: { after: AuditEntryId | null; limit?: ListLimit | null }; body: null; response: AuditPage };
   "GET /api/admin/link-previews": { path: null; query: null; body: null; response: LinkPreviewUse };
+  "GET /api/admin/meaning": { path: null; query: null; body: null; response: MeaningOverview };
   "GET /api/admin/sso": { path: null; query: null; body: null; response: SsoOverview };
   "GET /api/admin/sso/rules": { path: null; query: null; body: null; response: SsoRuleList };
   "GET /api/admin/sso/scim": { path: null; query: null; body: null; response: ScimSettings };
@@ -365,6 +370,7 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/properties/{property_id}": { path: { workspace_id: WorkspaceId; property_id: PropertyId }; query: null; body: null; response: PropertyDetails };
   "GET /api/workspaces/{workspace_id}/public-links": { path: { workspace_id: WorkspaceId }; query: { after: PublicLinkId | null; limit?: ListLimit | null }; body: null; response: WorkspacePublicLinks };
   "GET /api/workspaces/{workspace_id}/recent": { path: { workspace_id: WorkspaceId }; query: { after: RecentCursor | null; limit?: ListLimit | null }; body: null; response: RecentPageList };
+  "GET /api/workspaces/{workspace_id}/search/meaning": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: MeaningInfo };
   "GET /api/workspaces/{workspace_id}/search/state": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: SearchIndexInfo };
   "GET /api/workspaces/{workspace_id}/spaces": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: SpaceList };
   "GET /api/workspaces/{workspace_id}/spaces/{space_id}/access": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: null; response: SpaceSharing };
@@ -396,6 +402,7 @@ export type ApiRoutes = {
   "PATCH /api/workspaces/{workspace_id}/tags/{tag_id}": { path: { workspace_id: WorkspaceId; tag_id: TagId }; query: null; body: ChangeTag; response: Tag };
   "POST /api/admin/assistant/connections": { path: null; query: null; body: AiConnectionInput; response: AiConnection };
   "POST /api/admin/assistant/connections/{connection_id}/check": { path: { connection_id: AiConnectionId }; query: null; body: AiCheckInput; response: null };
+  "POST /api/admin/meaning/trial": { path: null; query: null; body: MeaningTrialInput; response: MeaningOverview };
   "POST /api/admin/sso/rules": { path: null; query: null; body: ChangeSsoRules; response: null };
   "POST /api/admin/sso/rules/preview": { path: null; query: null; body: SsoRuleEdit; response: SsoRulePreview };
   "POST /api/admin/sso/scim/held": { path: null; query: null; body: DecideScimHeld; response: null };
@@ -465,6 +472,7 @@ export type ApiRoutes = {
   "POST /api/workspaces/{workspace_id}/tokens": { path: { workspace_id: WorkspaceId }; query: null; body: NewApiToken; response: CreatedApiToken };
   "POST /api/workspaces/{workspace_id}/trash": { path: { workspace_id: WorkspaceId }; query: null; body: TrashPages; response: TrashedPages };
   "PUT /api/admin/assistant/connections/{connection_id}": { path: { connection_id: AiConnectionId }; query: null; body: AiConnectionInput; response: AiConnection };
+  "PUT /api/admin/meaning": { path: null; query: null; body: MeaningModelInput; response: MeaningOverview };
   "PUT /api/me/password": { path: null; query: null; body: ChangePassword; response: null };
   "PUT /api/workspaces/{workspace_id}/assistant/agreement": { path: { workspace_id: WorkspaceId }; query: null; body: AiAgreementInput; response: null };
   "PUT /api/workspaces/{workspace_id}/assistant/settings": { path: { workspace_id: WorkspaceId }; query: null; body: AiSettingsInput; response: null };

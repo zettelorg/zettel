@@ -1,11 +1,12 @@
 //! A provider of language models for tests, on a free port of 127.0.0.1. No model is behind it.
 //!
-//! It speaks the Messages API of Anthropic and chat completions, asks for its key like a real one, and writes down
+//! It speaks the Messages API of Anthropic, chat completions and `/embeddings`, asks for its key like a real one, and writes down
 //! what it gets. Offered tools that find and read pages, it searches for what it was asked, reads the first page that
 //! was found, asks it for its rows if it is a database, and answers with the beginning of what it got, unless a [script](MockModels::script) says something else. Told to [misbehave](MockModels::misbehave), it does so with every answer from then on.
 
 mod answers;
 mod reads;
+mod vectors;
 
 use std::collections::VecDeque;
 use std::net::SocketAddr;
@@ -23,6 +24,10 @@ use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
+use crate::answers::Asked;
+use crate::vectors::Meaning;
+pub use crate::vectors::Spoiled;
+
 /// The key that it asks for.
 pub const KEY: &str = "sk-made-up-for-tests-0123456789";
 
@@ -32,6 +37,10 @@ pub const MODEL: &str = "made-up-large";
 pub const WITHOUT_TOOLS: &str = "made-up-small";
 /// One that forgets the beginning of a long text, and does not say so.
 pub const FORGETFUL: &str = "made-up-forgetful";
+/// The one that says what a text means, as numbers. It is in no list of its models.
+pub const MEANING: &str = "made-up-meaning";
+/// So many numbers it gives for a text.
+pub const NUMBERS: usize = 256;
 
 /// One request that it got.
 #[derive(Debug, Clone)]
@@ -92,6 +101,7 @@ struct Shared {
     script: Mutex<VecDeque<Step>>,
     door: Mutex<Option<Arc<Semaphore>>>,
     held: AtomicUsize,
+    meaning: Mutex<Meaning>,
 }
 
 /// A running provider. Dropping it stops it.
@@ -133,6 +143,7 @@ impl MockModels {
             script: Mutex::default(),
             door: Mutex::default(),
             held: AtomicUsize::new(0),
+            meaning: Mutex::default(),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.context("no port")?;
         let address = listener.local_addr()?;
@@ -168,6 +179,37 @@ impl MockModels {
     /// last one it goes by itself again.
     pub fn script(&self, steps: impl IntoIterator<Item = Step>) {
         lock(&self.shared.script).extend(steps);
+    }
+
+    /// From now on [`MEANING`] gives so many numbers for a text, as another model would.
+    pub fn give_numbers(&self, size: usize) {
+        lock(&self.shared.meaning).size = size;
+    }
+
+    /// From now on [`MEANING`] reads so many words of a text, and leaves out the rest without a word about it.
+    pub fn read_words(&self, words: usize) {
+        lock(&self.shared.meaning).reads = words;
+    }
+
+    /// These words mean the same to [`MEANING`].
+    pub fn mean_the_same(&self, words: &[&str]) {
+        lock(&self.shared.meaning).mean_the_same(words);
+    }
+
+    /// Behind the name [`MEANING`] is another model from now on, which gives as many numbers.
+    pub fn exchange(&self) {
+        lock(&self.shared.meaning).series += 1;
+    }
+
+    /// From now on [`MEANING`] gives numbers in which no text has anything in common with another one.
+    pub fn mean_nothing(&self) {
+        lock(&self.shared.meaning).is_senseless = true;
+    }
+
+    /// What [`MEANING`] does from now on with whatever is sent together with a text with this word. `None`: nothing of its own.
+    pub fn spoil(&self, how: Option<(&str, Spoiled)>) {
+        let how = how.map(|(word, how)| (word.to_owned(), how));
+        lock(&self.shared.meaning).spoiled = how;
     }
 
     /// From now on it writes down what it is asked, and answers only when it is [let go](MockModels::let_go).
@@ -221,6 +263,12 @@ async fn answer(State(shared): State<Arc<Shared>>, request: Request) -> Response
         shared.held.fetch_sub(1, Ordering::SeqCst);
     }
     let how = lock(&shared.misbehaviour).clone();
+    let meaning = lock(&shared.meaning).clone();
     let step = || lock(&shared.script).pop_front();
-    answers::answer(&route, &parts.headers, &body, shared.needs_key, how, step).await
+    let asked = Asked {
+        route: &route,
+        headers: &parts.headers,
+        body: &body,
+    };
+    answers::answer(asked, shared.needs_key, how, &meaning, step).await
 }

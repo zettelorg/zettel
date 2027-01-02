@@ -5,16 +5,16 @@ use std::collections::HashSet;
 use anyhow::{Context as _, Result};
 use zettel_api::PageId;
 use zettel_db::Walk;
-use zettel_db::meaning::{NewMeaning, PageToRead};
+use zettel_db::meaning::{NewMeaning, PageToRead, ReadSpaces};
 use zettel_meaning::{
-    CutPiece, MadeBy, OfText, PagePassages, Passage, PassageVector, Passages, cut_page,
+    CutPiece, MadeBy, OfText, PagePassages, PassageVector, Passages, Size, cut_page,
 };
 use zettel_test_support::fixtures::{Bodies, Comments, Tree, paragraph, words};
 
 use crate::tree::support::Stage;
 
 fn made_by(model: &str) -> MadeBy {
-    MadeBy::model(&[model])
+    MadeBy::model(Size::BUILT_IN, &[model])
 }
 
 /// What a model could have made of a page.
@@ -29,11 +29,12 @@ fn passages(page: &PageToRead) -> PagePassages {
 
 fn made_of<K: Copy>(pieces: &[CutPiece<K>]) -> Passages<K> {
     let numbers: Vec<f32> = (0_u16..384).map(|n| f32::from(n % 7) - 3.0).collect();
-    let passages = pieces.iter().map(|piece| Passage {
-        hash: piece.hash,
-        vector: PassageVector::of(&numbers).unwrap(),
-    });
-    Passages(passages.collect())
+    let mut passages = Passages::none(made_by("one"));
+    let vector = PassageVector::of(made_by("one"), &numbers).unwrap();
+    for piece in pieces {
+        passages.push(piece.hash, &vector).unwrap();
+    }
+    passages
 }
 
 struct Library {
@@ -50,7 +51,11 @@ impl Library {
     async fn unread(&self, model: &str) -> Result<Vec<PageId>> {
         let db = &self.stage.db;
         Ok(db
-            .pages_without_meaning(self.stage.world.a.id, made_by(model), 1_000)
+            .pages_without_meaning(
+                self.stage.world.a.id,
+                (made_by(model), ReadSpaces::All),
+                1_000,
+            )
             .await?)
     }
 
@@ -67,7 +72,11 @@ impl Library {
 
     async fn to_read(&self, page: PageId) -> Result<PageToRead> {
         let db = &self.stage.db;
-        let read = db.page_to_read(self.stage.world.a.id, page, made_by("one"));
+        let read = db.page_to_read(
+            self.stage.world.a.id,
+            page,
+            (made_by("one"), ReadSpaces::All),
+        );
         read.await?.context("no such page")
     }
 
@@ -128,7 +137,8 @@ async fn a_model_reads_each_page_once_and_again_when_it_is_another() -> Result<(
     let unread = library.unread("one").await?;
     assert_eq!(unread.first(), Some(&page), "the last edited comes first");
     assert!(!unread.contains(&stage.pages.trashed));
-    let newest = db.pages_without_meaning(a.id, made_by("one"), 1).await?;
+    let reader = (made_by("one"), ReadSpaces::All);
+    let newest = db.pages_without_meaning(a.id, reader, 1).await?;
     assert_eq!(newest, [page]);
 
     let read = library.to_read(page).await?;
@@ -141,7 +151,7 @@ async fn a_model_reads_each_page_once_and_again_when_it_is_another() -> Result<(
     assert_eq!(read.comments, ["It is on the hook.", "Who has the key?"]);
 
     let passages = library.read(page).await?;
-    assert_eq!((passages.text.0.len(), passages.comments.0.len()), (1, 2));
+    assert_eq!((passages.text.len(), passages.comments.len()), (1, 2));
     assert!(!library.unread("one").await?.contains(&page));
     assert!(library.unread("another").await?.contains(&page));
     let read = library.to_read(page).await?;
@@ -170,7 +180,11 @@ async fn nothing_is_known_of_a_page_that_is_gone() -> Result<()> {
     let passages = library.read(page).await?;
     let read = library.to_read(page).await?;
     db.trash_page(&stage.owner, page).await?;
-    assert!(db.page_to_read(a, page, made_by("one")).await?.is_none());
+    assert!(
+        db.page_to_read(a, page, (made_by("one"), ReadSpaces::All))
+            .await?
+            .is_none()
+    );
     assert_eq!(library.texts(&[page], "one").await?, []);
     let new = NewMeaning {
         version: read.version,
@@ -307,7 +321,9 @@ async fn whatever_the_disk_has_lost_is_named_and_the_others_are_looked_at() -> R
     let damaged = library.damaged().await?;
     let set = |pages: &[PageId]| pages.iter().copied().collect::<HashSet<_>>();
     assert_eq!(set(&damaged), set(&lost));
-    let read = db.page_to_read(a, lost[0], made_by("one")).await?;
+    let read = db
+        .page_to_read(a, lost[0], (made_by("one"), ReadSpaces::All))
+        .await?;
     assert!(read.is_some_and(|read| read.before.is_none() && !read.is_read));
     library.stage.close().await
 }

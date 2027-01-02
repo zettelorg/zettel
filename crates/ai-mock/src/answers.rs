@@ -10,6 +10,7 @@ use futures_util::{StreamExt as _, stream};
 use serde_json::{Value, json};
 
 use crate::reads::next_step;
+use crate::vectors::{self, Meaning};
 use crate::{FORGETFUL, KEY, MODEL, Misbehaviour, Step, WITHOUT_TOOLS};
 
 /// What it says when nothing else is asked for.
@@ -25,12 +26,22 @@ enum Speaks {
     Compatible,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Asked<'a> {
+    pub(crate) route: &'a str,
+    pub(crate) headers: &'a HeaderMap,
+    pub(crate) body: &'a Value,
+}
+
 pub(crate) async fn answer(
-    route: &str,
-    headers: &HeaderMap,
-    body: &Value,
+    Asked {
+        route,
+        headers,
+        body,
+    }: Asked<'_>,
     needs_key: bool,
     how: Option<Misbehaviour>,
+    meaning: &Meaning,
     step: impl FnOnce() -> Option<Step>,
 ) -> Response {
     let sent = headers.get(header::AUTHORIZATION);
@@ -49,6 +60,7 @@ pub(crate) async fn answer(
     }
     let speaks = match route {
         "GET /v1/models" => return models(headers),
+        "POST /v1/embeddings" => return vectors::answer(body, meaning, how.as_ref()).await,
         "POST /v1/messages" => Speaks::Claude,
         "POST /v1/chat/completions" => Speaks::Compatible,
         _ => return refusal(StatusCode::NOT_FOUND, "there is nothing here"),
@@ -103,7 +115,13 @@ async fn refused(how: &Misbehaviour, sent: &str) -> Option<Response> {
         Misbehaviour::Hang => std::future::pending().await,
         Misbehaviour::Refuse(status) => {
             let status = StatusCode::from_u16(*status).unwrap_or(StatusCode::IM_A_TEAPOT);
-            Some(refusal(status, &format!("not with the key {sent}")))
+            let refusal = refusal(status, &format!("not with the key {sent}"));
+            let busy = status == StatusCode::TOO_MANY_REQUESTS;
+            Some(if busy {
+                ([(header::RETRY_AFTER, "7")], refusal).into_response()
+            } else {
+                refusal
+            })
         }
         Misbehaviour::Redirect(to) => {
             let to = [(header::LOCATION, to.clone())];
@@ -120,7 +138,7 @@ async fn refused(how: &Misbehaviour, sent: &str) -> Option<Response> {
     }
 }
 
-fn refusal(status: StatusCode, message: &str) -> Response {
+pub(crate) fn refusal(status: StatusCode, message: &str) -> Response {
     let error = json!({ "type": "invalid_request_error", "message": message });
     (status, Json(json!({ "type": "error", "error": error }))).into_response()
 }
@@ -202,7 +220,7 @@ fn streamed(speaks: Speaks, step: &Step, how: Option<Misbehaviour>) -> Response 
     ([(header::CONTENT_TYPE, "text/event-stream")], body).into_response()
 }
 
-fn endless(first: String, more: String) -> Body {
+pub(crate) fn endless(first: String, more: String) -> Body {
     let pieces = stream::unfold(Some(first), move |next| {
         let more = more.clone();
         async move {

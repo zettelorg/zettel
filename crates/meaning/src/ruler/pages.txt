@@ -1,0 +1,281 @@
+Made-up pages, with questions that one of them answers and questions that none does. `ruler` finds out with them how near is
+near for a model. They were written for that alone, and no page or question of a test or a measurement is among them.
+
+A page begins with "= " and its language and title, a heading with "# ". "? " is a question that the page answers, mostly
+without its words. After "= nothing" come the questions that no page answers, first the English ones.
+
+= en The boiler in the cellar
+The boiler is a gas condensing model from 2016. It stands behind the shelves in the cellar, and the manual hangs beside it in a plastic sleeve.
+# When the radiators stay cold
+Look at the pressure first. The needle has to stand between 1 and 2 bar. If it is lower, open the black tap under the boiler slowly until it is right, and close it again.
+# Yearly service
+The technician comes in September. Ask for the same one as last time, he knows that the flap sticks.
+? the heating does not work what now
+? when is the furnace looked after
+
+= en Packing for the mountains
+We always forget the same three things: a headlamp, blister plasters and the key for the roof box.
+Everybody carries their own sleeping bag liner, two pairs of wool socks and a rain jacket. The hut has blankets, so no sleeping bags. Cash, because there is no signal for cards up there. One litre and a half to drink for each person, the spring above the hut can be dry in August.
+? what should I take along for hiking
+? can I pay by card at the cabin
+
+= en How we review each other's code
+Every change gets one pair of eyes that did not write it. Small changes are read on the same day, large ones are cut into pieces first.
+# What we look for
+Whether it does what it says, whether a test would notice if it broke, and whether somebody new would understand it in a year. Style is the formatter's business and nobody writes a word about it.
+# When two people do not agree
+Talk, do not type. After ten minutes the one who has to maintain it decides.
+? who settles a dispute about a pull request
+
+= en Sourdough, the patient way
+Feed the starter in the evening: 50 g of it, 50 g water, 50 g rye flour. In the morning it has doubled.
+Mix 400 g wheat flour with 280 g water and wait an hour, then work in the starter and 9 g salt. Fold it every half hour, four times. Let it stand in the fridge overnight.
+Bake in a hot iron pot, 25 minutes with the lid and 20 without. It is done when it sounds hollow from below.
+? baking bread without yeast
+? how long does the loaf stay in the oven
+
+= en Lending the car to friends
+The insurance covers anybody over 23 with a licence for more than two years. For everybody else call the broker first, it costs a few pounds for a weekend.
+Fuel it up before you bring it back. The parking permit lies in the glove box and is good for zone C only. Scratches happen: tell us, and we will not be angry.
+? may my 19 year old nephew drive our vehicle
+
+= en Notes from the parents' evening
+Mrs. Lindqvist is the new class teacher. She would like to be called before eight if a child stays at home.
+The trip to the seaside is in the last week of May and costs 180 a head. Whoever cannot pay that talks to the office, there is a fund, and nobody hears of it.
+Phones stay in the bag until the last bell.
+? what to do in the morning when my daughter has a fever
+? financial help for the school journey
+
+= en Backups of the home server
+A snapshot is made every night at two and kept for thirty days. On Sundays a full copy goes to the drive at my sister's house.
+# Bringing something back
+Mount the newest snapshot read only, copy the folder out, and never restore over the live one. We practised that in March, and it took forty minutes for everything.
+? I deleted a directory by accident
+? where is the offsite copy
+
+= en The allotment in winter
+Cover the beds with leaves, a hand deep, and lay branches on them so that they do not blow away. Drain the water butt and turn it over. The tap at the gate is shut off by the club in November.
+Garlic goes into the ground before the first frost. Everything else waits. Sharpen the spade, oil the handles, and hang the tools where the mice do not get at the twine.
+? protecting soil from frost
+? what can still be planted late in the year
+
+= en Onboarding, first week
+Monday: laptop, badge, and lunch with the whole team. Accounts are made by IT the Friday before. If one is missing, write to the help desk and not to the person beside you.
+By Wednesday you have shipped something tiny, a typo is enough. It shows you the way from your desk to production. On Friday we sit together for half an hour and you tell us what was confusing.
+? new colleague starts what happens on the first days
+? somebody cannot log in to the company systems
+
+= en Grandmother's hip operation
+The surgery is on the 14th at half past seven, and nothing to eat from midnight on. She stays for five days and then goes to rehabilitation for three weeks.
+Her tablets are in the blue box, sorted by day. The thinner for the blood is stopped a week before, the doctor has written that down. Visiting is from two to seven, two people at a time.
+? when may we see granny in hospital
+? which medicine must she not take before the procedure
+
+= en Choosing a mattress
+We lay on eleven of them in two shops. Hard is not healthy by itself: if your shoulder sinks in and your back stays straight, it is right for you.
+Foam is warm and quiet. Springs are cooler and one hears the neighbour turn. Both shops take it back within a hundred nights. Do not buy the one in the offer, it is a cover with a new name.
+? I wake up with a sore back
+
+= en Minutes of the budget round
+Travel was cut by a third, and training was left as it is. The new machine is bought in the third quarter and not before, because the grant is paid out in July.
+Marketing asked for 40,000 and got 25,000. Everybody hands in their forecast by the tenth of the month, in the sheet and not by mail.
+? are courses still paid for
+? deadline for the monthly estimate
+
+= en Moving to the new flat
+# Four weeks before
+Tell the electricity supplier, the post, the bank and the registry. The van is booked for Saturday at eight, and we have it until six.
+# On the day
+Books go into small boxes, or nobody can lift them. The sofa does not fit through the stairwell: it goes over the balcony, with the strap that Omar brings. Keys are handed over at five, and the meter is photographed before that.
+? changing my address which companies need to know
+? how do we get the couch upstairs
+
+= en A cat comes to live with us
+For the first days one room is enough, with a box to hide in. Do not pull her out. She comes when she is ready, mostly at night.
+Food twice a day, always at the same place and far away from the litter. Plants that are poison for her: lilies, ivy, and the thing on the kitchen sill. The vet wants to see her after two weeks for the second jab.
+? which flowers are dangerous for pets
+? shy kitten under the bed
+
+= en Quiet hours and the neighbours
+The house rules say ten in the evening until seven, and one till three in the afternoon. The family below has a baby, so no drilling on weekends.
+If a party gets late, put a note on the door two days earlier with a phone number. That has worked each time. Nobody ever called, and two of them came upstairs for a drink.
+? until what time can I play loud music
+
+= en Renting out the holiday cottage
+Guests get the code for the key safe one day before they come, and it is changed after every stay. The cleaner needs four hours, so arrival is from three in the afternoon.
+Dogs are fine, two at most. What is broken is paid from the deposit, and we say so within a week. In winter the water is turned off when nobody is there for more than three nights.
+? are animals allowed for visitors
+? how do holidaymakers get into the house
+
+= en The release went wrong
+At 14:10 the new version went out, and at 14:16 the first orders failed. We went back at 14:31. 212 customers saw an error, and none was charged twice.
+# Why
+A column was renamed in one step. The old program was still running while the table had changed already.
+# From now on
+Add first, move over, take away later. Never rename while two versions are alive.
+? outage of the shop cause
+? safe way to change the database schema
+
+= en Learning to swim as an adult
+Lessons are on Tuesday evenings in the small pool, with six people at most. Nobody laughs, everybody there was once afraid of the deep end.
+First one learns to breathe out under water, then to float. Strokes come only in the fourth lesson. Goggles help more than anything else.
+? course for people who never learned to stay above water
+
+= de Urlaubsantrag und Vertretung
+Wer frei haben möchte, trägt das spätestens drei Wochen vorher im Kalender ein und fragt die Kollegin, die übernimmt, selbst. Erst danach genehmigt es die Leitung.
+Resttage verfallen Ende März. Zwischen Weihnachten und Neujahr ist zu, dafür werden zwei Tage abgezogen.
+? wie melde ich meine Ferien an
+? bis wann muss ich alte freie Tage nehmen
+
+= de Die Waschmaschine schleudert nicht
+Meistens ist das Sieb unten rechts voll. Flaches Gefäß darunter, langsam aufdrehen, es kommt ein Liter Wasser. Münzen, Haarnadeln, einmal ein Legostein.
+Hilft das nicht: weniger hineintun. Ein einzelner schwerer Teppich bringt sie aus dem Gleichgewicht, und dann bricht sie ab.
+Die Rechnung liegt im Ordner "Küche", Garantie bis 2028.
+? Wäsche kommt tropfnass aus der Trommel
+? wie lange bekommen wir das Gerät kostenlos repariert
+
+= de Protokoll der Eigentümerversammlung
+Das Dach wird im Frühjahr gedeckt, zwei Angebote liegen vor, das günstigere über 38.000 Euro wurde angenommen. Jede Wohnung zahlt nach Anteil, fällig am 1. April.
+Der Aufzug bekommt eine neue Steuerung. Fahrräder im Hausflur werden ab sofort entfernt, im Keller gibt es dafür einen Raum.
+? was kostet die Sanierung oben am Haus
+? wo darf ich mein Rad abstellen
+
+= de Kartoffelsuppe wie früher
+Ein Kilo mehlige Kartoffeln, zwei Möhren, ein Stück Sellerie, eine Stange Lauch. Alles klein schneiden und in Butter anschwitzen, mit Brühe aufgießen und vierzig Minuten leise kochen.
+Die Hälfte zerdrücken, nicht pürieren, sonst wird es Kleister. Majoran zum Schluss. Mit Würstchen für die Kinder, mit Kümmel für Opa.
+? warmes Essen aus Gemüse für viele Leute
+
+= de Laufen nach der Verletzung
+Die ersten zwei Wochen nur gehen, eine halbe Stunde am Tag. Dann im Wechsel: eine Minute traben, zwei gehen, zehn Mal. Wenn das Knie am nächsten Morgen dick ist, eine Stufe zurück.
+Die Physiotherapeutin sagt: lieber dreimal kurz als einmal lang. Neue Schuhe nach 700 Kilometern.
+? wieder Sport machen wenn das Gelenk wehtat
+
+= de Ehrenamt bei der Tafel
+Wir holen die Ware ab sieben bei vier Märkten, sortieren bis zehn, und um elf geht die Tür auf. Wer fährt, braucht den Ausweis und eine Belehrung vom Amt, die gilt zwei Jahre.
+Es kommen rund hundertvierzig Haushalte. Keiner muss erklären, warum er da ist. Gesucht wird immer jemand, der arabisch oder ukrainisch spricht.
+? Lebensmittel für arme Menschen verteilen helfen
+
+= de Zugang für die Steuerberaterin
+Belege kommen in den Ordner "Jahr", nach Monaten, als PDF. Papier wird fotografiert und danach ein Jahr aufgehoben.
+Sie sieht nur diesen einen Ordner. Die Erklärung muss Ende Juli beim Finanzamt sein, sie bittet um alles bis Mitte Mai. Fahrten zur Arbeit: 218 Tage, 14 Kilometer.
+? wann brauchen wir die Quittungen fertig
+
+= fr Entretien du vélo
+Nettoyer la chaîne une fois par mois, la sécher, puis une goutte d'huile par maillon. Essuyer ce qui dépasse, sinon elle attire la poussière.
+Les plaquettes se changent quand il reste moins d'un millimètre. Gonfler à 4 bars devant et 4,5 derrière. La clé de huit est dans la sacoche.
+? ma bicyclette grince que faire
+? quelle pression dans les pneus
+
+= fr Réunion avec le propriétaire
+Il accepte de remplacer les fenêtres du salon avant l'hiver, à ses frais. Le loyer augmente de deux pour cent en janvier, comme le prévoit le bail.
+Pour la fuite dans la salle de bains, le plombier passe jeudi entre huit heures et midi. Il faut que quelqu'un soit là.
+? de combien va monter ce que nous payons pour l'appartement
+? l'eau coule du plafond qui vient réparer
+
+= fr Un jardin sur le balcon
+Exposé au sud, il y fait très chaud l'après-midi: thym, romarin, tomates cerises. La menthe dans son propre pot, elle envahit tout.
+Arroser le soir, jamais en plein soleil. Pendant les vacances, une bouteille renversée dans la terre suffit pour cinq jours.
+? comment garder mes plantes en vie quand je pars
+
+= es La alarma de la tienda
+Se conecta sola a las nueve de la noche. Si entras antes de las siete, tienes treinta segundos para marcar el código en el panel junto a la puerta.
+Cuando suena por error, llama a la central y di la palabra acordada, o mandan a la policía y cobran la visita. La palabra la sabe solo quien tiene llave.
+? sonó la sirena sin motivo qué hago
+
+= es Viaje a Oaxaca
+Mejor en noviembre, cuando ya no llueve y todavía hay flores. Desde el aeropuerto hay taxis compartidos, se paga dentro, en la caseta.
+Comer en el mercado, en el pasillo del humo. Llevar calzado cerrado para las ruinas. El mezcal se compra en el pueblo y no en la plaza, cuesta la mitad.
+? cuál es la mejor época para visitar esa ciudad de México
+? cómo llego del avión al hotel
+
+= es Alergia de Mateo
+No puede comer nueces ni nada que las haya tocado. Lleva la inyección en la mochila, en el bolsillo de delante.
+Si se le hinchan los labios: ponerla en el muslo, a través del pantalón, y llamar al 112 aunque mejore. Después avisarnos a nosotros.
+? el niño ha comido frutos secos y le cuesta respirar
+
+= it Il forno della pizzeria di casa
+Scaldare la pietra per un'ora al massimo. L'impasto riposa ventiquattro ore in frigo e due fuori, coperto da un panno umido.
+Poca farina sulla pala, pomodoro crudo, mozzarella asciutta. Quattro minuti e si gira una volta. Se il fondo resta bianco, la pietra era fredda.
+? perché la base non diventa croccante
+
+= it Orari della biblioteca
+Aperta dal martedì al sabato, dalle nove alle diciannove. Si possono tenere cinque libri per un mese e prolungare una volta, anche per telefono.
+Chi perde un volume ne compra uno uguale. Di sopra c'è una sala dove si può studiare in silenzio, con prese e buona luce.
+? posso tenere un romanzo più a lungo
+? dove trovo un posto tranquillo per preparare l'esame
+
+= nl Afspraken over het schoonmaken
+Wie kookt, wast niet af. De badkamer doen we om de beurt, op zondag, en de lijst hangt op de koelkast. Het afval gaat dinsdagavond naar buiten, papier de eerste woensdag.
+Lukt het een keer niet, ruil dan met iemand en schrijf het op. Mopperen mag, maar alleen op zondag.
+? wanneer moet de vuilnis op straat
+
+= pt Como tirar o passaporte
+Marca-se a hora pela internet, e há vagas novas todas as segundas de manhã. Levar o documento antigo e o comprovante de morada. A fotografia é feita lá.
+Demora cinco dias úteis, ou um dia se pagares o dobro. Para crianças têm de ir os dois pais, ou um com a autorização do outro.
+? preciso de papéis para viajar depressa
+
+= pl Kurs pierwszej pomocy
+Najpierw sprawdzić, czy jest bezpiecznie, potem czy człowiek oddycha. Jeśli nie, trzydzieści uciśnięć i dwa oddechy, aż przyjedzie karetka.
+Apteczka wisi w kuchni obok lodówki. Plastry kończą się zawsze pierwsze, kto weźmie ostatni, kupuje nowe.
+? ktoś zemdlał i nie reaguje
+
+= ru Дача осенью
+Слить воду из труб и открыть все краны, иначе зимой их разорвёт. Яблоки сложить в погреб, но не рядом с картошкой.
+Ключ оставить у соседки Веры. Она заходит раз в неделю и звонит, если что-то не так. Мышеловки лежат под крыльцом.
+? кто присматривает за домом когда нас нет
+? как подготовить водопровод к морозам
+
+= ja ごみの出し方
+燃えるごみは月曜と木曜の朝八時まで。前の晩に出すとカラスに荒らされます。瓶と缶は第二水曜日、洗ってから青い箱に入れてください。
+大きな家具は市役所に電話で申し込み、シールを貼って玄関の前に置きます。
+? 古いソファを捨てたい
+? ボトルはいつ回収されますか
+
+= zh 新员工请假办法
+病假当天早上九点以前打电话给组长，三天以上要交医院证明。年假至少提前两周在系统里申请，由部门经理批准。
+加班可以换休息，三个月内用完。结婚有十天，搬家有一天。
+? 今天发烧不能上班怎么办
+? 周末工作能不能补休
+
+= nothing
+? how tall is the tallest lighthouse in the world
+? tuning a grand piano yourself
+? which satellite takes pictures of the rings of Saturn
+? rules of cricket explained
+? password for the guest network
+? how much did we pay for the wedding photographer
+? learning to play the accordion
+? what did the lawyer say about the will
+? knitting pattern for a baby hat
+? results of the football match on Saturday
+? who invented the zip fastener
+? ferry timetable to the islands
+? measurements of the kitchen window
+? how to fold a paper crane
+? history of the Roman aqueducts
+? converting inches to centimetres
+? beekeeping equipment for beginners
+? what is the capital of Mongolia
+? translation of the poem about the raven
+? price of a barrel of oil last spring
+? guitar chords for a campfire song
+? the name of the actor in that submarine film
+? how many calories does chess burn
+? solar eclipse dates
+? blue elephants negotiate with the calendar
+? seven spoons of thunder under the carpet
+= nothing in other languages
+? Trompete lernen mit Zahnspange
+? wer hat den Nobelpreis für Chemie bekommen
+? Fahrplan der Seilbahn
+? Strickanleitung für Socken
+? Hauptstadt von Neuseeland
+? Aquarium einrichten für Anfänger
+? comment jouer aux échecs contre un ordinateur
+? recette du vin chaud de ma tante
+? date de naissance de Molière
+? cuántos anillos tiene Saturno
+? arreglar una guitarra con la cuerda rota
+? come si costruisce un aquilone
+? расписание поездов до Владивостока
+? 富士山の高さは何メートルですか

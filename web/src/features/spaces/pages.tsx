@@ -1,6 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import { Layers, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { meaningQuery } from "@/api/meaning";
 import { makesSpaces, spaceMeans, whoMakesSpaces } from "@/api/spaces";
 import type { Space, SpaceId, UserId, WorkspaceRole } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
@@ -87,9 +89,21 @@ function Tile({ space }: { space: Space }) {
   );
 }
 
+/** What a space is, and that a model of somebody else does not read its pages where one reads the others. */
+function useAboutSpace(): (space: Space) => string {
+  const me = useMe();
+  const { id, role } = useWorkspace();
+  const { data: meaning } = useQuery(meaningQuery(id));
+  const goesOut = meaning?.destination != null;
+  return (space) => {
+    const kind = kindOf(space, me.user_id, role);
+    if (!goesOut || space.assistant === "open") return kind;
+    return `${kind.replace(/\.?$/, ".")} It is closed to the assistant, so search finds words only in it.`;
+  };
+}
+
 /** The spaces of a workspace that the reader can open, and what they may do with each. */
 export function SpacesPage() {
-  const me = useMe();
   const workspace = useWorkspace();
   const spaces = useSpaces();
   const change = useSpaceMove();
@@ -144,6 +158,7 @@ export function SpacesPage() {
     ),
   };
 
+  const aboutSpace = useAboutSpace();
   const columns: Column<Space>[] = [
     {
       id: "name",
@@ -151,7 +166,7 @@ export function SpacesPage() {
       cell: (space) => (
         <span className="flex min-w-0 items-center gap-3">
           <Tile space={space} />
-          <RowTitle title={space.name} detail={kindOf(space, me.user_id, workspace.role)} />
+          <RowTitle title={space.name} detail={aboutSpace(space)} />
         </span>
       ),
     },

@@ -7,7 +7,9 @@ use zettel_api::{PageId, WorkspaceId};
 use zettel_doc::blocks::SearchText;
 use zettel_meaning::{MOST_CHARACTERS, MOST_PIECES, MadeBy, PagePassages};
 
+use super::models::ReadSpaces;
 use super::stored::StoredRow;
+use crate::assistant::is_open;
 use crate::codec::decode;
 use crate::comments::{plain_text, said_in, there};
 use crate::inspect::is_unreadable;
@@ -46,7 +48,8 @@ struct Before {
 }
 
 impl Db {
-    /// A page for this model to read. `None` if it is in the trash, or gone, or its workspace is.
+    /// A page for this model to read. `None` if it is in the trash, or gone, or its workspace is, or in a space that is closed to
+    /// this model.
     ///
     /// # Errors
     ///
@@ -55,20 +58,22 @@ impl Db {
         &self,
         workspace: WorkspaceId,
         page: PageId,
-        made_by: MadeBy,
+        (made_by, spaces): (MadeBy, ReadSpaces),
     ) -> Result<Option<PageToRead>, DbError> {
         let before = sqlx::query_as::<_, Before>(
             "SELECT search_version, made_by, of_text, of_comments FROM page_meaning
-              WHERE workspace_id = $1 AND page_id = $2",
+              WHERE workspace_id = $1 AND page_id = $2 AND made_by = $3",
         )
         .bind(workspace.0)
         .bind(page.0)
+        .bind(made_by.to_stored().to_vec())
         .fetch_optional(&self.pool);
         // Every comment is a piece at least, so there are never more of them than pieces.
         let row = sqlx::query_as(concat!(
             "SELECT p.search_version, p.title, coalesce(left(t.search_text, $3), '') AS text, about.said
                FROM pages p
                JOIN workspaces w ON w.id = p.workspace_id AND w.deleted_at IS NULL
+               JOIN spaces s ON s.workspace_id = p.workspace_id AND s.id = p.space_id
                LEFT JOIN page_projection t ON t.workspace_id = $1 AND t.page_id = p.id
               CROSS JOIN LATERAL (
                 SELECT coalesce(array_agg(last.body ORDER BY last.id DESC), '{}') AS said FROM (
@@ -80,12 +85,15 @@ impl Db {
                    WHERE t.workspace_id = $1 AND t.page_id = p.id AND ",
             there!("t"),
             " ORDER BY c.id DESC LIMIT $4) last) about
-              WHERE p.workspace_id = $1 AND p.id = $2 AND p.trashed_at IS NULL",
+              WHERE p.workspace_id = $1 AND p.id = $2 AND p.trashed_at IS NULL AND ($5 OR ",
+            is_open!("s"),
+            ")"
         ))
         .bind(workspace.0)
         .bind(page.0)
         .bind(decode::<_, i32>(MOST_CHARACTERS)?)
         .bind(decode::<_, i64>(MOST_PIECES)?)
+        .bind(spaces.are_all())
         .fetch_optional(&self.pool);
         // What the disk has lost is as good as nothing: it is made anew.
         let before = before.map(|before| match before.map_err(DbError::from) {

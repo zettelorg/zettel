@@ -14,6 +14,7 @@ use super::reach;
 use super::sealed::SealedKey;
 use super::told::{lock, tell_workspaces, uses_of};
 use crate::codec::decode;
+use crate::meaning::forget_models_of;
 use crate::principal::still_admin;
 use crate::write::{WriteTx, retry};
 use crate::{Actor, Db, DbError, InstanceAdmin, InstanceAudit, Refusal};
@@ -240,7 +241,7 @@ async fn stored(
 }
 
 /// One connection as it is stored, for whoever is about to send something to it.
-pub(super) async fn connection_of(
+pub(crate) async fn connection_of(
     conn: &mut PgConnection,
     id: AiConnectionId,
 ) -> Result<Option<StoredConnection>, DbError> {
@@ -428,6 +429,9 @@ impl Db {
         .execute(tx.conn())
         .await?;
         store_lists(tx.conn(), id, &wanted, is_same).await?;
+        if !is_same {
+            forget_models_of(tx.conn(), id).await?;
+        }
         tell_workspaces(&mut tx, id, used).await?;
         let (name, origin) = (wanted.name, wanted.origin);
         let entry = InstanceAudit::AiConnectionChanged { id, name, origin };
@@ -466,6 +470,7 @@ impl Db {
             return Err(Refusal::NO_AI_CONNECTION.into());
         }
         let used = uses_of(tx.conn(), id).await?;
+        forget_models_of(tx.conn(), id).await?;
         let deleted = "DELETE FROM ai_connections WHERE id = $1 RETURNING name";
         let name: String = sqlx::query_scalar(deleted)
             .bind(id.0)

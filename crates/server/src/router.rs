@@ -55,6 +55,7 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .merge(scim::settings())
         .merge(spaces::routes())
         .merge(assistant::routes())
+        .merge(crate::meaning::routes())
         .merge(pages::routes())
         .merge(sharing::routes())
         .merge(public::routes())

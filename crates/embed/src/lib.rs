@@ -53,7 +53,7 @@ use std::fmt;
 use std::io;
 
 pub use model::{Memory, Model};
-use zettel_meaning::{MadeBy, NoDirection, PassageVector, QueryVector, Said};
+use zettel_meaning::{MadeBy, NoDirection, OfAnotherModel, PassageVector, QueryVector, Said};
 
 /// Something that knows what a text means.
 pub trait Embed: fmt::Debug + Send + Sync {
@@ -93,6 +93,8 @@ pub enum NoVector {
     Failed(String),
     #[error(transparent)]
     NoDirection(#[from] NoDirection),
+    #[error(transparent)]
+    OfAnotherModel(#[from] OfAnotherModel),
 }
 
 /// Why there is no model.

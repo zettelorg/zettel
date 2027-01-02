@@ -67,6 +67,7 @@ mod tests {
         Broken {
             trouble,
             said: Some(said.to_owned()),
+            wait: None,
         }
     }
 

@@ -6,12 +6,17 @@ use std::time::Duration;
 use anyhow::{Context as _, Result};
 use zettel_api::{Block, BlockContent, HeadingLevel, Inline, PageId, RestrictKeep, UserId};
 use zettel_db::{ClientInfo, Db, Scope, SecretHash, SessionSecret};
+use zettel_embed::Embed as _;
 use zettel_embed_mock::MockModel;
+use zettel_meaning::MadeBy;
 use zettel_test_support::fixtures::{Bodies, Comments, PageWorld, Tree, World, paragraph, words};
 use zettel_test_support::{TestDb, until};
 
 use super::queue::{PATIENCE, Patience};
-use super::{Meaning, MeaningRoom, ModelSource, NotUnderstood};
+use super::{
+    Beside, Config, Meaning, MeaningMemory, ModelSource, NotUnderstood, Shared, Sources,
+    WaysForPages,
+};
 use crate::Cpu;
 
 /// So that a page is read as soon as it was changed.
@@ -21,15 +26,20 @@ const IMPATIENT: Patience = Patience {
     ..PATIENCE
 };
 
-struct Stage {
-    test_db: TestDb,
-    world: World,
-    pages: PageWorld,
-    db: Db,
+/// Every model of these tests is the same one, but for what it does.
+fn of_mock() -> MadeBy {
+    MockModel::new().made_by()
+}
+
+pub(super) struct Stage {
+    pub(super) test_db: TestDb,
+    pub(super) world: World,
+    pub(super) pages: PageWorld,
+    pub(super) db: Db,
 }
 
 impl Stage {
-    async fn new() -> Result<Self> {
+    pub(super) async fn new() -> Result<Self> {
         let test_db = TestDb::new().await?;
         let world = World::create(&test_db).await?;
         let pages = PageWorld::create(&test_db, &world.a).await?;
@@ -42,27 +52,32 @@ impl Stage {
         })
     }
 
-    fn meaning(&self) -> Meaning {
-        let room = MeaningRoom::for_tests(16 << 20);
-        Meaning::with(self.db.clone(), Cpu::default(), &room, (IMPATIENT, false))
+    pub(super) fn begin(&self, built_in: ModelSource) -> Meaning {
+        let sources = Sources {
+            built_in,
+            ways: WaysForPages::of(&Config::for_tests()),
+            memory: MeaningMemory::Fixed(16 << 20),
+            beside: Beside::nothing(),
+        };
+        let shared = Shared::new(self.db.clone(), Cpu::default(), sources, (IMPATIENT, false));
+        Meaning::run(shared)
     }
 
     /// A server with this model, which has read all that there is.
-    async fn started(&self, model: &Arc<MockModel>) -> Result<Meaning> {
-        let meaning = self.meaning();
+    pub(super) async fn started(&self, model: &Arc<MockModel>) -> Result<Meaning> {
         let model: Arc<dyn zettel_embed::Embed> = Arc::clone(model) as _;
-        meaning.begin(ModelSource::Ready(model));
+        let meaning = self.begin(ModelSource::Ready(model));
         self.settle(&meaning).await?;
         Ok(meaning)
     }
 
     /// Every live page was read as it is now, by this model, and nothing waits.
-    async fn settle(&self, meaning: &Meaning) -> Result<()> {
-        let behind = "SELECT count(*)::text FROM pages p LEFT JOIN page_meaning m ON m.page_id = p.id
-                       WHERE p.trashed_at IS NULL AND (m.search_version IS DISTINCT FROM p.search_version
-                             OR encode(m.made_by, 'hex') IS DISTINCT FROM $1)";
+    pub(super) async fn settle(&self, meaning: &Meaning) -> Result<()> {
+        let behind = "SELECT count(*)::text FROM pages p
+                        LEFT JOIN page_meaning m ON m.page_id = p.id AND encode(m.made_by, 'hex') = $1
+                       WHERE p.trashed_at IS NULL AND m.search_version IS DISTINCT FROM p.search_version";
         until("every page was read", async || {
-            let model = meaning.shared.model.get();
+            let model = meaning.shared.readers.now();
             let made_by = model.map(|model| format!("{:?}", model.made_by()));
             let made_by = made_by.unwrap_or_default();
             let behind = self.test_db.texts(behind, &[&made_by]).await?;
@@ -84,7 +99,7 @@ impl Stage {
         self.changed(meaning, page).await
     }
 
-    async fn changed(&self, meaning: &Meaning, page: PageId) -> Result<()> {
+    pub(super) async fn changed(&self, meaning: &Meaning, page: PageId) -> Result<()> {
         let change = "UPDATE pages SET search_version = gen_random_uuid() WHERE id = $1::uuid";
         self.test_db.run(change, &[&page.0.to_string()]).await?;
         let shared = &meaning.shared;
@@ -103,16 +118,41 @@ impl Stage {
         Ok(self.db.enter(&caller, self.world.a.id).await?)
     }
 
-    /// How many passages the text of a page has, and what people say about it.
-    async fn counts(&self, meaning: &Meaning, page: PageId) -> Result<(usize, usize)> {
-        let text = meaning.scan(self.world.a.id).texts(&[page]).await?;
-        let comments = meaning.scan(self.world.a.id).comments(&[page]).await?;
-        let text = text[0].as_ref().context("nobody has read it")?;
-        let comments = comments[0].as_ref().context("nobody has read it")?;
-        Ok((text.0.len(), comments.0.len()))
+    /// The same of the model that reads now.
+    pub(super) async fn counts_by(
+        &self,
+        meaning: &Meaning,
+        page: PageId,
+    ) -> Result<(usize, usize)> {
+        let now = meaning.shared.readers.now().context("no model reads")?;
+        self.counts_of(meaning, page, now.made_by()).await
     }
 
-    async fn end(self, meaning: Meaning) -> Result<()> {
+    /// How many passages the text of a page has, and what people say about it.
+    async fn counts(&self, meaning: &Meaning, page: PageId) -> Result<(usize, usize)> {
+        self.counts_of(meaning, page, of_mock()).await
+    }
+
+    async fn counts_of(
+        &self,
+        meaning: &Meaning,
+        page: PageId,
+        made_by: MadeBy,
+    ) -> Result<(usize, usize)> {
+        let text = meaning
+            .scan(self.world.a.id, made_by)
+            .texts(&[page])
+            .await?;
+        let comments = meaning
+            .scan(self.world.a.id, made_by)
+            .comments(&[page])
+            .await?;
+        let text = text[0].as_ref().context("nobody has read it")?;
+        let comments = comments[0].as_ref().context("nobody has read it")?;
+        Ok((text.len(), comments.len()))
+    }
+
+    pub(super) async fn end(self, meaning: Meaning) -> Result<()> {
         meaning.stop().await;
         self.test_db.close().await
     }
@@ -199,14 +239,20 @@ async fn a_piece_that_is_too_long_for_the_model_is_read_in_parts() -> Result<()>
     let meaning = stage.started(&model).await?;
     let text = (0..60).map(|n| format!("word{n} ")).collect::<String>();
     stage.write(&meaning, page, &[paragraph(&text)]).await?;
-    let found = meaning.scan(stage.world.a.id).texts(&[page]).await?;
+    let found = meaning
+        .scan(stage.world.a.id, of_mock())
+        .texts(&[page])
+        .await?;
     let found = found[0].as_ref().context("nobody has read it")?;
-    let first = found.0[0].hash;
-    assert!(found.0.len() >= 4 && found.0.iter().all(|it| it.hash == first));
+    let first = found.hashes().next().context("no passages")?;
+    assert!(found.len() >= 4 && found.hashes().all(|hash| hash == first));
     for word in ["word0", "word33", "word59"] {
-        let asked = meaning.query(UserId::generate(), word.to_owned()).await?;
+        let asked = meaning
+            .query(UserId::generate(), stage.world.a.id, word.to_owned())
+            .await?;
         // This one test compares by itself: whether the word is in there is what it asks.
-        let near = found.0.iter().map(|it| asked.cosine(&it.vector));
+        let near = asked.vector.cosines(found).context("of another model")?;
+        let near = near.map(|(_, cosine)| cosine);
         assert!(near.fold(-1.0, f32::max) > 0.15, "{word} was left out");
     }
     let read = model.passages();
@@ -240,12 +286,18 @@ async fn a_page_that_is_deleted_or_moved_leaves_the_memory() -> Result<()> {
     let pages = [p.child, p.restricted, p.extended];
     let shared = &meaning.shared;
     let has = |page| shared.texts.has(workspace, page) || shared.comments.has(workspace, page);
-    let found = meaning.scan(workspace).texts(&pages).await?;
-    meaning.scan(workspace).comments(&pages).await?;
+    let found = meaning.scan(workspace, of_mock()).texts(&pages).await?;
+    meaning.scan(workspace, of_mock()).comments(&pages).await?;
     assert!(found.iter().all(Option::is_some) && pages.into_iter().all(has));
     stage.db.trash_page(&owner, p.extended).await?;
     until("the deleted page is gone", async || Ok(!has(p.extended))).await?;
-    assert!(meaning.scan(workspace).texts(&[p.extended]).await?[0].is_none());
+    assert!(
+        meaning
+            .scan(workspace, of_mock())
+            .texts(&[p.extended])
+            .await?[0]
+            .is_none()
+    );
     stage
         .db
         .restrict_page(&owner, p.child, RestrictKeep::OnlyMe)
@@ -256,7 +308,7 @@ async fn a_page_that_is_deleted_or_moved_leaves_the_memory() -> Result<()> {
     .await?;
     assert!(has(p.restricted));
     // Whoever can still read it gets it again.
-    assert!(meaning.scan(workspace).texts(&[p.child]).await?[0].is_some());
+    assert!(meaning.scan(workspace, of_mock()).texts(&[p.child]).await?[0].is_some());
     stage.end(meaning).await
 }
 
@@ -283,17 +335,18 @@ async fn whatever_is_damaged_is_made_anew() -> Result<()> {
 #[tokio::test]
 async fn without_a_model_nothing_is_known_and_nothing_is_read() -> Result<()> {
     let stage = Stage::new().await?;
-    let meaning = stage.meaning();
     let nowhere = tempfile::tempdir()?;
-    meaning.begin(ModelSource::Folder(nowhere.path().to_owned()));
+    let meaning = stage.begin(ModelSource::Folder(nowhere.path().to_owned()));
     until("the model cannot be opened", async || Ok(meaning.is_off())).await?;
-    let asked = meaning.query(UserId::generate(), "soup".to_owned()).await;
+    let asked = meaning
+        .query(UserId::generate(), stage.world.a.id, "soup".to_owned())
+        .await;
     assert!(matches!(asked, Err(NotUnderstood::NotReady)), "{asked:?}");
     let found = meaning
-        .scan(stage.world.a.id)
+        .scan(stage.world.a.id, of_mock())
         .texts(&[stage.pages.child])
-        .await;
-    assert!(matches!(found, Err(NotUnderstood::NotReady)), "{found:?}");
+        .await?;
+    assert_eq!(found, [None]);
     meaning.stop().await;
     let stored = stage
         .test_db
@@ -373,8 +426,7 @@ async fn a_page_that_cannot_be_stored_keeps_nobody_waiting() -> Result<()> {
     }
     let keep_out = "INSERT INTO kept_out VALUES ($1::uuid)";
     stage.test_db.run(keep_out, &[&page.0.to_string()]).await?;
-    let meaning = stage.meaning();
-    meaning.begin(ModelSource::Ready(Arc::new(MockModel::new())));
+    let meaning = stage.begin(ModelSource::Ready(Arc::new(MockModel::new())));
     let left = "SELECT id::text FROM pages p WHERE trashed_at IS NULL
                    AND NOT EXISTS (SELECT 1 FROM page_meaning m WHERE m.page_id = p.id)";
     until("all others are read", async || {
@@ -411,8 +463,7 @@ async fn what_the_disk_has_lost_is_in_the_way_of_nothing_else() -> Result<()> {
         let block = if is_beside { 0 } else { 1 };
         stage.test_db.break_block(&table, block).await?;
         let new = tree.page(stage.pages.team.top(), "A new page").await?;
-        let meaning = stage.meaning();
-        meaning.begin(ModelSource::Ready(Arc::new(MockModel::new())));
+        let meaning = stage.begin(ModelSource::Ready(Arc::new(MockModel::new())));
         until("the new page is read", async || {
             Ok(stage.counts(&meaning, new).await.is_ok())
         })
@@ -427,7 +478,7 @@ async fn what_the_disk_has_lost_is_in_the_way_of_nothing_else() -> Result<()> {
         let all: Vec<PageId> = all.collect::<Result<_>>()?;
         let mut known = Vec::new();
         while let Some(left) = all.get(known.len()..).filter(|left| !left.is_empty()) {
-            known.extend(meaning.scan(workspace).texts(left).await?);
+            known.extend(meaning.scan(workspace, of_mock()).texts(left).await?);
         }
         let read = known.iter().flatten().count();
         assert!(read >= 60 && read < all.len(), "{read} of {}", all.len());
@@ -444,13 +495,13 @@ async fn the_second_search_asks_the_database_nothing() -> Result<()> {
     let meaning = stage.started(&Arc::new(MockModel::new())).await?;
     let nobody = PageId::generate();
     let pages = [p.child, nobody, p.restricted, p.extended];
-    let scan = meaning.scan(workspace);
+    let scan = meaning.scan(workspace, of_mock());
     let first = (scan.texts(&pages).await?, scan.comments(&pages).await?);
     let known: Vec<bool> = first.0.iter().map(Option::is_some).collect();
     assert_eq!(known, [true, false, true, true]);
     let away = "ALTER TABLE page_meaning RENAME TO nowhere";
     stage.test_db.run(away, &[]).await?;
-    let scan = meaning.scan(workspace);
+    let scan = meaning.scan(workspace, of_mock());
     assert_eq!(
         (scan.texts(&pages).await?, scan.comments(&pages).await?),
         first
@@ -480,11 +531,12 @@ async fn whoever_asks_a_lot_keeps_nobody_else_waiting() -> Result<()> {
     let model = Arc::new(MockModel::new());
     let meaning = stage.started(&model).await?;
     let (many, one) = (UserId::generate(), UserId::generate());
+    let workspace = stage.world.a.id;
     model.shut();
     let mut asking = tokio::task::JoinSet::new();
     let ask = |asker, asked: &str| {
         let (meaning, asked) = (meaning.clone(), asked.to_owned());
-        async move { (asker, meaning.query(asker, asked).await.is_ok()) }
+        async move { (asker, meaning.query(asker, workspace, asked).await.is_ok()) }
     };
     for _ in 0..6 {
         asking.spawn(ask(many, "a lot"));
@@ -522,12 +574,12 @@ async fn what_is_damaged_and_stays_is_in_nobodys_way() -> Result<()> {
     let damage = "UPDATE page_meaning SET of_text = set_byte(of_text, 30, get_byte(of_text, 30) # 1) WHERE page_id = $1::uuid";
     stage.test_db.run(damage, &[&p.child.0.to_string()]).await?;
     let found = meaning
-        .scan(workspace)
+        .scan(workspace, of_mock())
         .texts(&[p.child, p.extended])
         .await?;
     assert!(found[0].is_none() && found[1].is_some());
     until("it was read again", async || {
-        let found = meaning.scan(workspace).texts(&[p.child]).await?;
+        let found = meaning.scan(workspace, of_mock()).texts(&[p.child]).await?;
         Ok(found[0].is_some())
     })
     .await?;

@@ -48,7 +48,11 @@ impl Call<'_> {
     }
 
     fn endpoint(&self) -> Result<Endpoint, AiTurnFailure> {
-        let way = to_provider(self.assistant, self.on, Reason::Question(self.may));
+        let way = to_provider(
+            self.assistant.vault.as_ref(),
+            self.on,
+            Reason::Question(self.may),
+        );
         way.map_err(|why| match why {
             NoWay::KeyClosed => AiTurnFailure::KeyRefused,
             NoWay::NoAddress(_) => AiTurnFailure::NotReached,

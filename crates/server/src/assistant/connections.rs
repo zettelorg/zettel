@@ -132,9 +132,18 @@ pub(crate) async fn change_assistant_connection(
     on(&state)?;
     let ready = Ready::new(state.assistant(), id, &input)?;
     let wanted = ready.wanted(&input);
-    let changed = state.db().change_ai_connection(&admin, id, wanted).await?;
+    let changed = state.db().change_ai_connection(&admin, id, wanted).await;
+    // Also if nobody knows whether it was changed.
+    forget(&state, id);
+    Ok(Json(shown(state.assistant(), changed?)))
+}
+
+/// Nothing that was made of the connection as it was goes on: no check, and no model that reads pages over it.
+fn forget(state: &AppState, id: AiConnectionId) {
     state.assistant().checks.forget(id);
-    Ok(Json(shown(state.assistant(), changed)))
+    if let Some(meaning) = state.meaning() {
+        meaning.forget_connection(id);
+    }
 }
 
 /// Deletes a connection with its key.
@@ -162,8 +171,9 @@ pub(crate) async fn delete_assistant_connection(
     AsInstanceAdmin(admin): AsInstanceAdmin,
     PathParams(ConnectionPath { connection_id: id }): PathParams<ConnectionPath>,
 ) -> Result<StatusCode, AppError> {
-    state.db().delete_ai_connection(&admin, id).await?;
-    state.assistant().checks.forget(id);
+    let deleted = state.db().delete_ai_connection(&admin, id).await;
+    forget(&state, id);
+    deleted?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -200,7 +210,7 @@ pub(crate) async fn start_assistant_check(
 ) -> Result<StatusCode, AppError> {
     let on = on(&state)?;
     let stored = state.db().ai_connection(&admin, id).await?;
-    let endpoint = to_provider(state.assistant(), on, Reason::Check(&stored));
+    let endpoint = to_provider(state.assistant().vault.as_ref(), on, Reason::Check(&stored));
     let endpoint = endpoint.map_err(|why| match why {
         NoWay::KeyClosed => UNREADABLE.into(),
         NoWay::NoAddress(why) => about("address", why),
@@ -333,7 +343,7 @@ fn key_of(assistant: &Assistant, stored: &StoredConnection) -> Key {
 }
 
 /// Where text goes, for whoever has to decide about it.
-pub(super) fn destination(origin: AiAddress) -> AiDestination {
+pub(crate) fn destination(origin: AiAddress) -> AiDestination {
     let side = Address::parse(origin.as_str()).map(|address| address.side());
     AiDestination {
         place: match side {

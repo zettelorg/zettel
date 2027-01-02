@@ -1,24 +1,35 @@
 //! Reads one page after the other.
 //!
-//! Only pieces that say something new are computed, one at a time, each in a turn of its own on the processor
-//! ([`Lane::Meaning`]): so a question of somebody goes before the next piece.
+//! Only pieces that say something new are computed: one at a time by the model of this server, and a few at a time by one of
+//! somebody else ([`Reader::at_once`]). A question of somebody goes before the next ones.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::time::{Duration, Instant as Clock};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::time::Duration;
 
 use tokio::time::{Instant, sleep, sleep_until};
 use zettel_api::{PageId, WorkspaceId};
-use zettel_db::meaning::{NewMeaning, PageToRead};
-use zettel_db::{Db, DbError, in_time};
-use zettel_embed::{Embed, NoVector, Read};
+use zettel_db::meaning::{NewMeaning, PageToRead, ReadSpaces};
+use zettel_db::{Db, in_time};
 use zettel_meaning::{
-    CutPage, CutPiece, Kind, PagePassages, Passage, PassageVector, Passages, Said, cut_page,
+    CutPage, CutPiece, Kind, MadeBy, PagePassages, PassageVector, Passages, Said, cut_page,
 };
 
+use super::begun::{Begun, Unfinished};
 use super::queue::{PATIENCE, Step};
+use super::reader::{Reader, Reading, Trouble};
 use super::{Shared, now};
-use crate::{CpuPanic, Lane};
+use crate::Lane;
+
+/// Parts of pieces, each with the place of its piece.
+type Placed = Vec<(usize, Said)>;
+
+/// What is to be done about a piece that the model was given.
+enum Judged {
+    Done,
+    /// The page is tried again later for it.
+    Again,
+    TooLong((usize, Said)),
+}
 
 /// How often everything that is stored is read, to find what is damaged.
 const LOOKED_THROUGH: Duration = Duration::from_hours(24);
@@ -28,53 +39,27 @@ const LOOKED_THROUGH: Duration = Duration::from_hours(24);
 const IN_A_ROW: u32 = 100;
 const LONGEST_REST: Duration = Duration::from_mins(10);
 
-/// Why nothing can be done at the moment.
-#[derive(Debug, thiserror::Error)]
-enum Trouble {
-    #[error(transparent)]
-    Database(#[from] DbError),
-    /// The disk with the model.
-    #[error(transparent)]
-    Model(NoVector),
-    #[error(transparent)]
-    Cpu(#[from] CpuPanic),
-}
-
-impl Trouble {
-    /// Whether nothing else would go any better. Otherwise it is about one page, or one workspace.
-    fn is_everywhere(&self) -> bool {
-        match self {
-            Self::Database(DbError::Unavailable(_)) | Self::Model(_) => true,
-            Self::Database(
-                DbError::OutcomeUnknown(_)
-                | DbError::Constraint { .. }
-                | DbError::Refused(_)
-                | DbError::RefusedNamed { .. }
-                | DbError::Internal(_),
-            )
-            | Self::Cpu(_) => false,
-        }
-    }
-}
-
 struct Worker<'a> {
     shared: &'a Shared,
-    model: &'a Arc<dyn Embed>,
+    reader: &'a Reader,
     /// When each workspace was looked through for what is damaged.
     looked: HashMap<WorkspaceId, Instant>,
     /// How many pages could not be read one after the other.
     failures: u32,
+    /// What is known of pages that are not done.
+    begun: Unfinished,
 }
 
 /// Goes on until somebody stops it.
-pub(super) async fn work(shared: &Shared, model: &Arc<dyn Embed>) {
+pub(super) async fn work(shared: &Shared, reader: &Reader) {
     let mut worker = Worker {
         shared,
-        model,
+        reader,
         looked: HashMap::new(),
         failures: 0,
+        begun: Unfinished::default(),
     };
-    shared.queue().find_all();
+    shared.queue().begin_anew();
     loop {
         worker.step().await;
     }
@@ -94,7 +79,7 @@ impl Worker<'_> {
             }
             Err(error) => {
                 self.shared.queue().find_all();
-                rest_after(&error.into()).await;
+                self.rest_after(&error.into()).await;
             }
         }
     }
@@ -108,7 +93,7 @@ impl Worker<'_> {
                 Ok(()) => {}
                 Err(trouble) if trouble.is_everywhere() => {
                     self.shared.queue().compare(workspace, now());
-                    rest_after(&trouble).await;
+                    self.rest_after(&trouble).await;
                 }
                 Err(trouble) => {
                     tracing::warn!(error = ?trouble, workspace = %workspace.0, "search by meaning cannot compare a workspace, and tries again later");
@@ -116,13 +101,19 @@ impl Worker<'_> {
                 }
             },
             Step::Read(workspace, page) => match self.read(workspace, page).await {
-                Ok(()) => {
+                // What was closed or deleted while it was read is read no further, and is done.
+                Ok(()) | Err(Trouble::NotForIt) => {
+                    self.begun.forget(page);
                     self.failures = 0;
-                    self.shared.queue().done(workspace, page);
+                    let is_through = self.shared.queue().done(workspace, page);
+                    if is_through && !self.shared.readers.is_done(workspace) {
+                        // Perhaps that was all, and then this model answers there.
+                        self.shared.queue().compare(workspace, now());
+                    }
                 }
                 Err(trouble) if trouble.is_everywhere() => {
                     self.shared.queue().put_back(workspace, page);
-                    rest_after(&trouble).await;
+                    self.rest_after(&trouble).await;
                 }
                 Err(trouble) => {
                     tracing::warn!(error = ?trouble, page = %page.0, "search by meaning cannot read a page, and tries again later");
@@ -158,12 +149,51 @@ impl Worker<'_> {
             self.looked.insert(workspace, now());
         }
         let limit = self.shared.queue().wanted(workspace);
-        let unread = self
-            .db()
-            .pages_without_meaning(workspace, self.model.made_by(), limit);
+        let unread = self.db().pages_without_meaning(workspace, self.of(), limit);
         let unread = in_time(unread).await?;
-        self.shared.queue().found(workspace, unread, now());
+        let found = self.shared.queue().found(workspace, unread, now());
+        if found.is_all_read() && !self.shared.readers.is_done(workspace) {
+            self.finish(workspace).await?;
+        }
         Ok(())
+    }
+
+    /// This model has read all of a workspace, and answers there from now on. If that cannot be stored, the workspace is compared
+    /// again later.
+    async fn finish(&self, workspace: WorkspaceId) -> Result<(), Trouble> {
+        let (made_by, _) = self.of();
+        in_time(self.db().note_workspace_done(workspace, made_by)).await?;
+        self.shared.readers.finish(workspace);
+        Ok(())
+    }
+
+    fn of(&self) -> (MadeBy, ReadSpaces) {
+        (self.reader.made_by(), self.reader.spaces())
+    }
+
+    /// Leaves everything alone for a while, or as long as somebody else's model is left alone.
+    async fn rest_after(&self, trouble: &Trouble) {
+        match trouble {
+            // What a provider says can have the text of a page in it.
+            Trouble::Away(stuck) => {
+                tracing::warn!(error = %stuck, "the model of somebody else does not read, and is asked again later");
+            }
+            Trouble::NotWanted => {
+                // Nobody here has heard of it.
+                self.shared.readers.again.notify_one();
+            }
+            Trouble::Database(_)
+            | Trouble::Model(_)
+            | Trouble::Cpu(_)
+            | Trouble::NotForIt
+            | Trouble::Piece => {
+                tracing::warn!(error = ?trouble, "search by meaning cannot go on, and tries again");
+            }
+        }
+        match self.reader.rests_until() {
+            Some(until) => sleep_until(until).await,
+            None => sleep(PATIENCE.again).await,
+        }
     }
 
     /// What is stored and cannot be read is made anew, whether somebody searches there or not.
@@ -187,18 +217,19 @@ impl Worker<'_> {
         Ok(())
     }
 
-    async fn read(&self, workspace: WorkspaceId, page: PageId) -> Result<(), Trouble> {
-        let made_by = self.model.made_by();
-        let read = in_time(self.db().page_to_read(workspace, page, made_by)).await?;
+    async fn read(&mut self, workspace: WorkspaceId, page: PageId) -> Result<(), Trouble> {
+        let made_by = self.reader.made_by();
+        let read = in_time(self.db().page_to_read(workspace, page, self.of())).await?;
         let Some(read) = read.filter(|read| !read.is_read) else {
             return Ok(());
         };
         let version = read.version;
         let (pieces, before) = self.cut(read).await?;
         let of_before = before.as_ref();
-        let text = self.read_pieces(pieces.text, of_before.map(|it| &it.text));
+        let text = self.read_pieces((workspace, page), pieces.text, of_before.map(|it| &it.text));
         let text = text.await?;
-        let comments = self.read_pieces(pieces.comments, of_before.map(|it| &it.comments));
+        let comments = of_before.map(|it| &it.comments);
+        let comments = self.read_pieces((workspace, page), pieces.comments, comments);
         let passages = PagePassages {
             text,
             comments: comments.await?,
@@ -238,65 +269,129 @@ impl Worker<'_> {
     /// What is known of a piece is taken over, and only the others are computed. Two pieces that say the same, such as two
     /// comments "Done", are one here: they have one hash, by which the parts of a long piece are found together.
     async fn read_pieces<K: Kind>(
-        &self,
+        &mut self,
+        of: (WorkspaceId, PageId),
         pieces: Vec<CutPiece<K>>,
         before: Option<&Passages<K>>,
     ) -> Result<Passages<K>, Trouble> {
-        let mut passages = Passages::default();
-        let mut read = HashSet::new();
+        let mut seen = HashSet::new();
+        let mut vectors = Vec::new();
+        let (mut places, mut new) = (Vec::new(), Vec::new());
         for CutPiece { hash, said } in pieces {
-            if !read.insert(hash) {
+            if !seen.insert(hash) {
                 continue;
             }
             let known = before.into_iter().flat_map(|before| before.vectors(hash));
-            let mut vectors: Vec<PassageVector> = known.cloned().collect();
-            if vectors.is_empty() {
-                vectors = self.compute_all(said).await?;
+            let known: Vec<PassageVector> = known.collect();
+            if known.is_empty() {
+                places.push(vectors.len());
+                new.push(said);
             }
-            let vectors = vectors.into_iter();
-            passages
-                .0
-                .extend(vectors.map(|vector| Passage { hash, vector }));
+            vectors.push((hash, known));
+        }
+        for (place, computed) in places.into_iter().zip(self.compute_all(of, new).await?) {
+            if let Some((_, vectors)) = vectors.get_mut(place) {
+                *vectors = computed;
+            }
+        }
+        let mut passages = Passages::none(self.reader.made_by());
+        for (hash, vectors) in vectors {
+            for vector in vectors {
+                // Both are of this model.
+                passages
+                    .push(hash, &vector)
+                    .map_err(|error| Trouble::Model(error.into()))?;
+            }
         }
         Ok(passages)
     }
 
-    /// The numbers of a piece, in several parts if the model cannot read it at once. None if it fails at it: the page is
-    /// read without that piece, or nobody would ever get past it.
-    async fn compute_all(&self, said: Said) -> Result<Vec<PassageVector>, Trouble> {
-        let mut vectors = Vec::new();
-        let mut left = vec![said];
-        while let Some(said) = left.pop() {
-            match self.compute(&said).await? {
-                Ok(Read::Whole(vector)) => vectors.push(*vector),
-                Ok(Read::TooLong) => {
-                    let parts = said.divided().into_iter().flatten();
-                    left.extend(parts.rev());
-                }
-                Err(error @ NoVector::Table(_)) => return Err(Trouble::Model(error)),
-                Err(error @ (NoVector::Failed(_) | NoVector::NoDirection(_))) => {
-                    tracing::warn!(%error, "a piece of a page is left out of search by meaning");
+    /// The numbers of each of these pieces, in several parts if the model cannot read it at once. None for one that it never has
+    /// numbers for: the page is read without it, or nobody would ever get past it.
+    ///
+    /// What was computed is kept if the page is not done: it is tried again later, and not from the beginning.
+    async fn compute_all(
+        &mut self,
+        of: (WorkspaceId, PageId),
+        said: Vec<Said>,
+    ) -> Result<Vec<Vec<PassageVector>>, Trouble> {
+        let mut vectors = vec![Vec::new(); said.len()];
+        let mut left: VecDeque<(usize, Said)> = said.into_iter().enumerate().collect();
+        let mut has_failed = false;
+        while !left.is_empty() {
+            let (some, mut too_long) = self.next_ones(of.1, &mut left, &mut vectors);
+            let (places, some): (Vec<usize>, Vec<Said>) = some.into_iter().unzip();
+            let readings = if some.is_empty() {
+                Vec::new()
+            } else {
+                self.reader.read(of, &some).await?
+            };
+            for ((place, said), reading) in places.into_iter().zip(some).zip(readings) {
+                match self.judge(of.1, (place, said), reading, &mut vectors) {
+                    Judged::Done => {}
+                    Judged::Again => has_failed = true,
+                    Judged::TooLong(placed) => too_long.push(placed),
                 }
             }
+            for (place, said) in too_long.into_iter().rev() {
+                let parts = said.divided().into_iter().flatten();
+                parts.rev().for_each(|part| left.push_front((place, part)));
+            }
+        }
+        if has_failed {
+            return Err(Trouble::Piece);
         }
         Ok(vectors)
     }
 
-    async fn compute(&self, said: &Said) -> Result<Result<Read, NoVector>, Trouble> {
-        let (model, said) = (Arc::clone(self.model), said.clone());
-        let compute = move || {
-            let began = Clock::now();
-            (model.passage(&said), began.elapsed())
-        };
-        let (computed, took) = self.shared.cpu.run(Lane::Meaning, compute).await?;
-        if self.shared.rests {
-            sleep(took).await;
+    /// Puts what came of a piece in its place.
+    fn judge(
+        &mut self,
+        page: PageId,
+        (place, said): (usize, Said),
+        reading: Reading,
+        vectors: &mut [Vec<PassageVector>],
+    ) -> Judged {
+        match reading {
+            Reading::Whole(vector) => {
+                if let Some(vectors) = vectors.get_mut(place) {
+                    vectors.push((*vector).clone());
+                }
+                self.begun.computed(page, said, *vector);
+            }
+            Reading::TooLong => return Judged::TooLong((place, said)),
+            Reading::LeftOut(error) => {
+                tracing::warn!(%error, "a piece of a page is left out of search by meaning");
+            }
+            Reading::Failed if self.begun.failed(page, said) => return Judged::Again,
+            Reading::Failed => {}
         }
-        Ok(computed)
+        Judged::Done
     }
-}
 
-async fn rest_after(trouble: &Trouble) {
-    tracing::warn!(error = ?trouble, "search by meaning cannot go on, and tries again");
-    sleep(PATIENCE.again).await;
+    /// Takes the next ones to compute, and apart from those the ones that are too long. What is known of a try before is put in
+    /// its place at once.
+    fn next_ones(
+        &self,
+        page: PageId,
+        left: &mut VecDeque<(usize, Said)>,
+        vectors: &mut [Vec<PassageVector>],
+    ) -> (Placed, Placed) {
+        let (mut some, mut too_long) = (Vec::new(), Vec::new());
+        while some.len() + too_long.len() < self.reader.at_once().max(1)
+            && let Some((place, said)) = left.pop_front()
+        {
+            match self.begun.known(page, &said) {
+                Some(Begun::Computed(vector)) => {
+                    if let Some(vectors) = vectors.get_mut(place) {
+                        vectors.push(vector.clone());
+                    }
+                }
+                Some(Begun::GivenUp) => {}
+                None if self.reader.is_too_long(&said) => too_long.push((place, said)),
+                None => some.push((place, said)),
+            }
+        }
+        (some, too_long)
+    }
 }

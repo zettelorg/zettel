@@ -10,6 +10,7 @@ import { DeleteWorkspaceDialog } from "../shared/delete-workspace";
 import { Section, SettingsPage } from "../shared/frame";
 import { NameForm } from "../shared/name-form";
 import { atLeast } from "../shared/roles";
+import { MeaningSection } from "./meaning";
 import { useDeleteWorkspace, useLeaveWorkspace, useRenameWorkspace } from "./use-general";
 
 const address = "The address stays as it is when the name changes, so links keep working.";
@@ -116,6 +117,7 @@ export function GeneralPage() {
   return (
     <SettingsPage title="General">
       <NameSection workspace={workspace} />
+      <MeaningSection workspace={workspace} />
       <ExportSection workspace={workspace} />
       <LeaveSection workspace={workspace} />
       {workspace.role === "owner" && <DeleteSection workspace={workspace} />}

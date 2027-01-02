@@ -2,58 +2,95 @@
 
 use proptest::prelude::*;
 use zettel_meaning::{
-    Damaged, MadeBy, NUMBERS, OfComments, OfText, Passage, PassageVector, Passages, QueryVector,
-    Stored, cut,
+    Damaged, MadeBy, OfAnotherModel, OfComments, OfText, PassageVector, Passages, QueryVector,
+    Size, Stored, cut,
 };
 
 use crate::support::body;
 
 fn made_by() -> MadeBy {
-    MadeBy::model(&["model"])
+    MadeBy::model(Size::BUILT_IN, &["model"])
 }
 
-fn read(passages: &[u8]) -> Result<Passages<OfText>, Damaged> {
-    let made_by = made_by();
-    let read = Stored { made_by, passages }.read(made_by)?;
+fn read_as(made_by: MadeBy, passages: &[u8]) -> Result<Passages<OfText>, Damaged> {
+    let mark = made_by.to_stored();
+    let read = Stored { mark, passages }.read(made_by)?;
     Ok(read.expect("it was made as it is made now"))
 }
 
-fn passages(count: usize) -> Passages<OfText> {
+fn read(passages: &[u8]) -> Result<Passages<OfText>, Damaged> {
+    read_as(made_by(), passages)
+}
+
+fn passages_by(made_by: MadeBy, count: usize) -> Passages<OfText> {
     let text: String = (0..count).map(|n| format!("# Heading {n}\n")).collect();
     let blocks = body(&text);
     let pieces = cut("Title", blocks.iter().copied());
-    let passages = pieces.zip(1_u16..).map(|(piece, n)| {
-        let numbers: Vec<f32> = (1..=NUMBERS)
+    let mut passages = Passages::none(made_by);
+    for (piece, n) in pieces.zip(1_u16..) {
+        let numbers: Vec<f32> = (1..=made_by.size().numbers())
             .map(|at| f32::from(u16::try_from(at * usize::from(n) % 101).unwrap()) - 50.0)
             .collect();
-        Passage {
-            hash: piece.hash(),
-            vector: PassageVector::of(&numbers).unwrap(),
-        }
-    });
-    Passages(passages.collect())
+        let vector = PassageVector::of(made_by, &numbers).unwrap();
+        passages.push(piece.hash(), &vector).unwrap();
+    }
+    passages
+}
+
+fn passages(count: usize) -> Passages<OfText> {
+    passages_by(made_by(), count)
 }
 
 #[test]
 fn what_is_stored_comes_back() {
     for count in [1, 2, 300] {
         let passages = passages(count);
-        assert_eq!(passages.0.len(), count);
+        assert_eq!(passages.len(), count);
         let stored = passages.to_stored();
-        assert_eq!(stored.len(), 400 * count + 6);
+        assert_eq!(stored.len(), 400 * passages.len() + 6);
         assert_eq!(read(&stored), Ok(passages));
     }
-    let none = Passages::default();
+    let none = Passages::none(made_by());
     assert_eq!(read(&none.to_stored()), Ok(none));
+}
+
+/// The other models say how many numbers there are.
+#[test]
+fn numbers_of_any_size_come_back() {
+    for size in [64, 768, 1_024, 2_560, 4_096] {
+        let made_by = MadeBy::model(Size::new(size).unwrap(), &["another"]);
+        let passages = passages_by(made_by, 3);
+        let stored = passages.to_stored();
+        assert_eq!(stored.len(), (16 + size) * 3 + 8);
+        assert_eq!(read_as(made_by, &stored), Ok(passages.clone()));
+        let mark = made_by.to_stored();
+        let stored = Stored {
+            mark,
+            passages: &stored,
+        };
+        assert_eq!(stored.inspect::<OfText>(), Ok(()));
+        // It counts as much as it takes, or the memory of the server would be used up without a word.
+        assert!(passages.memory() >= 3 * (16 + 4 + size) + 192);
+    }
 }
 
 #[test]
 fn a_piece_that_says_the_same_is_found() {
     let passages = passages(3);
-    let second = &passages.0[1];
-    assert!(passages.vectors(second.hash).eq([&second.vector]));
+    let second = passages.hashes().nth(1).unwrap();
+    assert_eq!(passages.vectors(second).count(), 1);
     let other = cut("Another", []).next().unwrap();
     assert_eq!(passages.vectors(other.hash()).count(), 0);
+}
+
+#[test]
+fn what_another_model_has_made_goes_into_no_list_of_this_one() {
+    let other = MadeBy::model(Size::BUILT_IN, &["another"]);
+    let vector = PassageVector::of(other, &[0.5; 384]).unwrap();
+    let mut passages = passages(1);
+    let hash = passages.hashes().next().unwrap();
+    assert_eq!(passages.push(hash, &vector), Err(OfAnotherModel));
+    assert_eq!(passages.len(), 1);
 }
 
 /// Numbers of another model would be compared with a question of this one, and what somebody has said would be found by
@@ -62,24 +99,34 @@ fn a_piece_that_says_the_same_is_found() {
 fn what_is_of_another_model_or_of_the_other_column_is_not_read() {
     let stored = passages(2).to_stored();
     let passages = Stored {
-        made_by: made_by(),
+        mark: made_by().to_stored(),
         passages: &stored,
     };
-    let other = MadeBy::model(&["another"]);
+    let other = MadeBy::model(Size::BUILT_IN, &["another"]);
     assert_eq!(passages.read::<OfText>(other), Ok(None));
     assert_eq!(passages.inspect::<OfText>(), Ok(()));
     assert_eq!(passages.read::<OfComments>(made_by()), Err(Damaged::Format));
     assert_eq!(passages.inspect::<OfComments>(), Err(Damaged::Format));
+    // The mark is of another size than the numbers.
+    let larger = MadeBy::model(Size::new(768).unwrap(), &["larger"]);
+    let passages = Stored {
+        mark: larger.to_stored(),
+        passages: &stored,
+    };
+    assert_eq!(passages.read::<OfText>(larger), Err(Damaged::Numbers));
 }
 
 #[test]
 fn a_vector_that_was_stored_is_as_near_as_before() {
     let passages = passages(3);
     let again = read(&passages.to_stored()).unwrap();
-    let query = QueryVector::of(&[0.5; NUMBERS]).unwrap();
-    for (before, after) in passages.0.iter().zip(&again.0) {
-        assert_eq!(query.cosine(&before.vector), query.cosine(&after.vector));
-    }
+    let query = QueryVector::of(made_by(), &[0.5; 384]).unwrap();
+    let cosines = |of: &Passages<OfText>| query.cosines(of).unwrap().collect::<Vec<_>>();
+    assert_eq!(cosines(&passages), cosines(&again));
+    assert_eq!(cosines(&passages).len(), 3);
+    let other = MadeBy::model(Size::BUILT_IN, &["another"]);
+    let other = QueryVector::of(other, &[0.5; 384]).unwrap();
+    assert!(other.cosines(&again).is_none());
 }
 
 #[test]

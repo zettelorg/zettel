@@ -1,5 +1,7 @@
 //! Why a provider did not do what it was asked for.
 
+use std::time::Duration;
+
 use crate::ProviderKey;
 
 /// How much of a provider's own words is kept, in characters.
@@ -37,6 +39,8 @@ pub struct Broken {
     /// What the provider said about it, on one line and without the key. For an admin of the server only: nobody
     /// knows what it says.
     pub said: Option<String>,
+    /// How long it asks to be left alone.
+    pub wait: Option<Duration>,
 }
 
 impl From<Trouble> for Broken {
@@ -44,6 +48,7 @@ impl From<Trouble> for Broken {
         Self {
             trouble,
             said: None,
+            wait: None,
         }
     }
 }
@@ -59,17 +64,19 @@ impl Broken {
             408 | 429 | 503 | 529 => Trouble::Busy,
             // A redirect among them: it is not followed.
             100..=399 => Trouble::BadAnswer,
-            400 | 422 if said.is_some_and(is_about_length) => Trouble::TooLong,
+            400 | 422 | 500 if said.is_some_and(is_about_length) => Trouble::TooLong,
             _ => Trouble::Refused,
         };
         Self {
             trouble,
             said: said.and_then(|said| words(said, key)),
+            wait: None,
         }
     }
 }
 
-/// There is no status for it, so each says it in its own words: Anthropic, `OpenAI`, vLLM, llama.cpp.
+/// There is no status for it, so each says it in its own words: Anthropic, `OpenAI`, vLLM, llama.cpp, and the last two are of
+/// programs that read a text for its meaning.
 fn is_about_length(said: &str) -> bool {
     let said = said.to_lowercase();
     let words = [
@@ -78,6 +85,8 @@ fn is_about_length(said: &str) -> bool {
         "context_length",
         "context window",
         "context size",
+        "too large to process",
+        "must have less than",
     ];
     words.iter().any(|words| said.contains(words))
 }
@@ -122,6 +131,8 @@ mod tests {
             "prompt is too long: 1200000 tokens > 1000000 maximum",
             "This model's maximum context length is 8192 tokens.",
             "the request exceeds the available context size, try increasing it",
+            "input is too large to process. increase the physical batch size",
+            "`inputs` must have less than 512 tokens. Given: 600",
         ] {
             let broken = Broken::of_status(400, Some(said), None);
             assert_eq!(broken.trouble, Trouble::TooLong, "{said}");
