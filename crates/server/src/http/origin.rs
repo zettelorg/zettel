@@ -246,6 +246,9 @@ mod tests {
         assert!(passes(&Method::GET, "/api/x", &[("upgrade", b"h2c")]));
     }
 
+    /// It says how the last export has ended, and takes no turn.
+    const BEGINS_NONE: &str = "/api/workspaces/{workspace_id}/export/state";
+
     /// A link on another site begins no export, and a person, a page of this server and a program do.
     #[test]
     fn another_site_takes_nobodys_turn_to_export() {
@@ -275,7 +278,7 @@ mod tests {
         let exports = catalog
             .operations()
             .iter()
-            .filter(|it| it.group.as_str() == "exports");
+            .filter(|it| it.group.as_str() == "exports" && it.path.as_str() != BEGINS_NONE);
         let exports: Vec<_> = exports.map(|it| (it.method, it.path.as_str())).collect();
         let listed = TAKE_A_TURN.map(|route| (zettel_ops::Method::Get, route));
         assert_eq!(exports, listed);
