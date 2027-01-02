@@ -4,7 +4,7 @@ import "../../editor";
 
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { parseId } from "@/api/boundary";
 import { leadToTop } from "@/lib/focus";
@@ -53,7 +53,9 @@ interface ContentsProps {
 
 /** The list of the headings, which follows them while somebody writes. */
 export function Contents({ editor, pages }: ContentsProps) {
-  const [read] = useState(() => headingReader(wordsIn(pages)));
+  const [read, setRead] = useState(() => headingReader(wordsIn(pages)));
+  // A page that is linked in a heading can get another title, and the text stays what it was.
+  useEffect(() => pages?.subscribe(() => setRead(() => headingReader(wordsIn(pages)))), [pages]);
   const headings = useEditorValue(editor, read);
   return <HeadingList headings={headings} onLead={(heading) => leadTo(editor, heading)} />;
 }
