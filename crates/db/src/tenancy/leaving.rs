@@ -9,7 +9,8 @@
 //! | pages in team spaces | nothing |
 //! | pages in its private space | in the trash, where an admin can take the space over, and gone after 30 days |
 //! | pages there that it shared with somebody, and those above them | they stay where they are, and an admin can take them over |
-//! | a workspace that had nobody else in it | goes after 30 days. Until then it has its one member, who cannot sign in |
+//! | its imports | those under way end, and what was kept of their exports goes. The pages that they made stay |
+//! | a workspace that had nobody else in it | goes 30 days after the last of its people. Until then it has its one member, who cannot sign in |
 //! | a workspace that has others and no other owner | the account stays in it until there is one |
 
 use sqlx::PgConnection;
@@ -20,6 +21,7 @@ use super::workspaces::mark_deleted;
 use super::{finish_people, has_other_owners, take_out};
 use crate::access::give_up_private_space;
 use crate::identity::locks::lock_enabled;
+use crate::imports::give_up_imports;
 use crate::once::Unnamed;
 use crate::steps::{in_time, statement};
 use crate::write::{LockedTx, retry};
@@ -105,13 +107,16 @@ impl Db {
             Leaving::GivenUp => WorkspaceAudit::MemberGivenUp { user },
             Leaving::Deleted => {
                 give_up_private_space(&mut tx, user).await?;
+                give_up_imports(&mut tx, user).await?;
                 WorkspaceAudit::MemberDeleted { user }
             }
         };
         take_out(&mut tx, user).await?;
         tx.audit(&entry).await?;
         finish_people(&mut tx, Some(Readers::People(vec![user]))).await?;
-        tx.commit().await
+        tx.commit().await?;
+        self.imports_due.notify_one();
+        Ok(())
     }
 
     /// Lets every deleted account leave the workspaces that it is still in. Run it again and again, as
@@ -120,7 +125,9 @@ impl Db {
         let places = sqlx::query_as(
             "SELECT m.workspace_id, m.user_id FROM users u JOIN memberships m ON m.user_id = u.id
                JOIN workspaces w ON w.id = m.workspace_id
-              WHERE u.deleted_at IS NOT NULL AND w.deleted_at IS NULL AND w.goes_at IS NULL
+              WHERE u.deleted_at IS NOT NULL AND w.deleted_at IS NULL
+                -- Whoever has come in since and is gone as well has 30 days of their own.
+                AND (w.goes_at IS NULL OR u.deleted_at > w.goes_at - interval '30 days')
               ORDER BY m.user_id, m.workspace_id",
         );
         let places: Vec<(Uuid, Uuid)> = statement(places.fetch_all(&self.pool)).await?;
@@ -142,10 +149,15 @@ impl Db {
         );
         let due: Vec<Uuid> = statement(due.fetch_all(&self.pool)).await?;
         let mut ended = 0;
+        let mut done = Ok(());
         for workspace in due.into_iter().map(WorkspaceId) {
-            ended += in_time(retry(|| self.end_left_once(workspace))).await?;
+            // One that fails does not hold up the others.
+            match in_time(retry(|| self.end_left_once(workspace))).await {
+                Ok(count) => ended += count,
+                Err(error) => done = Err(error),
+            }
         }
-        Ok(ended)
+        done.map(|()| ended)
     }
 
     async fn end_left_once(&self, workspace: WorkspaceId) -> Result<u64, DbError> {
