@@ -6,7 +6,6 @@ import {
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import { parseId } from "@/api/boundary";
-import { limits } from "@/api/limits";
 import type { GroupKey, PageId } from "@/api/types";
 import { scrollersAround, scrollNearEdges } from "@/lib/scroll-edges";
 
@@ -33,11 +32,23 @@ export interface RowDrag {
   attachLine: (element: HTMLElement, key: string) => () => void;
 }
 
+/** Rows that are marked. */
+export interface Marked {
+  ids: readonly PageId[];
+  /** How many lines that is, with those of rows that have not been read. */
+  count: number;
+}
+
+/** What is dragged, and how many rows were meant by it. */
+interface Held extends Dragged {
+  count: number;
+}
+
 interface Options {
   lines: readonly Line[];
   put: Put;
   /** The rows that were marked when the pointer went down: the press itself lets go of them. */
-  marked: () => readonly PageId[];
+  marked: () => Marked;
   /** What the table scrolls in. */
   scroller: () => HTMLElement | null;
   /** A row was put somewhere, and is a line of this list now. */
@@ -55,7 +66,7 @@ export function useRowDrag({ lines, put: puts, marked, scroller, onPut }: Option
   const { sheet, rows, view } = useShown();
   const { put, putMany, isOrdered } = puts;
   const table = useId();
-  const [dragged, setDragged] = useState<Dragged | null>(null);
+  const [dragged, setDragged] = useState<Held | null>(null);
   const [mark, setMark] = useState<Landing["mark"] | null>(null);
 
   const landing = (data: Data | undefined): Landing | null => {
@@ -75,9 +86,9 @@ export function useRowDrag({ lines, put: puts, marked, scroller, onPut }: Option
     if (id === null) return;
     sheet.freeze(true);
     // In another group a row gets another value, and that is one change for each of them: there a row goes by itself.
-    const together = view.group_by === null ? marked() : [];
-    const isOne = !together.includes(id) || together.length > limits.several_pages;
-    setDragged({ id, from, all: isOne ? [id] : together });
+    const { ids, count } = marked();
+    const isOne = view.group_by !== null || !ids.includes(id);
+    setDragged(isOne ? { id, from, all: [id], count: 1 } : { id, from, all: ids, count });
   });
   const onDrag = useEffectEvent((data: Data | undefined) => {
     const next = landing(data)?.mark ?? null;
@@ -89,9 +100,9 @@ export function useRowDrag({ lines, put: puts, marked, scroller, onPut }: Option
     end();
     if (at === null || dragged === null) return;
     const { set, spot } = at;
-    const { id, from, all } = dragged;
+    const { id, from, all, count } = dragged;
     const isPut =
-      all.length > 1 ? putMany(all, { set, spot, sets }) : put({ id, from, set, spot, sets });
+      count > 1 ? putMany(all, { set, spot, sets, count }) : put({ id, from, set, spot, sets });
     if (isPut) onPut(id, set);
   });
   const around = useEffectEvent(() => scrollersAround(scroller()));
