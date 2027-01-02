@@ -34,6 +34,7 @@ use crate::limits::Limits;
 use crate::links::{Address, Links};
 use crate::tree::{BodyFormat, Note, NoteId, NoteTree};
 use crate::vault::{Asked, is_hidden};
+use crate::warning::{CountedWarning, Warning};
 
 pub(crate) use self::cells::Raw;
 pub use self::cells::{CellValue, ColumnKind};
@@ -66,6 +67,8 @@ pub struct NotionSheet {
     pub is_too_deep: bool,
     /// Its whole title, if that is too long for one.
     pub long_title: Option<String>,
+    /// Where the links in its title lead on the web. A title here has none.
+    pub title_links: Vec<String>,
     /// The properties of a page that is in no database of the export, as somebody gets it who exports one row: each with its name.
     pub says: Vec<(String, String)>,
 }
@@ -143,7 +146,11 @@ impl<R: Read + Seek> NotionExport<R> {
         if note.format == BodyFormat::Html {
             let needs = room.saturating_mul(2);
             let converted = self.html((place, note), &whole, room.saturating_sub(2 * whole.len()));
-            let converted = converted.ok_or(ImportError::NoRoom { needs })?;
+            let mut converted = converted.ok_or(ImportError::NoRoom { needs })?;
+            if is_damaged {
+                let damaged = CountedWarning::once(Warning::InvalidUtf8);
+                converted.warnings.push(damaged);
+            }
             return Ok(NotionText::Html(Box::new(converted)));
         }
         let (_title, body) = text::without_title(&whole);

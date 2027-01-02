@@ -11,7 +11,7 @@ use zettel_api::Icon;
 
 use super::dom::{DOCUMENT, Dom, NodeData, NodeId};
 use super::kind::Kind;
-use super::notion_head::{text, text_but};
+use super::notion_head::{is_web, text, text_but};
 use crate::notion::{id_of, in_address};
 use crate::text::shorten;
 use crate::tree::NoteId;
@@ -219,11 +219,23 @@ impl Work<'_> {
             self.lost_layout("view of a database");
         }
         // What somebody has called this view of it stands above, as it did there.
-        let called = text_but(self.dom, id, |it| self.dom.tag(it) == "table");
+        let is_rows = |it: NodeId| self.dom.tag(it) == "table";
+        let called = text_but(self.dom, id, is_rows);
         if !called.is_empty() && called != database.title {
-            let heading = self.dom.element("h3");
-            let words = self.dom.words(called);
-            self.dom.append(heading, words);
+            // The heading itself, with its formulas and its links, if there is nothing else.
+            let children = self.dom.all_children(id);
+            let is_heading = |it: &NodeId| self.dom.has_class(*it, "collection-title");
+            let own = children.into_iter().find(is_heading);
+            let own = own.filter(|own| text(self.dom, *own) == called);
+            let heading = own.unwrap_or_else(|| {
+                let heading = self.dom.element("h3");
+                let words = self.dom.words(called);
+                self.dom.append(heading, words);
+                heading
+            });
+            if own.is_some() {
+                self.dom.cut_out(heading);
+            }
             self.dom.put_behind(id, heading);
             self.dom.cut_out(id);
             self.dom.put_behind(heading, id);
@@ -303,7 +315,9 @@ impl Work<'_> {
                 let address = self.dom.attribute(child, "href").unwrap_or_default();
                 let name = percent_decode_str(address).decode_utf8_lossy().into_owned();
                 let words = text(self.dom, child);
-                if !name.contains(&words) && !address.contains(&words) {
+                // Where that is on the web, the link stays one, with its words.
+                let is_said = name.contains(&words) || address.contains(&words);
+                if !is_said && !is_web(address) {
                     self.say_behind(id, words);
                 }
                 self.dom.set(child, "class", FILE);
@@ -331,7 +345,9 @@ impl Work<'_> {
     fn unlisted(&mut self, id: NodeId) {
         self.dom.rename(id, "div");
         for child in self.dom.all_children(id) {
-            self.dom.rename(child, "div");
+            if self.dom.tag(child) == "li" {
+                self.dom.rename(child, "div");
+            }
         }
     }
 

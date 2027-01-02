@@ -148,6 +148,7 @@ impl<R> Reading<R> {
                 times: said.and_then(|said| times(&said.head)),
                 is_too_deep,
                 long_title: short.is_some().then_some(title),
+                title_links: said.map_or_else(Vec::new, |said| said.head.title_links.clone()),
                 says: said
                     .filter(|_| row.is_none() || table_of.contains_key(&place))
                     .map_or_else(Vec::new, |said| properties(&said.head)),
@@ -173,6 +174,7 @@ impl<R> Reading<R> {
                 times: None,
                 is_too_deep: false,
                 long_title: None,
+                title_links: Vec::new(),
                 says: Vec::new(),
             });
         }
