@@ -220,7 +220,10 @@ mod tests {
             "479fd806abd876c49cf1454e5dd2e337aa5402e4eb5b388d8b0731c8ffdad2db",
         ),
         // A page shows the rows of a database.
-        (7, ""),
+        (
+            7,
+            "fb788355d3ae33dc4afe25d660b363f991f74d1abcb0c3ff8c621a3c11b0c46b",
+        ),
     ];
 
     #[test]

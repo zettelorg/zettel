@@ -81,7 +81,7 @@ fn a_view_is_called_the_same_by_whoever_asks_and_another_thing_in_each_database(
     assert_ne!(here, view_in(page_copy(page_id()), view_id()));
     assert_ne!(here, view_id());
     // It is stored, and a later version has to find it.
-    assert_eq!(here.0.to_string(), "");
+    assert_eq!(here.0.to_string(), "f8934cbc-1699-836c-92df-0604a5997565");
 }
 
 #[test]
@@ -113,6 +113,9 @@ proptest! {
         for (page, copy) in &copies.pages {
             expected = expected.replace(&page.0.to_string(), &copy.0.to_string());
         }
+        // The page that the blocks of any page show rows of is this one alone.
+        let view = view_in(page_copy(page_id()), view_id());
+        expected = expected.replace(VIEW, &view.0.to_string());
         for (file, copy) in &copies.files {
             expected = expected.replace(&file.0.to_string(), &copy.0.to_string());
         }

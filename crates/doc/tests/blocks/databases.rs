@@ -5,7 +5,7 @@ use zettel_doc::blocks::{links, read};
 use zettel_doc::engine::{Element, TextRun};
 use zettel_doc::markdown::Losses;
 
-use crate::markdown_support::{assert_both_ways, names, one, parse};
+use crate::markdown_support::{assert_both_ways, one, parse};
 use crate::support::{PAGE, VIEW, page_id, tree, view_id, without_ids};
 
 fn rows(view: bool) -> BlockContent {
@@ -17,7 +17,7 @@ fn rows(view: bool) -> BlockContent {
 
 #[test]
 fn in_markdown_it_is_a_link_that_says_so_and_names_its_view() {
-    let title = names().page(page_id()).to_owned();
+    let title = "Trip \\[2026\\]";
     assert_both_ways(
         &one(rows(false)),
         &format!("[{title}](zettel:page/{PAGE} \"database\")\n"),

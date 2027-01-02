@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "nodes": {
     "codeBlock": {
       "group": "block",
@@ -21,6 +21,17 @@
       "attributes": {
         "id": null,
         "indent": 0
+      }
+    },
+    "databaseBlock": {
+      "group": "block",
+      "content": "",
+      "marks": false,
+      "attributes": {
+        "id": null,
+        "indent": 0,
+        "pageId": null,
+        "viewId": null
       }
     },
     "divider": {
@@ -151,18 +162,24 @@
   "marks": {
     "bold": {
       "attributes": {},
-      "excludes": ["bold"]
+      "excludes": [
+        "bold"
+      ]
     },
     "code": {
       "attributes": {},
-      "excludes": ["code"]
+      "excludes": [
+        "code"
+      ]
     },
     "color": {
       "attributes": {
         "background": null,
         "text": null
       },
-      "excludes": ["color"]
+      "excludes": [
+        "color"
+      ]
     },
     "comment": {
       "attributes": {
@@ -172,13 +189,17 @@
     },
     "italic": {
       "attributes": {},
-      "excludes": ["italic"]
+      "excludes": [
+        "italic"
+      ]
     },
     "link": {
       "attributes": {
         "href": null
       },
-      "excludes": ["link"]
+      "excludes": [
+        "link"
+      ]
     },
     "math": {
       "attributes": {},
@@ -188,11 +209,15 @@
     },
     "strike": {
       "attributes": {},
-      "excludes": ["strike"]
+      "excludes": [
+        "strike"
+      ]
     },
     "underline": {
       "attributes": {},
-      "excludes": ["underline"]
+      "excludes": [
+        "underline"
+      ]
     }
   },
   "text_kinds": [
