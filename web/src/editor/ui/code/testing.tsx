@@ -55,7 +55,7 @@ function openStored(page: Uint8Array, { clientId = 100, load }: CodePageOptions)
       BlockViews.configure({
         more: { codeBlock: codeBlockView(portals, { format: sharedFormat }) },
       }),
-      load ? codeHighlight(async () => codeColours(await load())) : codeHighlight(),
+      load ? codeHighlight(async (editor) => codeColours(editor, await load())) : codeHighlight(),
       CodeKeys,
       SelectText,
       Layer.configure({

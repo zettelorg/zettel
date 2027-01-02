@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { drawn } from "@/test/drawn";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -98,7 +99,7 @@ describe("code in colours", () => {
     expect(load).toHaveBeenCalledTimes(1);
     expect(pieces(page)).toEqual([]);
     await finish();
-    expect(pieces(page)).toEqual(["comment:// a"]);
+    await waitFor(() => expect(pieces(page)).toEqual(["comment:// a"]));
     withLanguage(page, 1, "python");
     expect(load).toHaveBeenCalledTimes(1);
   });
@@ -125,6 +126,7 @@ describe("code in colours", () => {
     withLanguage(page, 1, "rust");
     withLanguage(page, 2, "rust");
     await finish();
+    await waitFor(() => expect(pieces(page, 1)).toEqual(["keyword:let", "attr:b", "number:2"]));
     expect(pieces(page, 0)).toEqual(["keyword:let", "attr:a", "number:1"]);
     const before = reads.mock.calls.length;
     caretAt(page, [0, 4]);
@@ -145,7 +147,7 @@ describe("code in colours", () => {
     const page = openCodePage(["codeBlock:# x = 1"], { load });
     withLanguage(page, 0, "python");
     await finish();
-    expect(pieces(page)).toEqual(["comment:# x = 1"]);
+    await waitFor(() => expect(pieces(page)).toEqual(["comment:# x = 1"]));
     withLanguage(page, 0, "markdown");
     expect(pieces(page)).toEqual(["title:# x = 1"]);
     withLanguage(page, 0, "klingon");
@@ -155,6 +157,7 @@ describe("code in colours", () => {
     const sofar = reads.mock.calls.length;
     const long = openCodePage([`codeBlock:${"let a = 1;\n".repeat(2000)}`], { load });
     withLanguage(long, 0, "rust");
+    await drawn();
     expect(pieces(long)).toEqual([]);
     expect(reads.mock.calls.length).toBe(sofar);
   });

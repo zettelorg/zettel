@@ -31,6 +31,9 @@ colours come a moment later. Code that takes too long to read, or that would be 
 nothing is said about it: all of it is there. The editor still colours such code for whoever writes it, so a reader can see a block plain
 that its writer sees in colours.
 
+Only code that is near the screen is read for its colours, in the editor as well, and a block that has them keeps them. So a page with hundreds of
+large blocks opens as fast as any other. On paper, code that you have not scrolled to is plain.
+
 An older version of a page shows both in the same way. Where it is compared with another version, a block or a diagram that is not the same in
 both is its source, before and after, so that you see what changed in it. A button under each shows what it shows.
 
