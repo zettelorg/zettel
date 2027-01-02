@@ -1,0 +1,23 @@
+@layer components {
+  .player {
+    display: block;
+    inline-size: 100%;
+    margin-block-end: 0.25rem;
+    border-radius: var(--radius-md);
+  }
+
+  /* Its room is the same for every shape: a tall film stands in the middle of it. */
+  video.player {
+    aspect-ratio: 16 / 9;
+    max-block-size: 70vh;
+    background: #000;
+    object-fit: contain;
+  }
+
+  .player-none {
+    margin: 0;
+    padding: 0.25rem 0.75rem;
+    color: var(--ink-muted);
+    font-size: 0.8125rem;
+  }
+}

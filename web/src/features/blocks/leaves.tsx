@@ -6,6 +6,7 @@ import { Icon } from "@/ui";
 
 import { InlineText, PageName } from "./inline";
 import { ScrollStop } from "./scroll-stop";
+import { fetchedLater } from "./later";
 import type { BlockSources, ReadCell, ReadContent } from "./sources";
 
 export type Of<Type extends ReadContent["type"]> = Extract<ReadContent, { type: Type }>;
@@ -85,15 +86,32 @@ export function ImageLeaf({ content, sources }: LeafProps<"image">) {
   );
 }
 
-/** A file, as a link that saves it. */
+const usePlayer = fetchedLater(() => import("@/ui/media/Player"));
+
+/** What plays a film or a sound. Without it there is the link that saves the file. */
+function Played(props: { kind: "audio" | "video"; src: string; name: string }) {
+  const here = usePlayer(true);
+  return typeof here === "string" ? null : <here.Player {...props} />;
+}
+
+/** A file, as a link that saves it, and above it what plays it if it is a film or a sound. */
 export function FileLeaf({ content, sources }: LeafProps<"file">) {
   const address = addressOfFile(content.file_id, sources, "attachment");
   if (address === null) return <Missing icon={FileIcon} words={NO_FILE} />;
-  return (
+  const link = (
     <a href={address} download={content.name} className="rb-file">
       <Icon icon={FileIcon} className="text-ink-muted" />
       <bdi className="min-w-0 truncate font-medium">{content.name}</bdi>
     </a>
+  );
+  const kind = content.file_id && sources.kind(content.file_id);
+  const playable = addressOfFile(content.file_id, sources, "inline");
+  if (playable === null || (kind !== "audio" && kind !== "video")) return link;
+  return (
+    <div className="min-w-0 flex-1">
+      <Played kind={kind} src={playable} name={content.name} />
+      {link}
+    </div>
   );
 }
 

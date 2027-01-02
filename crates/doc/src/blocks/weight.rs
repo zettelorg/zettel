@@ -49,7 +49,7 @@ fn of_block(block: &Block) -> usize {
             things += ATTRIBUTES;
             letters += text.len();
         }
-        BlockContent::Paragraph { .. } | BlockContent::Divider => {}
+        BlockContent::Paragraph { .. } | BlockContent::Divider | BlockContent::Contents => {}
         BlockContent::Heading { .. }
         | BlockContent::Bulleted { .. }
         | BlockContent::Numbered { .. }

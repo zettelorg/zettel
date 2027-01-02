@@ -55,6 +55,7 @@ pub(super) fn threads(blocks: &[Block]) -> Threads<'_> {
             | Mark::Underline
             | Mark::Strike
             | Mark::Code
+            | Mark::Math
             | Mark::Link { .. }
             | Mark::Color { .. } => None,
         })
@@ -225,6 +226,7 @@ pub(super) fn node_name(content: &BlockContent) -> &str {
         | BlockContent::Callout { .. } => NodeKind::TextBlock,
         BlockContent::Code { .. } | BlockContent::Html { .. } => NodeKind::CodeBlock,
         BlockContent::Divider => NodeKind::Divider,
+        BlockContent::Contents => NodeKind::Contents,
         BlockContent::Image { .. } => NodeKind::Image,
         BlockContent::File { .. } => NodeKind::File,
         BlockContent::PageLink { .. } => NodeKind::PageBlock,
@@ -328,6 +330,7 @@ pub(super) fn own_attributes(content: &BlockContent) -> Attributes {
         | BlockContent::LinkPreview { .. }
         | BlockContent::Embed { .. }
         | BlockContent::Divider
+        | BlockContent::Contents
         | BlockContent::Table { .. }
         | BlockContent::Unsupported { .. } => attributes,
     };
@@ -356,6 +359,7 @@ pub(super) fn body(content: &BlockContent, threads: &Threads<'_>) -> Result<Vec<
         | BlockContent::Embed { .. }
         | BlockContent::Callout { .. }
         | BlockContent::Divider
+        | BlockContent::Contents
         | BlockContent::Image { .. }
         | BlockContent::File { .. }
         | BlockContent::PageLink { .. }
@@ -436,6 +440,7 @@ pub(super) fn write_marks(marks: &[Mark], threads: &Threads<'_>) -> Result<Marks
             Mark::Underline => (MarkKind::Underline, vec![]),
             Mark::Strike => (MarkKind::Strike, vec![]),
             Mark::Code => (MarkKind::Code, vec![]),
+            Mark::Math => (MarkKind::Math, vec![]),
             Mark::Link { href } => (
                 MarkKind::Link,
                 vec![(attribute::HREF, href.as_str().into())],

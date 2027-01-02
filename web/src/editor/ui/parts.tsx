@@ -1,5 +1,6 @@
 import { type AnyExtension, type Editor, Extension } from "@tiptap/core";
 
+import type { KeptFolds } from "../flat/outlinePlugin";
 import { BlockSteps } from "./blocks/blockSteps";
 import { CaretBlockMark } from "./blocks/caretBlock";
 import { Frames } from "./blocks/frames";
@@ -11,12 +12,14 @@ import type { TextComments } from "./comments/talk";
 import { codeBlockView } from "./code/CodeBlockView";
 import { codeHighlight } from "./code/highlight";
 import { CodeKeys } from "./code/keys";
+import { contentsView } from "./contents/Contents";
 import type { FilesContext } from "./files/context";
 import { FileBlocks } from "./files/fileBlocks";
 import { lazyFiles, type LoadFiles, sharedFiles } from "./files/lazy";
 import { pickFiles } from "./files/place";
 import type { FileStore } from "./files/store";
 import { type LazyFormat, lazyFormat, type LoadFormat, sharedFormat } from "./format/lazy";
+import { formulas } from "./formula/later";
 import { createFormatState, Formatting } from "./format/range";
 import { Bar, Links } from "./format/shown";
 import { createHandleState } from "./handle/held";
@@ -84,6 +87,8 @@ export interface BlockUiOptions {
    * link, whatever its kind says.
    */
   links?: LinkShows | null;
+  /** Where the headings that this person has folded are kept. Without it, every one begins open. */
+  folds?: KeptFolds | null;
   /** The comments on the page. Without them no words stand out and none can be commented on. */
   comments?: TextComments | null;
   /** Where the rows of databases are shown in the text. Without it, such a block is a link. */
@@ -224,6 +229,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
   const views: Record<string, MakeBlockView> = {
     pageBlock: pageBlockView(pages),
     databaseBlock: rowsView(databases, pages),
+    contents: contentsView(portals, pages),
     codeBlock: codeBlockView(portals, { format: formatLazy, shown }),
     ...(showing && { textBlock: (props) => new TextBlockView(props, showing) }),
   };
@@ -240,6 +246,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     BlockSteps,
     Frames,
     TableLook,
+    formulas(),
     codeHighlight(),
     CodeKeys,
     MarkdownShortcuts,

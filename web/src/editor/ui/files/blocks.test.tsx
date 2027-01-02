@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/errors";
 import type { StoredFile } from "@/api/types";
 
+import { UNPLAYED } from "@/ui/media/Player";
+
 import { closePagesAfterEach, shown } from "../testing";
 import { NOT_HERE } from "./pieces";
 import {
@@ -224,6 +226,36 @@ describe("a file that is not on this page", () => {
     expect(screen.getByText(NOT_HERE)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Download cat.png" })).toBeInTheDocument();
     expect(screen.getByText("1.3 MB")).toBeInTheDocument();
+  });
+
+  it("plays a film and a sound above its row, from the address that shows it, and nothing else", async () => {
+    const film = { ...cat, id: fileNumber(7), name: "Trip.webm", kind: "video" } as const;
+    const sound = { ...cat, id: fileNumber(8), name: "Memo.m4a", kind: "audio" } as const;
+    const text = { ...cat, id: fileNumber(9), name: "Plan.pdf", kind: "document" } as const;
+    const page = openFiles(
+      pageOf(
+        attachment({ fileId: film.id, name: film.name }),
+        attachment({ id: "s", fileId: sound.id, name: sound.name }),
+        attachment({ id: "t", fileId: text.id, name: text.name }),
+      ),
+      fakeFiles([film, sound, text]).store,
+    );
+    await settle();
+    const played = [...page.editor.view.dom.querySelectorAll("video, audio")];
+    expect(played.map((one) => [one.localName, one.getAttribute("src")])).toEqual([
+      ["video", `/files/${film.id}?disposition=inline`],
+      ["audio", `/files/${sound.id}?disposition=inline`],
+    ]);
+    for (const one of played) {
+      expect(one).toHaveAttribute("controls");
+      expect(one).not.toHaveAttribute("autoplay");
+    }
+    expect(screen.getByRole("link", { name: "Download Trip.webm" })).toBeInTheDocument();
+    // What the browser cannot play says so, and is still there to be saved.
+    fireEvent.error(screen.getByLabelText("Trip.webm"));
+    expect(screen.getByText(UNPLAYED)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Trip.webm")).toBeNull();
+    expect(screen.getByRole("link", { name: "Download Trip.webm" })).toBeInTheDocument();
   });
 
   it("takes an id that is none for no file", () => {

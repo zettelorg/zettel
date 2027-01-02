@@ -18,6 +18,10 @@ export function focusShown(target: Target): void {
 export const bringIntoView = (target: Element | null | undefined): void =>
   target?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
+/** Brings the beginning of something to the top of the window, where it is read on from. */
+export const leadToTop = (target: Element | null | undefined): void =>
+  target?.scrollIntoView({ block: "start" });
+
 /** Brings what somebody has followed a link to into the middle, where they look for it. */
 export const leadThere = (target: Element | null | undefined): void =>
   target?.scrollIntoView({ block: "center" });

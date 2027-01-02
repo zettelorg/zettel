@@ -68,6 +68,7 @@ impl Links {
             | BlockContent::Code { .. }
             | BlockContent::Html { .. }
             | BlockContent::Divider
+            | BlockContent::Contents
             | BlockContent::Table { .. }
             | BlockContent::Unsupported { .. } => {}
         }

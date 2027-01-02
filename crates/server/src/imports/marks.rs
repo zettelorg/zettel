@@ -61,6 +61,7 @@ fn keep_marks(blocks: &mut [Block], keeps: impl Fn(ThreadId) -> bool) {
                     | Mark::Underline
                     | Mark::Strike
                     | Mark::Code
+                    | Mark::Math
                     | Mark::Link { .. }
                     | Mark::Color { .. } => true,
                 });

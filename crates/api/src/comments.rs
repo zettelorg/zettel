@@ -84,6 +84,8 @@ pub enum CommentBodyError {
     TooLarge,
     #[error("the text of a comment has no colour")]
     Colored,
+    #[error("the text of a comment has no formula")]
+    Formula,
     #[error("the text of a comment carries no comment")]
     Commented,
     #[error("a comment cannot have the character NUL")]
@@ -145,6 +147,7 @@ fn allowed(mark: &Mark) -> Result<(), CommentBodyError> {
         | Mark::Strike
         | Mark::Code
         | Mark::Link { .. } => Ok(()),
+        Mark::Math => Err(CommentBodyError::Formula),
         Mark::Color { .. } => Err(CommentBodyError::Colored),
         Mark::Comment { .. } => Err(CommentBodyError::Commented),
     }

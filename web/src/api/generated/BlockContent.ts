@@ -29,7 +29,7 @@ height: HtmlHeight | null,
 /**
  * The source.
  */
-text: string, } | { "type": "divider" } | { "type": "image", 
+text: string, } | { "type": "divider" } | { "type": "contents" } | { "type": "image", 
 /**
  * `null` while the picture is uploaded, or when it is lost.
  */

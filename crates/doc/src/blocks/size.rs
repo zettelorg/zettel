@@ -37,6 +37,7 @@ fn of_content(content: &BlockContent) -> usize {
         | BlockContent::Embed { .. }
         | BlockContent::Callout { .. }
         | BlockContent::Divider
+        | BlockContent::Contents
         | BlockContent::PageLink { .. }
         | BlockContent::Database { .. } => 0,
     };
@@ -61,6 +62,7 @@ fn of_mark(mark: &Mark) -> usize {
         | Mark::Underline
         | Mark::Strike
         | Mark::Code
+        | Mark::Math
         | Mark::Color { .. } => 0,
     };
     size_of::<Mark>() + text

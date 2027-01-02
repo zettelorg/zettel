@@ -1,6 +1,7 @@
 import { Skeleton } from "@/ui";
 // Only what the editor calls these two: nothing of what shows a block is fetched for them.
 import type { MERMAID } from "@/ui/shown/diagram/language";
+import type { MATH } from "@/ui/shown/formula/language";
 import type { UNKNOWN } from "@/ui/shown/html/height";
 
 import type { Of } from "./leaves";
@@ -11,10 +12,26 @@ import type { Of } from "./leaves";
  * files that have them would be fetched by every reader.
  */
 const LANGUAGE: typeof MERMAID = "mermaid";
+const FORMULA: typeof MATH = "math";
 const UNKNOWN_HEIGHT: typeof UNKNOWN = 120;
 
 /** A block whose text is what somebody typed, to be read as code or shown as what it makes. */
 export type Typed = Of<"code"> | Of<"html">;
+
+/** What such a block is shown as. */
+export type Shows = "html" | "diagram" | "formula";
+
+export function showsOf(content: Typed): Shows {
+  if (content.type === "html") return "html";
+  return content.language === FORMULA ? "formula" : "diagram";
+}
+
+/** What each is called where something is said of it. */
+export const CALLED: Record<Shows, string> = {
+  html: "HTML block",
+  diagram: "diagram",
+  formula: "formula",
+};
 
 /** Such a block as code: HTML is its source, in the language that it is. */
 export const sourceOf = (content: Typed): Of<"code"> =>
@@ -23,11 +40,12 @@ export const sourceOf = (content: Typed): Of<"code"> =>
     : { type: "code", language: "html", long_lines: "wrap", text: content.text };
 
 /**
- * Whether a block is shown as what it makes: the picture of a diagram, or HTML in its frame. Where
+ * Whether a block is shown as what it makes: the picture of a diagram, a formula, or HTML in its frame. Where
  * nothing is written, nothing is shown.
  */
 export const isShown = (content: Typed): boolean =>
-  content.text.trim() !== "" && (content.type === "html" || content.language === LANGUAGE);
+  content.text.trim() !== "" &&
+  (content.type === "html" || [LANGUAGE, FORMULA].some((one) => one === content.language));
 
 /**
  * In the place of what a block shows while that is on its way. The source is not shown meanwhile, so
@@ -39,11 +57,11 @@ export function Waiting({ content }: { content: Typed }) {
     <div
       className="rb-code"
       role="status"
-      aria-label={isHtml ? "Loading the HTML block" : "Loading the diagram"}
+      aria-label={`Loading the ${CALLED[showsOf(content)]}`}
       aria-busy="true"
     >
       <div
-        className={isHtml ? "rb-html-waiting" : "rb-diagram-waiting"}
+        className={`rb-${showsOf(content)}-waiting`}
         style={isHtml ? { blockSize: content.height ?? UNKNOWN_HEIGHT } : undefined}
       >
         <Skeleton shape="block" className="h-full" />

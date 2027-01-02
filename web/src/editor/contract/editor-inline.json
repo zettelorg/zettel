@@ -54,6 +54,15 @@
           },
           {
             "type": "text",
+            "text": "x^2",
+            "marks": [
+              {
+                "type": "math"
+              }
+            ]
+          },
+          {
+            "type": "text",
             "text": "not a link",
             "marks": []
           }
@@ -61,5 +70,5 @@
       }
     }
   ],
-  "update": "ASABAAcBB2RlZmF1bHQDCXRleHRCbG9jawcAAQAGBgABAQRsaW5rHnsiaHJlZiI6Imh0dHBzOi8vZXhhbXBsZS5vcmcifYYBAgRib2xkAnt9hgEDBml0YWxpYwJ7fYYBBAl1bmRlcmxpbmUCe32GAQUGc3RyaWtlAnt9hgEGBGNvZGUCe32GAQcFY29sb3IheyJ0ZXh0Ijoicm9zZSIsImJhY2tncm91bmQiOm51bGx9hgEIEWNvbW1lbnQtLTJRTGNPQWkrM3sidGhyZWFkSWQiOiIwMTkwYjJmMC03YzNhLTdlNGItOWE1MS0wMjQyYWMxMjAwYTEifYQBCQNhbGyGAQwEbGluawRudWxshgENBGJvbGQEbnVsbIYBDgZpdGFsaWMEbnVsbIYBDwl1bmRlcmxpbmUEbnVsbIYBEAZzdHJpa2UEbnVsbIYBEQRjb2RlBG51bGyGARIFY29sb3IEbnVsbIYBExFjb21tZW50LS0yUUxjT0FpKwRudWxshwEBAwloYXJkQnJlYWuHARUDB21lbnRpb24oAAEWAmlkAXcCbTEoAAEWBnVzZXJJZAF3JDAxOTBiMmYwLTdjM2EtN2U0Yi05YTUxLTAyNDJhYzEyMDAwMYcBFgMIcGFnZUxpbmsoAAEZBnBhZ2VJZAF3JDAxOTBiMmYwLTdjM2EtN2U0Yi05YTUxLTAyNDJhYzEyMDAwMocBGQYGAAEbBGxpbmseeyJocmVmIjoiamF2YXNjcmlwdDphbGVydCgxKSJ9hAEcCm5vdCBhIGxpbmuGASYEbGluawRudWxsKAABAAJpZAF3AWEoAAEABmluZGVudAF9ACgAAQAEa2luZAF3CXBhcmFncmFwaAA="
+  "update": "ASMBAAcBB2RlZmF1bHQDCXRleHRCbG9jawcAAQAGBgABAQRsaW5rHnsiaHJlZiI6Imh0dHBzOi8vZXhhbXBsZS5vcmcifYYBAgRib2xkAnt9hgEDBml0YWxpYwJ7fYYBBAl1bmRlcmxpbmUCe32GAQUGc3RyaWtlAnt9hgEGBGNvZGUCe32GAQcFY29sb3IheyJ0ZXh0Ijoicm9zZSIsImJhY2tncm91bmQiOm51bGx9hgEIEWNvbW1lbnQtLTJRTGNPQWkrM3sidGhyZWFkSWQiOiIwMTkwYjJmMC03YzNhLTdlNGItOWE1MS0wMjQyYWMxMjAwYTEifYQBCQNhbGyGAQwEbGluawRudWxshgENBGJvbGQEbnVsbIYBDgZpdGFsaWMEbnVsbIYBDwl1bmRlcmxpbmUEbnVsbIYBEAZzdHJpa2UEbnVsbIYBEQRjb2RlBG51bGyGARIFY29sb3IEbnVsbIYBExFjb21tZW50LS0yUUxjT0FpKwRudWxshwEBAwloYXJkQnJlYWuHARUDB21lbnRpb24oAAEWAmlkAXcCbTEoAAEWBnVzZXJJZAF3JDAxOTBiMmYwLTdjM2EtN2U0Yi05YTUxLTAyNDJhYzEyMDAwMYcBFgMIcGFnZUxpbmsoAAEZBnBhZ2VJZAF3JDAxOTBiMmYwLTdjM2EtN2U0Yi05YTUxLTAyNDJhYzEyMDAwMocBGQYGAAEbBG1hdGgCe32EARwDeF4yhgEfBG1hdGgEbnVsbIYBIARsaW5rHnsiaHJlZiI6ImphdmFzY3JpcHQ6YWxlcnQoMSkifYQBIQpub3QgYSBsaW5rhgErBGxpbmsEbnVsbCgAAQACaWQBdwFhKAABAAZpbmRlbnQBfQAoAAEABGtpbmQBdwlwYXJhZ3JhcGgA"
 }

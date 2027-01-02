@@ -29,6 +29,7 @@ function markOf(schema: Schema, mark: WireMark): Mark[] {
     case "underline":
     case "strike":
     case "code":
+    case "math":
       return [schema.mark(mark.type)];
   }
 }
@@ -80,6 +81,7 @@ type Leaf = Extract<
       | "code"
       | "html"
       | "divider"
+      | "contents"
       | "image"
       | "file"
       | "page_link"
@@ -124,7 +126,8 @@ function leafOf(schema: Schema, content: Leaf, shared: Values): Node | null {
       return schema.node("codeBlock", values, plain(schema, content.text));
     }
     case "divider":
-      return schema.node("divider", shared);
+    case "contents":
+      return schema.node(content.type, shared);
     case "image":
       return schema.node("image", { ...shared, fileId: content.file_id, alt: content.alt });
     case "file":
@@ -151,6 +154,7 @@ function nodeOf(schema: Schema, content: BlockContent, shared: Values): Node | n
     content.type === "code" ||
     content.type === "html" ||
     content.type === "divider" ||
+    content.type === "contents" ||
     content.type === "image" ||
     content.type === "file" ||
     content.type === "page_link" ||

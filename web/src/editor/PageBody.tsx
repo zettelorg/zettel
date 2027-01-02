@@ -31,6 +31,7 @@ import { useLed } from "./useLed";
 import type { BlockUiOptions, PageDirectory, TextComments, TextHelp } from "./ui";
 import { Databases } from "./ui/rows/Databases";
 import { createDatabasePlaces, type DatabasePlaces } from "./ui/rows/places";
+import { pageFolds } from "./ui/pageFolds";
 import { pageFiles } from "./ui/files/pageFiles";
 import type { LinkSource } from "./ui/shown/link/links";
 import { pageLinks } from "./ui/shown/link/pageLinks";
@@ -326,6 +327,7 @@ function Open({ session, workspace, page, level, mention, ...given }: OpenProps)
       databases: places,
       links: pageLinks(links),
       files: pageFiles(workspace, page),
+      folds: pageFolds(page),
     }),
     [pages, comments, help, places, links, workspace, page],
   );

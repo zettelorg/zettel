@@ -13,6 +13,9 @@ export interface LinkLeafProps<Content extends Card | Playable> {
   sources: BlockSources;
 }
 
+/** As high as a card with a picture is at least (`link-card.css`), so that little moves when it comes. */
+const PICTURE_HEIGHT = "6.5rem";
+
 /**
  * What a link is drawn as that is more than its address. It is a file of its own, which a text without such a block never asks
  * for. Until it is here, and if it does not come, the block is the link.
@@ -28,7 +31,11 @@ export function LinkLeaf({ content, sources }: LinkLeafProps<Card | Playable>) {
   const isCard = addressOf(href, sources)?.isOutside === true;
   const cards = useCards(isCard);
   const line = <div className="rb-text">{linked(href, href, sources)}</div>;
-  if (!isCard || typeof cards !== "object") return line;
+  if (!isCard || cards === "none") return line;
+  if (cards === "coming") {
+    const hasPicture = content.type === "link_preview" && content.shown.picture !== null;
+    return <div style={hasPicture ? { minBlockSize: PICTURE_HEIGHT } : undefined}>{line}</div>;
+  }
   return content.type === "embed" ? (
     <cards.PlayedLeaf content={content} sources={sources} orElse={line} />
   ) : (

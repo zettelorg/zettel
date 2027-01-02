@@ -162,6 +162,7 @@ impl<'a, R> Rewrite<'a, R> {
             | BlockContent::Code { .. }
             | BlockContent::Html { .. }
             | BlockContent::Divider
+            | BlockContent::Contents
             | BlockContent::LinkPreview { .. }
             | BlockContent::Embed { .. }
             | BlockContent::Table { .. } => {}
@@ -216,6 +217,7 @@ impl<'a, R> Rewrite<'a, R> {
             | Mark::Underline
             | Mark::Strike
             | Mark::Code
+            | Mark::Math
             | Mark::Color { .. } => true,
         }
     }

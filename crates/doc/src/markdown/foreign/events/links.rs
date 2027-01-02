@@ -110,9 +110,8 @@ impl<'a, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, '_, I> {
                     words.steps.push(Step::Piece(Piece::Code(code)));
                 }
                 Event::InlineMath(formula) | Event::DisplayMath(formula) => {
-                    let formula = format!("${formula}$");
                     words.plain.push_str(&formula);
-                    words.steps.push(Step::Piece(Piece::Code(formula.into())));
+                    words.steps.push(Step::Piece(Piece::Formula(formula)));
                 }
                 Event::SoftBreak | Event::HardBreak => {
                     words.plain.push(' ');

@@ -360,6 +360,17 @@ describe("a row that is not stored yet", () => {
     held?.over(await lineOf("Row 1"), { part: 0 });
     held?.drop();
     expect((await screen.findAllByText("“Seeds” is not stored yet")).length).toBeGreaterThan(0);
+    // Nor do others go that are marked together with it.
+    const seeds = await handle("Seeds");
+    act(() => seeds.focus());
+    await app.user.keyboard("{Shift>}{ArrowUp}{/Shift}");
+    await app.user.pointer({ target: seeds, keys: "[MouseLeft>]" });
+    const both = drag(seeds);
+    both?.over(await lineOf("Row 1"), { part: 0 });
+    expect(document.querySelectorAll("[data-dragged]")).toHaveLength(2);
+    both?.drop();
+    expect(app.api.calls(`POST ${W}/pages/move`)).toHaveLength(0);
+    expect((await names()).at(0)).toBe("Row 1");
     expect(screen.queryByText(/^Seeds is /)).toBeNull();
     expect(app.api.calls(MOVE)).toHaveLength(0);
     made.resolve();

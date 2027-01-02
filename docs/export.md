@@ -149,7 +149,7 @@ text too; any other character that means something in Markdown has a backslash b
 So the links work in the unpacked folder, and in other programs that read Markdown.
 
 A block that shows HTML is a fence of code with `html preview` behind it, longer than any run of backticks in its source: every program
-reads it as code in the language `html`, and Zettel knows the block again by the second word. A diagram is a fence with `mermaid` behind
+reads it as code in the language `html`, and Zettel knows the block again by the second word. A formula on its own is a fence with `math` behind it, one in a line is code between two `$`, and the list of the headings is `[TOC]`. A diagram is a fence with `mermaid` behind
 it.
 
 A link that a page shows as a preview or as an embed is a paragraph with that link alone, with the words that the link has on the page,

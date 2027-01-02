@@ -1,0 +1,49 @@
+@layer components {
+  .blk-contents {
+    flex: 1;
+    min-inline-size: 0;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+
+  .blk-contents ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .blk-contents li[data-deep="1"] {
+    padding-inline-start: 1.25rem;
+  }
+
+  .blk-contents li[data-deep="2"] {
+    padding-inline-start: 2.5rem;
+  }
+
+  .blk-contents button {
+    max-inline-size: 100%;
+    padding: 0.125rem 0.375rem;
+    margin-inline-start: -0.375rem;
+    border-radius: var(--radius-sm);
+    color: var(--ink-muted);
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+
+  .blk-contents button:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+
+  .blk-contents-none {
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: 0.875rem;
+  }
+
+  @media (pointer: coarse) {
+    .blk-contents button {
+      min-block-size: 2.5rem;
+    }
+  }
+}

@@ -83,6 +83,7 @@ impl Copies {
             NodeKind::TextBlock
             | NodeKind::CodeBlock
             | NodeKind::Divider
+            | NodeKind::Contents
             | NodeKind::Table
             | NodeKind::TableRow
             | NodeKind::TableCell

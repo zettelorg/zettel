@@ -75,6 +75,7 @@ fn said(content: BlockContent) -> Result<Vec<Inline>, RemarkError> {
         BlockContent::Quote { .. } | BlockContent::Callout { .. } => "a quote",
         BlockContent::Code { .. } | BlockContent::Html { .. } => "a block of code",
         BlockContent::Divider => "a line across it",
+        BlockContent::Contents => "a list of the headings of a page",
         BlockContent::Image { .. } => "a picture",
         BlockContent::LinkPreview { .. } | BlockContent::Embed { .. } => {
             "a link that is to be shown as a card"

@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "nodes": {
     "codeBlock": {
       "group": "block",
@@ -12,6 +12,15 @@
         "language": null,
         "longLines": null,
         "view": null
+      }
+    },
+    "contents": {
+      "group": "block",
+      "content": "",
+      "marks": false,
+      "attributes": {
+        "id": null,
+        "indent": 0
       }
     },
     "divider": {
@@ -170,6 +179,12 @@
         "href": null
       },
       "excludes": ["link"]
+    },
+    "math": {
+      "attributes": {},
+      "excludes": [
+        "math"
+      ]
     },
     "strike": {
       "attributes": {},

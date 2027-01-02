@@ -85,6 +85,7 @@ impl<'a> Known<'a> {
             Mark::Underline => PublicMark::Underline,
             Mark::Strike => PublicMark::Strike,
             Mark::Code => PublicMark::Code,
+            Mark::Math => PublicMark::Math,
             Mark::Link { href } => return self.link(href),
             Mark::Color { text, background } => PublicMark::Color { text, background },
             Mark::Comment { thread_id: _ } => return None,
@@ -230,6 +231,7 @@ impl<'a> Known<'a> {
             },
             B::Html { height, text } => P::Html { height, text },
             B::Divider => P::Divider,
+            B::Contents => P::Contents,
             B::Image {
                 file_id,
                 alt,

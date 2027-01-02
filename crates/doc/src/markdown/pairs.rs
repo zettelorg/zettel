@@ -170,6 +170,7 @@ fn text_of(content: &BlockContent) -> Vec<char> {
         | BlockContent::Embed { .. }
         | BlockContent::Callout { .. }
         | BlockContent::Divider
+        | BlockContent::Contents
         | BlockContent::PageLink { .. }
         | BlockContent::Database { .. }
         | BlockContent::Table { .. } => {

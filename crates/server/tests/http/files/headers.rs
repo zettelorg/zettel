@@ -27,6 +27,19 @@ async fn a_file_is_what_its_bytes_say_and_can_do_nothing() -> Result<()> {
             "video/webm",
             true,
         ),
+        // Sound alone is in the same boxes as a film, and so is what a telephone of Apple takes.
+        (
+            "memo.m4a",
+            b"\0\0\0\x14ftypM4A \0\0\x02\0M4A ",
+            "audio/mp4",
+            true,
+        ),
+        (
+            "film.mov",
+            b"\0\0\0\x14ftypqt  \0\0\x02\0qt  ",
+            "video/quicktime",
+            true,
+        ),
         ("both.html", both, "image/gif", true),
         ("a.svg", SVG, "image/svg+xml", false),
         ("a.pdf", b"%PDF-1.7", "application/pdf", false),

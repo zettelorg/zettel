@@ -463,6 +463,7 @@ fn change(content: &mut BlockContent, what: u8, place: &prop::sample::Index, new
             return;
         }
         BlockContent::Divider
+        | BlockContent::Contents
         | BlockContent::Image { .. }
         | BlockContent::File { .. }
         | BlockContent::PageLink { .. }

@@ -120,6 +120,7 @@ impl Weight {
             | BlockContent::File { name: text, .. } => self.bytes += text.len(),
             BlockContent::Table { rows } => self.add_rows(rows),
             BlockContent::Divider
+            | BlockContent::Contents
             | BlockContent::PageLink { .. }
             | BlockContent::Database { .. } => {}
             BlockContent::Paragraph { text }
@@ -164,6 +165,7 @@ pub(super) fn of_mark(mark: &Mark) -> usize {
         | Mark::Underline
         | Mark::Strike
         | Mark::Code
+        | Mark::Math
         | Mark::Color { .. }
         | Mark::Comment { .. } => 1,
     }

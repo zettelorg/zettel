@@ -8,14 +8,15 @@ import {
   TextSelection,
   type Transaction,
 } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
 import { indentStyle } from "../schema/attributes";
-import { idOf, indexAt, readBlocks, storedIndent, subtreeEnd } from "./model";
-import { isToggle, type OutlineItem, readOutline } from "./outline";
+import { causedByYjs } from "../schema/origin";
+import { idOf, indexAt, readBlocks, storedIndent } from "./model";
+import { foldEnd, isFoldable, isToggle, type OutlineItem, readOutline } from "./outline";
 
 interface OutlineState {
-  /** Ids of the toggles this person closed. Never stored in the document. */
+  /** Ids of the toggles and headings this person closed. Never stored in the document. */
   closed: ReadonlySet<string>;
   decorations: DecorationSet;
   /** What each block is decorated with. */
@@ -27,16 +28,20 @@ type Look = Record<string, string>;
 
 const outlineKey = new PluginKey<OutlineState>("outline");
 
+/** A text that is hidden this way is found by the browser's own search, which asks for it to be shown. */
+const HIDDEN = "onbeforematch" in globalThis ? "until-found" : "";
+
 /**
  * Only what a block does not draw itself, or nothing: ProseMirror looks up decorations block by
  * block and scans them all each time.
  */
-function lookOf({ block, number, isClosed, hiddenBy }: OutlineItem): Look | null {
+function lookOf({ block, number, isClosed, canFold, hiddenBy }: OutlineItem): Look | null {
   const look: Look = {
     ...(block.indent !== storedIndent(block.node) && { style: indentStyle(block.indent) }),
     ...(number !== null && { "data-number": String(number) }),
     ...(isClosed && { "data-closed": "" }),
-    ...(hiddenBy !== null && { hidden: "" }),
+    ...(canFold && { "data-folds": "" }),
+    ...(hiddenBy !== null && { hidden: HIDDEN }),
   };
   return Object.keys(look).length === 0 ? null : look;
 }
@@ -79,7 +84,7 @@ export const sameOutline = (before: Node, after: Node): boolean =>
     return old === next || old.hasMarkup(next.type, next.attrs, next.marks);
   });
 
-/** The caret never sits in a hidden block: the toggles above it open. */
+/** The caret never sits in a hidden block: what is closed above it opens. */
 function reveal(value: OutlineState, { doc, selection }: Transaction): OutlineState {
   let shown = value;
   for (;;) {
@@ -99,22 +104,50 @@ function apply(tr: Transaction, value: OutlineState): OutlineState {
   const flipped: unknown = tr.getMeta(outlineKey);
   if (typeof flipped === "string") return reveal(build(tr.doc, flip(value.closed, flipped)), tr);
   if (!tr.docChanged) return tr.selectionSet ? reveal(value, tr) : value;
-  const isSame = sameOutline(tr.before, tr.doc);
-  return reveal(isSame ? follow(value, tr) : build(tr.doc, value.closed), tr);
+  if (sameOutline(tr.before, tr.doc)) return reveal(follow(value, tr), tr);
+  const closed = causedByYjs([tr]) ? value.closed : stillClosed(value.closed, tr);
+  return reveal(build(tr.doc, closed), tr);
+}
+
+/** What a closed heading hides: how large it is, and the block right below it. */
+function foldedBelow(doc: Node, closed: ReadonlySet<string>): Map<string, string> {
+  const found = new Map<string, string>();
+  if (closed.size === 0) return found;
+  doc.forEach((node, _pos, index) => {
+    const id = idOf(node);
+    if (id === null || !closed.has(id) || isToggle(node)) return;
+    const next = index + 1 < doc.childCount ? idOf(doc.child(index + 1)) : null;
+    found.set(id, `${String(node.attrs["kind"])} ${String(node.attrs["level"])} ${next ?? ""}`);
+  });
+  return found;
+}
+
+/**
+ * A heading has no blocks of its own, only what stands below it at the moment. So one that this person moves, copies to
+ * or makes larger opens: closed, it would hide other blocks than before, and nobody would see where they went. A
+ * toggle takes its blocks along.
+ */
+function stillClosed(closed: ReadonlySet<string>, { before, doc }: Transaction) {
+  const [was, is] = [foldedBelow(before, closed), foldedBelow(doc, closed)];
+  const isOther = (id: string) => is.has(id) && is.get(id) !== was.get(id);
+  return new Set([...closed].filter((id) => !isOther(id)));
 }
 
 export const closedToggles = (state: EditorState): ReadonlySet<string> =>
   outlineKey.getState(state)?.closed ?? new Set();
 
-/** Opens or closes the toggle at `index`, for this person only: nothing is written. */
+/** Opens or closes the toggle or the heading at `index`, for this person only: nothing is written. */
 export function flipToggle(index: number): Command {
   return (state, dispatch) => {
     const blocks = readBlocks(state.doc);
     const toggle = blocks[index];
-    const id = toggle && isToggle(toggle.node) ? idOf(toggle.node) : null;
+    const id = toggle && isFoldable(toggle.node) ? idOf(toggle.node) : null;
     if (!toggle || id === null) return false;
     const { tr, selection } = state;
-    const below = blocks[subtreeEnd(blocks, index) - 1]?.end ?? toggle.end;
+    const last = foldEnd(blocks, index) - 1;
+    // A toggle can be closed before anything is in it. A heading with nothing below it has nothing to close.
+    if (last === index && !isToggle(toggle.node) && !closedToggles(state).has(id)) return false;
+    const below = blocks[last]?.end ?? toggle.end;
     // A caret in what is about to be hidden would open it again. Closed, it cannot be there.
     if (selection.head > toggle.end && selection.head < below) {
       tr.setSelection(TextSelection.create(tr.doc, toggle.end - 1));
@@ -124,17 +157,61 @@ export function flipToggle(index: number): Command {
   };
 }
 
-/** Opens or closes the toggle with the caret. */
+/** Opens or closes the toggle or the heading with the caret. */
 export const flipToggleHere: Command = (state, dispatch) =>
   flipToggle(indexAt(state.doc, state.selection.from))(state, dispatch);
 
-export const Outline = Extension.create({
+/** Where this person's closed headings of one page are kept. Toggles begin open each time. */
+export interface KeptFolds {
+  read: () => readonly string[];
+  write: (ids: readonly string[]) => void;
+}
+
+const isHeadingIn = (doc: Node): ReadonlySet<string> =>
+  new Set(
+    doc.children.flatMap((node) => (isFoldable(node) && !isToggle(node) ? (idOf(node) ?? []) : [])),
+  );
+
+/** Keeps the closed headings whenever this person has closed or opened one. */
+function keepFolds({ write }: KeptFolds) {
+  return {
+    update: ({ state }: { state: EditorState }, before: EditorState) => {
+      const now = closedToggles(state);
+      if (now === closedToggles(before)) return;
+      const headings = isHeadingIn(state.doc);
+      write([...now].filter((id) => headings.has(id)));
+    },
+  };
+}
+
+/** The element of a hidden block is asked to be shown: the browser has found something in it. */
+function showFound(view: EditorView, { target }: Event): void {
+  const index = [...view.dom.children].findIndex(
+    (one) => target instanceof Element && one.contains(target),
+  );
+  // One thing can be closed inside of another.
+  for (;;) {
+    const hiddenBy = outlineKey.getState(view.state)?.hiddenBy[index] ?? null;
+    if (hiddenBy === null) return;
+    view.dispatch(view.state.tr.setMeta(outlineKey, hiddenBy));
+  }
+}
+
+export const Outline = Extension.create<{ folds: KeptFolds | null }>({
   name: "outline",
-  addProseMirrorPlugins: () => [
-    new Plugin<OutlineState>({
-      key: outlineKey,
-      state: { init: (_, { doc }) => build(doc, new Set()), apply },
-      props: { decorations: (state) => outlineKey.getState(state)?.decorations },
-    }),
-  ],
+  addOptions: () => ({ folds: null }),
+  addProseMirrorPlugins() {
+    const { folds } = this.options;
+    return [
+      new Plugin<OutlineState>({
+        key: outlineKey,
+        state: { init: (_, { doc }) => build(doc, new Set(folds?.read())), apply },
+        ...(folds && { view: () => keepFolds(folds) }),
+        props: {
+          decorations: (state) => outlineKey.getState(state)?.decorations,
+          handleDOMEvents: { beforematch: showFound },
+        },
+      }),
+    ];
+  },
 });

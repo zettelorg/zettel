@@ -4691,6 +4691,21 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
                     "type": "object"
                   },
                   {
+                    "description": "The text is a formula in the notation of LaTeX, and is shown as what it says. In Markdown it stands between\n`` $` `` and `` `$ ``. Text with this has no `code`.",
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "math"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  {
                     "properties": {
                       "href": {
                         "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
@@ -5083,6 +5098,21 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
                   "type": {
                     "enum": [
                       "divider"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The headings of the page, each as a link to it. They are not stored: whoever shows the block lists those that\nthere are. In Markdown it is `[TOC]` on a line of its own.",
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "contents"
                     ],
                     "type": "string"
                   }

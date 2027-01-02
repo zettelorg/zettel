@@ -95,6 +95,12 @@ export async function longPage(page: Page): Promise<string> {
       '[A film](https://www.youtube.com/watch?v=aqz-KE-bpKQ "embed")',
       `Here are ${COMMENTED} on them.`,
       "> Somebody said so",
+      "[TOC]",
+      "Here is $`x^2`$ in a line.",
+      "```math\n\\frac{a}{b}\n```",
+      "## To fold",
+      ...lines("c", 3),
+      "## Not to fold",
       ...lines("b", 40),
     ].join("\n\n"),
   );

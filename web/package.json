@@ -36,6 +36,7 @@
     "mermaid": "13.0.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "temml": "0.14.1",
     "y-protocols": "1.0.7",
     "yjs": "13.6.33"
   },
@@ -44,6 +45,7 @@
     "@eslint/js": "10.0.1",
     "@fontsource-variable/figtree": "5.3.1",
     "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource/stix-two-math": "6.0.0",
     "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "4.3.3",
     "@testing-library/jest-dom": "7.0.1",

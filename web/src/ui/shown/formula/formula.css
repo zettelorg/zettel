@@ -1,0 +1,51 @@
+/* More than the rule for `math` that the library's own stylesheet has. */
+.formula math {
+  font-family: "STIX Two Math", "Cambria Math", math;
+}
+
+@layer components {
+  /* What a formula draws stays in here, whatever lengths and places it asks for. */
+  .formula {
+    position: relative;
+    display: inline-block;
+    max-inline-size: 100%;
+    padding-inline: 0.1em;
+    contain: paint;
+    vertical-align: baseline;
+    direction: ltr;
+    white-space: normal;
+  }
+
+  .formula[data-display] {
+    display: block;
+    flex: 1;
+    min-inline-size: 0;
+    max-block-size: 40rem;
+    padding: 0.5rem 0;
+    overflow: auto;
+    font-size: 1.125em;
+    text-align: center;
+  }
+
+  .formula-own {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .formula > code {
+    color: var(--ink-muted);
+  }
+
+  .formula[data-mistaken] > code {
+    color: var(--danger);
+    text-decoration: underline wavy;
+  }
+
+  .formula-note {
+    margin: 0;
+    color: var(--danger);
+    font-family: var(--font-ui);
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+}

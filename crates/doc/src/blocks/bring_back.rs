@@ -90,6 +90,7 @@ impl There<'_> {
             | Mark::Underline
             | Mark::Strike
             | Mark::Code
+            | Mark::Math
             | Mark::Link { .. }
             | Mark::Color { .. } => true,
         }

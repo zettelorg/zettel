@@ -48,7 +48,12 @@ const PLACEHOLDERS: Record<TextKind, string> = {
 
 type Mark = "check" | "twist" | "icon";
 
-const MARKS: Partial<Record<TextKind, Mark>> = { todo: "check", toggle: "twist", callout: "icon" };
+const MARKS: Partial<Record<TextKind, Mark>> = {
+  todo: "check",
+  toggle: "twist",
+  callout: "icon",
+  heading: "twist",
+};
 
 function placeholderOf(node: Node): string {
   const kind = displayKind(node.attrs["kind"]);

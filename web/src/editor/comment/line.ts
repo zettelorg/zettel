@@ -24,6 +24,7 @@ function storedMark(mark: Mark): StoredMarkJson {
     case "underline":
     case "strike":
     case "code":
+    case "math":
       return { type: mark.type };
     case "link":
       return { type: "link", attrs: { href: mark.href } };
@@ -74,6 +75,7 @@ const marks: { [Type in Mark["type"]]: (attrs: Attrs) => Extract<Mark, { type: T
   underline: () => ({ type: "underline" }),
   strike: () => ({ type: "strike" }),
   code: () => ({ type: "code" }),
+  math: () => ({ type: "math" }),
   link: (attrs) => {
     const href = parseHref(attrs["href"]);
     return href === null ? null : { type: "link", href };
@@ -98,9 +100,10 @@ const rank = {
   underline: 2,
   strike: 3,
   code: 4,
-  link: 5,
-  color: 6,
-  comment: 7,
+  math: 5,
+  link: 6,
+  color: 7,
+  comment: 8,
 } as const satisfies Record<Mark["type"], number>;
 
 const threadOf = (mark: Mark): string => (mark.type === "comment" ? mark.thread_id : "");

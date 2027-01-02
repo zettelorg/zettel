@@ -126,6 +126,19 @@ export function usePut() {
     const now = was.toSpliced(at, 0, ...ids);
     if (now.every((id, place) => sets.find(({ key }) => key === set)?.ids[place] === id))
       return false;
+    // All of them go, or none: what says that they have moved has to be so for each.
+    if (ids.some((id) => sheet.view().rowOf(id) === undefined)) {
+      say("One of these rows is not here any more.");
+      return false;
+    }
+    const unmade = ids.find((id) => desk.pageOf(id) === null);
+    if (unmade !== undefined) {
+      showToast({
+        title: `“${titleOf(unmade)}” is not stored yet`,
+        description: "Move the rows once it is.",
+      });
+      return false;
+    }
     desk.moveMany(sheet, ids, set, spot).catch((error: unknown) =>
       showToast({
         title: `${ids.length} rows were not moved`,

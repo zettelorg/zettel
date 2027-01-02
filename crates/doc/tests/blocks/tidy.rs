@@ -35,6 +35,7 @@ pub(crate) fn tidy(blocks: &[Block]) -> Vec<Block> {
             BlockContent::Code { .. }
             | BlockContent::Html { .. }
             | BlockContent::Divider
+            | BlockContent::Contents
             | BlockContent::Image { .. }
             | BlockContent::File { .. }
             | BlockContent::PageLink { .. }
@@ -59,6 +60,7 @@ fn is_one_link(line: &[Inline]) -> bool {
             | Mark::Underline
             | Mark::Strike
             | Mark::Code
+            | Mark::Math
             | Mark::Color { .. }
             | Mark::Comment { .. } => None,
         });
@@ -103,6 +105,10 @@ fn tidy_marks(marks: &[Mark]) -> Vec<Mark> {
         background: None,
     };
     let mut sorted: Vec<_> = marks.iter().filter(|mark| **mark != NO_COLOR).collect();
+    // What is a formula is drawn as one.
+    if sorted.contains(&&Mark::Math) {
+        sorted.retain(|mark| **mark != Mark::Code);
+    }
     sorted.sort();
     let kind = |mark: &Mark| serde_json::to_value(mark).unwrap()["type"].clone();
     let mut tidy: Vec<Mark> = Vec::new();

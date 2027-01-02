@@ -104,6 +104,7 @@ impl Draft {
                 .flat_map(|row| &row.cells)
                 .all(|cell| self.add_line(&plain(&cell.text), BlockKind::Text)),
             BlockContent::Divider
+            | BlockContent::Contents
             | BlockContent::PageLink { .. }
             | BlockContent::Database { .. } => true,
         }

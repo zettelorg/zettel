@@ -1,10 +1,12 @@
 import "./blocks.css";
 import "./parts.css";
 
-import { useMemo, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { leadToTop } from "@/lib/focus";
 import { cx } from "@/ui";
 
+import { WithContents } from "./contents";
 import { MoreBelow, useDrawn } from "./drawn";
 import { Folded, useFolds } from "./folds";
 import { looksOf } from "./looks";
@@ -37,12 +39,39 @@ export interface BlocksProps {
  */
 export function Blocks({ blocks, sources, className }: BlocksProps) {
   const looks = useMemo(() => looksOf(blocks), [blocks]);
-  const { shown, left, more } = useDrawn(blocks.length);
-  const folds = useFolds();
+  const { shown, left, more, upTo } = useDrawn(blocks.length);
+  const folds = useFolds(blocks);
+  const place = useRef<HTMLDivElement>(null);
+  /** A new one for each press, also on the same heading. */
+  const [led, setLed] = useState<{ to: number } | null>(null);
+  const latest = useRef({ folds, upTo });
+  useEffect(() => {
+    latest.current = { folds, upTo };
+  });
+  const lead = useCallback((to: number) => {
+    latest.current.folds.show(to);
+    latest.current.upTo(to);
+    setLed({ to });
+  }, []);
+  // Once it is drawn, and nothing hides it any more.
+  useEffect(() => {
+    if (led !== null) leadToTop(place.current?.querySelectorAll(".rb-blk")[led.to]);
+  }, [led]);
   return (
-    <BlockText className={className}>
-      <Folded blocks={blocks} looks={looks} sources={sources} folds={folds} from={0} to={shown} />
-      <MoreBelow left={left} onMore={more} />
-    </BlockText>
+    <WithContents blocks={blocks} sources={sources} lead={lead}>
+      <div ref={place}>
+        <BlockText className={className}>
+          <Folded
+            blocks={blocks}
+            looks={looks}
+            sources={sources}
+            folds={folds}
+            from={0}
+            to={shown}
+          />
+          <MoreBelow left={left} onMore={more} />
+        </BlockText>
+      </div>
+    </WithContents>
   );
 }

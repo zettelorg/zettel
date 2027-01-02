@@ -31,6 +31,7 @@ fn letters(content: &BlockContent) -> impl Iterator<Item = char> {
         | BlockContent::Embed { .. }
         | BlockContent::Callout { .. }
         | BlockContent::Divider
+        | BlockContent::Contents
         | BlockContent::Table { .. }
         | BlockContent::PageLink { .. }
         | BlockContent::Database { .. } => "",

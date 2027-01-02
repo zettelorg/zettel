@@ -197,6 +197,9 @@ pub enum BlockContent {
         text: String,
     },
     Divider,
+    /// The headings of the page, each as a link to it. They are not stored: whoever shows the block lists those that
+    /// there are. In Markdown it is `[TOC]` on a line of its own.
+    Contents,
     Image {
         /// `null` while the picture is uploaded, or when it is lost.
         file_id: Option<FileId>,
@@ -403,6 +406,9 @@ pub enum Mark {
     Underline,
     Strike,
     Code,
+    /// The text is a formula in the notation of LaTeX, and is shown as what it says. In Markdown it stands between
+    /// `` $` `` and `` `$ ``. Text with this has no `code`.
+    Math,
     Link {
         href: LinkHref,
     },
@@ -511,6 +517,7 @@ impl BlockContent {
             Self::Code { .. }
             | Self::Html { .. }
             | Self::Divider
+            | Self::Contents
             | Self::Image { .. }
             | Self::File { .. }
             | Self::PageLink { .. }

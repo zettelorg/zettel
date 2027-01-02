@@ -3,6 +3,7 @@
  * has such a block. Only `written.tsx` asks for this file: whatever else imported it, or one of the
  * files behind it, would have every reader fetch it.
  */
+export { SetFormula } from "./set-formula";
 export { Framed } from "./framed";
 export { Drawn } from "./picture";
 

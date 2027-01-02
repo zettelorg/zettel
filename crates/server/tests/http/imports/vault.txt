@@ -6,7 +6,6 @@ What the report says:
 2 comment_removed
 1 unknown_callout
 3 custom_task_state
-3 formula_as_text
 1 drawing_as_text
 2 included_note_as_link
 6 anchor_lost
@@ -91,14 +90,14 @@ What the report says:
       paragraph {"text":[{"marks":[],"text":"The text is fine.","type":"text"}]}
       - warned [{"count": 1, "warning": "front_matter_as_code"}]
     # "Formulas" /Formulas.md imported
-      paragraph {"text":[{"marks":[],"text":"Inline ","type":"text"},{"marks":[{"type":"code"}],"text":"$a_b$","type":"text"},{"marks":[],"text":" and ","type":"text"}]}
-      code {"language":"latex","long_lines":"scroll","text":"c^2"}
-      code {"language":"latex","long_lines":"scroll","text":"\\int x"}
+      paragraph {"text":[{"marks":[],"text":"Inline ","type":"text"},{"marks":[{"type":"math"}],"text":"a_b","type":"text"},{"marks":[],"text":" and ","type":"text"}]}
+      code {"language":"math","long_lines":"scroll","text":"c^2"}
+      code {"language":"math","long_lines":"scroll","text":"\\int x"}
       paragraph {"text":[{"marks":[],"text":"A note[^1] here.","type":"text"}]}
       paragraph {"text":[{"marks":[],"text":"[^1]: Below the line.","type":"text"}]}
       code {"language":"dataview","long_lines":"scroll","text":"LIST FROM #garden"}
       paragraph {"text":[{"marks":[],"text":"<kbd>Ctrl</kbd> and ","type":"text"},{"marks":[{"type":"underline"}],"text":"under","type":"text"}]}
-      - warned [{"count": 3, "warning": "formula_as_text"}, {"count": 1, "warning": "footnote_as_text"}, {"count": 1, "warning": "html_as_text"}]
+      - warned [{"count": 1, "warning": "footnote_as_text"}, {"count": 1, "warning": "html_as_text"}]
     # "Our home" /Home.md imported
       table {"rows":[{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"rating","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"1.10","type":"text"}]}]},{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"owner","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"page_id":"</Ana.md>","type":"page_link"}]}]},{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"site","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[{"href":"https://example.org","type":"link"}],"text":"https://example.org","type":"text"}]}]},{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"rooms","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"Kitchen","type":"text"},{"type":"line_break"},{"marks":[],"text":"Hall","type":"text"}]}]}]}
       heading {"level":"one","text":[{"marks":[],"text":"Welcome","type":"text"}]}
