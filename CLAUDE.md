@@ -46,7 +46,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   (`zettel/records.rs`).
   `crates/server/src/imports/` makes pages of what they find: one engine, which asks a `Source` (`source.rs`) and knows no program. A further program is one
   more `Source` with a folder beside `trilium/` and `zettel/`. An id in a file names something in that file and never becomes an id in the database: it is a `Foreign`, and
-  a test has the list of who may open one. A time from a file is a `PastTime`. **Whatever Zettel exports it imports**: a
+  a test has the list of who may open one. A time from a file is a `PastTime`.
+  What a warning is about (`WarningDetails`) is a piece of somebody's note: `Tally` alone cuts and keeps it, with a limit for each note, `store_read_notes` holds
+  the limit for the import, and only whoever has made the import reads it. A title in the source of a diagram goes through `label` (`map.rs`). **Whatever Zettel exports it imports**: a
   new limit of either side gets its case in `crates/export/tests/export/reliable.rs`, and no entry is packed tighter than `MOST_RATIO`.
   **A folder of Markdown**, also a vault of Obsidian, is `vault/`: it says what each note is and where each link leads, by paths. What its texts say is read by
   `read_foreign` in `crates/doc/src/markdown/foreign/`, which goes through the one parser and gives [`Changed`] for whatever a page says in another way. Such a note

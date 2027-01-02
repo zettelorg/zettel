@@ -122,6 +122,8 @@ export type { VersionList } from "../generated/VersionList";
 export type { VersionMarkdown } from "../generated/VersionMarkdown";
 export type { VersionName } from "../generated/VersionName";
 export type { WarningCount } from "../generated/WarningCount";
+export type { WarningDetails } from "../generated/WarningDetails";
+export type { WarningText } from "../generated/WarningText";
 export type { WarningTotal } from "../generated/WarningTotal";
 export type { WireLimits } from "../generated/WireLimits";
 export type { WorkspaceEvent } from "../generated/WorkspaceEvent";

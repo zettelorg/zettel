@@ -108,7 +108,7 @@ const text = (noteId: string, title: string, more: Partial<NoteMeta> = {}): Note
 
 /**
  * A small export as Trilium writes it: "Journal" with "Monday" and "Tuesday" in it, and beside it a
- * relation map, which has no place in Zettel. Two notes have the label `todo`, one has `recipe`. `more` is
+ * note map, which has no place in Zettel. Two notes have the label `todo`, one has `recipe`. `more` is
  * the title of another note in "Journal", written since.
  */
 export function trilium(format: "html" | "markdown" = "html", more?: string): Buffer {
@@ -120,9 +120,9 @@ export function trilium(format: "html" | "markdown" = "html", more?: string): Bu
   const tree: NoteMeta[] = [
     text("journal", "Journal", { dirFileName: "Journal", children: inside, format }),
     {
-      noteId: "relations",
+      noteId: "notemap",
       title: "Family tree",
-      type: "relationMap",
+      type: "noteMap",
       mime: "application/json",
       dataFileName: "Family.json",
       attributes: [{ type: "label", name: "mapType", value: "link", isInheritable: false }],

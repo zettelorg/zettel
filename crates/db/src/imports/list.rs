@@ -9,9 +9,11 @@ use uuid::Uuid;
 use zettel_api::{
     Import, ImportFile, ImportId, ImportItem, ImportItemFilter, ImportItemState, ImportItems,
     ImportLeft, ImportList, ImportReport, ImportRoom, ImportStatus, ImportWarning, ImportedNote,
-    ItemOrdinal, PageId, PartOf, ReportedLabels, UserId, WorkspaceRole,
+    ItemOrdinal, PageId, PartOf, ReportedLabels, UserId, WarningCount, WarningDetails,
+    WorkspaceRole,
 };
 
+use super::analysis::NoteDetails;
 use super::existing::{Charges, Existing, existing};
 use super::over::WAITS;
 use super::properties::{Expected, expected};
@@ -202,7 +204,8 @@ where
 
 /// A note with the title of the one above it.
 const ITEMS: &str = "SELECT n.ordinal, n.title, above.title AS above, n.note_type, n.state, n.skip_reason,
-            n.clone_of, n.page_id, n.warnings::text AS warnings, i.created_by IS NOT DISTINCT FROM $2 AS is_own
+            n.clone_of, n.page_id, n.warnings::text AS warnings,
+            CASE WHEN i.created_by = $2 AND NOT i.raw_goes THEN n.details::text ELSE '[]' END AS details, i.created_by IS NOT DISTINCT FROM $2 AS is_own
        FROM imports i
        JOIN import_items n ON n.workspace_id = i.workspace_id AND n.import_id = i.id
        LEFT JOIN import_items above ON above.workspace_id = n.workspace_id
@@ -224,6 +227,8 @@ struct ItemRow {
     clone_of: Option<i32>,
     page_id: Option<Uuid>,
     warnings: String,
+    /// Nothing for an admin, whose import it is not.
+    details: String,
     is_own: bool,
 }
 
@@ -245,15 +250,33 @@ impl ItemRow {
     }
 }
 
+/// The same with how many more there are.
+fn details(kept: NoteDetails, warnings: &[WarningCount]) -> Vec<WarningDetails> {
+    let details = kept.into_iter().map(|(warning, texts)| {
+        let told = warnings.iter().find(|told| told.warning == warning);
+        let shown = texts
+            .iter()
+            .fold(0, |sum: u32, text| sum.saturating_add(text.count));
+        WarningDetails {
+            warning,
+            texts,
+            more: told.map_or(0, |told| told.count.saturating_sub(shown)),
+        }
+    });
+    details.collect()
+}
+
 impl TryFrom<ItemRow> for ImportItem {
     type Error = DbError;
 
     fn try_from(row: ItemRow) -> Result<Self, DbError> {
         let state = row.state()?;
+        let warnings: Vec<WarningCount> = read_json(Some(row.warnings))?;
         let note = if row.is_own {
             ImportedNote::Shown {
                 title: row.title,
                 above: row.above,
+                details: details(read_json(Some(row.details))?, &warnings),
             }
         } else {
             ImportedNote::Private
@@ -263,7 +286,7 @@ impl TryFrom<ItemRow> for ImportItem {
             note,
             note_type: row.note_type,
             state,
-            warnings: read_json(Some(row.warnings))?,
+            warnings,
         })
     }
 }
