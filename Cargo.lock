@@ -6247,8 +6247,10 @@ dependencies = [
  "uuid",
  "zettel-api",
  "zettel-doc",
+ "zettel-embed",
  "zettel-find",
  "zettel-index",
+ "zettel-meaning",
  "zettel-text",
 ]
 

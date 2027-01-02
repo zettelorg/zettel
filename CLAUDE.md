@@ -28,7 +28,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/index` (`zettel-index`): the search index of a workspace, and finding pages in it as one person may see it. The titles
   above a page answer for it as far up as this person can read (`tree.rs`). A page with comments is stored twice, with them and without (`edition.rs`), and
   whoever is not told what people say has a view of the second, so nothing else has to leave a comment out. The loop of a search is `ranked`, for the server and the evaluation alike. `crates/search-eval` measures whether it finds the right
-  page, kind by kind and at every entrance: tests only. Half of its queries are held out: fit nothing to them (its `README.md`).
+  page, kind by kind and at every entrance: tests only. Half of its queries are held out, and all of `birdhouse-meaning.json`, which `tests/meaning/` asks with the real model in `test:meaning`: fit nothing to them (its `README.md`).
 - `crates/meaning` (`zettel-meaning`): search by meaning without the model: a page in pieces, and the numbers that stand for what each says. Pure
   as well. A change to how a page is cut is a new `CUT_VERSION`, which `tests/meaning/golden.rs` holds. A piece of a comment is never one of the text: they are two types up to
   the column of the database. Only `ReadableView::nearest` in `crates/index` compares a question with a passage, for the pages of its view alone. Every vector has what made it (`MadeBy`), and there is no cosine

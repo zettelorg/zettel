@@ -2,25 +2,27 @@
 
 Measures whether search finds the page a person means. Everything here is invented; nothing comes from a real workspace.
 
-| File                            | Holds                                                                                                    |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `data/pages.toml`               | 93 hand-written pages in seven languages, with authors, ages, visits and who may read them               |
-| `data/queries.toml`             | 197 judged queries of 14 kinds. `want` is the answer, `also` may stand above it                          |
-| `data/queries-independent.toml` | 111 queries for the same pages by somebody who did not know the rules (5 on the wrong keyboard layout)   |
-| `data/pages-notes.toml`         | 34 more pages, from the notes of a family and a small company, half of them German                       |
-| `data/queries-notes.toml`       | 147 queries for them and for some of the others                                                          |
-| `data/topics.toml`, `words-*`   | vocabulary of the filler pages. `words-en.txt` comes from SCOWL, whose terms are in `words-en.COPYRIGHT` |
-| `src/corpus.rs`                 | `Corpus::new(seed, size).page(n)`: any page of a workspace of any size, always the same                  |
-| `src/judge.rs`                  | `judge(queries, corpus, search)`: hit rates, and every hit that the person who searches may not see      |
-| `src/titles.rs`                 | the title search of the browser over that workspace                                                      |
-| `tests/titles.rs`               | the gate: how many of the 66 queries about titles find their page among the first three                  |
-| `src/texts.rs`                  | the search of the server over that workspace. What the server asks the database is looked up in memory   |
-| `tests/texts.rs`                | the gate for texts: how many of 100 queries find their page among the first 1, 3 and 10                  |
-| `data/birdhouse-*`              | 957 pages of a household and a small company, 394 judged queries, and regression cases (see below)       |
-| `src/birdhouse.rs`              | those pages in workspaces of any size, asked at every entrance                                           |
-| `src/switcher.rs`               | the one list that the quick switcher makes of its own titles and the pages of the server                 |
-| `tests/birdhouse.rs`            | the gate for them: no kind of query does worse than `tests/birdhouse.tsv` says, in small workspaces too  |
-| `tests/pasted.rs`               | whoever pastes a title finds that page first, in the browser and on the server                           |
+| File                            | Holds                                                                                                           |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `data/pages.toml`               | 93 hand-written pages in seven languages, with authors, ages, visits and who may read them                      |
+| `data/queries.toml`             | 197 judged queries of 14 kinds. `want` is the answer, `also` may stand above it                                 |
+| `data/queries-independent.toml` | 111 queries for the same pages by somebody who did not know the rules (5 on the wrong keyboard layout)          |
+| `data/pages-notes.toml`         | 34 more pages, from the notes of a family and a small company, half of them German                              |
+| `data/queries-notes.toml`       | 147 queries for them and for some of the others                                                                 |
+| `data/topics.toml`, `words-*`   | vocabulary of the filler pages. `words-en.txt` comes from SCOWL, whose terms are in `words-en.COPYRIGHT`        |
+| `src/corpus.rs`                 | `Corpus::new(seed, size).page(n)`: any page of a workspace of any size, always the same                         |
+| `src/judge.rs`                  | `judge(queries, corpus, search)`: hit rates, and every hit that the person who searches may not see             |
+| `src/titles.rs`                 | the title search of the browser over that workspace                                                             |
+| `tests/titles.rs`               | the gate: how many of the 66 queries about titles find their page among the first three                         |
+| `src/texts.rs`                  | the search of the server over that workspace. What the server asks the database is looked up in memory          |
+| `tests/texts.rs`                | the gate for texts: how many of 100 queries find their page among the first 1, 3 and 10                         |
+| `data/birdhouse-*`              | 957 pages of a household and a small company, 394 judged queries, and regression cases (see below)              |
+| `src/birdhouse.rs`              | those pages in workspaces of any size, asked at every entrance                                                  |
+| `src/switcher.rs`               | the one list that the quick switcher makes of its own titles and the pages of the server                        |
+| `tests/birdhouse.rs`            | the gate for them: no kind of query does worse than `tests/birdhouse.tsv` says, in small workspaces too         |
+| `data/birdhouse-meaning.json`   | 100 more queries for its first 764 pages, and 20 that no page is about: what search by meaning adds (see below) |
+| `tests/meaning/`                | the gate for those, with the real model and without it: `tests/meaning.tsv` has the numbers                     |
+| `tests/pasted.rs`               | whoever pastes a title finds that page first, in the browser and on the server                                  |
 
 `cargo run --release -p zettel-search-eval --example titles -- 125000` measures a larger workspace, and the
 time of every key. `--example texts -- 125000` does the same for texts, with the time to build the index, its
@@ -71,3 +73,24 @@ else on purpose, a query has a second judgement (`also_now`), its first one stay
 
 **Junk** is the number of pages above the first wanted one, among the first ten, that nobody wants. A page that lacks a word is listed rather than left out, so a query whose page no entrance can find by its words
 has more junk than it had when such a list was empty: read it beside the first three columns.
+
+## Meaning
+
+`data/birdhouse-meaning.json` was written by somebody who knew neither the code nor the other queries: 50 of ordinary words, 15 whole
+questions, 10 about something far down in a long page, 25 in other words than the page has, and 20 that no page is about.
+
+**All of them are held out. Nothing is fitted to them**: no rule, no number, no model, no way to cut a page, and not the threshold
+of the model either, which is older. Do not look at which of them are missed to make search better. If you did, write new ones.
+
+`tests/meaning/` asks them as the server does, for the words and for the similar pages, with the model that the server has. A
+page is in view if it is among the first ten or among the five similar ones. `tests/meaning.tsv` has for each kind how many that are,
+by the words alone and with the similar pages. For `nonsense` it is how many found nothing that search is sure of, and then how many had
+no similar page either.
+
+**It is a ratchet.** A lower number fails. So does a higher one, until it is written down:
+
+```sh
+ZETTEL_ACCEPT=1 mise run test:meaning
+```
+
+That never writes a lower one. Only `test:meaning` has the model for sure: `test:rust` leaves this test out if it was not fetched, and says so.

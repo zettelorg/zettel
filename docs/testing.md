@@ -181,6 +181,9 @@ mise run fetch:model
 model**, and it says so in a line that begins with `SKIPPED`: the one exception to the rule that there are no skipped tests, for whoever works on something else. If `ZETTEL_MEANING_MODEL` names a folder, the model has to be there, and the tests fail if it is not. All
 other tests of that crate, and those of `crates/meaning`, need no file. Whoever only needs _a_ model for a test takes `MockModel` from `crates/embed-mock`.
 
+**What searches find with it** is held by `crates/search-eval/tests/meaning/`, in the same task: 100 held-out queries about made-up pages and 20 that no page is about, with
+similar pages and by words alone. `meaning.tsv` beside it has the numbers, which only get better. [Its README](../crates/search-eval/README.md#meaning) says more, and that nothing is fitted to them.
+
 ### How near is near, for any model
 
 Each model has cosines of its own: what is near for one is far for another. So `crates/meaning/src/ruler` has 39 made-up pages and 102 questions, and a model that somebody wants to use reads them once. From where on a page is near is then as far

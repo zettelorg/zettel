@@ -1,0 +1,7 @@
+# Never lower a number. Of `nonsense` it is how many found nothing, and of the others how many had their page in view.
+# kind, queries, by words alone, with similar pages
+far-down	10	10	10
+nonsense	20	19	14
+other-words	25	0	15
+question	15	15	15
+words	50	50	50
