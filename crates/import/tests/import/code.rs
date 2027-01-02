@@ -150,7 +150,8 @@ fn outline(note: &ConvertedNote) -> Vec<(Option<&str>, String)> {
         | Block::Divider
         | Block::Table(_)
         | Block::Image(_)
-        | Block::File(_)) => (
+        | Block::File(_)
+        | Block::Database { .. }) => (
             None,
             only_run(std::slice::from_ref(other))
                 .map_or_else(|_| String::new(), |run| run.text.clone()),

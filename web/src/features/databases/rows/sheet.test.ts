@@ -1,7 +1,7 @@
 import { expect, it, onTestFinished } from "vitest";
 
-import { DatabaseServer } from "../testing/server";
-import { aRow } from "../testing/things";
+import { DatabaseServer } from "@/test/databases/server";
+import { aRow } from "@/test/databases/things";
 import { ALL } from "./model";
 import { Sheet } from "./sheet";
 

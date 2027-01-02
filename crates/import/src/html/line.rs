@@ -80,7 +80,8 @@ impl Flow {
                 | Block::Divider
                 | Block::Table(_)
                 | Block::Image(_)
-                | Block::File(_),
+                | Block::File(_)
+                | Block::Database { .. },
             )
             | None => self.blocks.extend(blocks),
         }
@@ -125,7 +126,8 @@ pub(super) fn into_line(block: Block) -> Result<Vec<Inline>, Box<Block>> {
         | Block::Divider
         | Block::Table(_)
         | Block::Image(_)
-        | Block::File(_) => Err(Box::new(block)),
+        | Block::File(_)
+        | Block::Database { .. } => Err(Box::new(block)),
     }
 }
 

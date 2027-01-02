@@ -257,7 +257,9 @@ function Shown({ secret, shown, arrived }: ShownProps) {
         {database !== null && parts !== null ? (
           <parts.ShownDatabase secret={secret} page={page.page_id} database={database} />
         ) : (
-          shows !== "page" && <Below secret={secret} page={page.page_id} />
+          // The list does not stand in for a table that is still on its way.
+          shows !== "page" &&
+          (database === null || fetched === "none") && <Below secret={secret} page={page.page_id} />
         )}
       </main>
       <Foot />

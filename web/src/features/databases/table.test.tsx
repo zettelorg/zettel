@@ -6,7 +6,7 @@ import { valueIn } from "@/api/values";
 import { apiFailure } from "@/test/api-mock";
 
 import { cellOf, cells, names, openTasks, reload, theTable } from "./testing/open";
-import type { DatabaseServer } from "./testing/server";
+import type { DatabaseServer } from "@/test/databases/server";
 import {
   amount,
   aRow,
@@ -20,7 +20,7 @@ import {
   tasks,
   todo,
   words,
-} from "./testing/things";
+} from "@/test/databases/things";
 
 const W = "/api/workspaces/{workspace_id}";
 const VALUES = `PATCH ${W}/pages/{page_id}/properties` as const;

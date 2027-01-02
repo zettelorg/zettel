@@ -6,7 +6,7 @@ import { apiFailure } from "@/test/api-mock";
 import { drag } from "@/test/drag";
 
 import { openTasks } from "./testing/open";
-import { people } from "./testing/server";
+import { people } from "@/test/databases/server";
 import {
   aRow,
   aView,
@@ -19,7 +19,7 @@ import {
   status,
   todo,
   who,
-} from "./testing/things";
+} from "@/test/databases/things";
 
 vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", async () => {
   const { fakeAdapter } = await import("@/test/drag");

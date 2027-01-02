@@ -51,6 +51,11 @@ fn begin(out: &mut Html, doc: &PageDoc<'_>, mark: &Mark) -> Option<&'static str>
             out.open("span", &[("class", &class.join(" "))]);
             return Some("span");
         }
+        // Its source: a page on a disk has nothing that would set it.
+        Mark::Math => {
+            out.open("code", &[("class", "math")]);
+            return Some("code");
+        }
         Mark::Comment { .. } => return None,
     };
     out.open(tag, &[]);

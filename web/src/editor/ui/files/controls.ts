@@ -3,8 +3,8 @@ import { NodeSelection } from "@tiptap/pm/state";
 import type { KeyboardEvent } from "react";
 import { focusText } from "../../focusText";
 
-/** What in a block that holds a file is worked by itself: a button, a field, a link, the handle for the width. */
-export const CONTROLS = 'button, input, a, [role="slider"]';
+/** What in a block that holds a file is worked by itself: a button, a field, a link, a player, the handle for the width. */
+export const CONTROLS = 'button, input, a, audio, video, [role="slider"]';
 
 /** A block as its controls reach it: the editor it is in, and where it is now. */
 export interface Reached {

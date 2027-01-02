@@ -39,7 +39,10 @@ pub(super) fn push_text(out: &mut String, text: &str, position: Position) {
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         let after = chars.peek().copied();
-        let starts_block = position.starts_line && begins_block(before, c, is_number);
+        // Two of them at the beginning of a paragraph are the sign of a formula.
+        let begins_formula = before.is_none() && c == '$' && after.is_none_or(|c| c == '$');
+        let starts_block =
+            position.starts_line && (begins_formula || begins_block(before, c, is_number));
         match as_reference(c, (before, after), position) {
             Some(reference) => out.push_str(&reference),
             None => {

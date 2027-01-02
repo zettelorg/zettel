@@ -91,6 +91,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, how much people with a public link can take, and how many pages one export has.
 - [docs/export.md](docs/export.md): take your notes out as Markdown or HTML, and what is in the archive.
 - [docs/import.md](docs/import.md): bring notes in from Obsidian, a folder of Markdown or Trilium, or pages from another workspace or server, and importing the same file again.
+- [docs/blocks.md](docs/blocks.md): videos and sound, the list of headings, folding and formulas.
 - [docs/html-blocks.md](docs/html-blocks.md): blocks that show HTML, in which nothing runs.
 - [docs/tables.md](docs/tables.md): databases in the app: tables, boards, calendars and the properties of a page.
 - [docs/databases.md](docs/databases.md): the same for programs and AI assistants.

@@ -13,7 +13,7 @@ use zettel_api::{
 use zettel_doc::blocks::write;
 use zettel_doc::engine::{Attributes, Element, MarkName, Node, TextRun, Tree};
 
-use crate::support::{block_id, commented, file_id, page_id, text_block, user_id};
+use crate::support::{block_id, commented, file_id, page_id, text_block, user_id, view_id};
 
 /// Letters, white space of all sorts, and everything that means something in Markdown.
 const CHARS: [&str; 52] = [
@@ -134,7 +134,7 @@ fn mark(colors: bool) -> impl Strategy<Value = Mark> {
         },
     );
     prop_oneof![
-        8 => select(vec![Mark::Bold, Mark::Italic, Mark::Underline, Mark::Strike, Mark::Code]),
+        8 => select(vec![Mark::Bold, Mark::Italic, Mark::Underline, Mark::Strike, Mark::Code, Mark::Math]),
         3 => href().prop_map(|href| Mark::Link { href }),
         1 => color_mark,
     ]
@@ -298,8 +298,13 @@ fn content(lossy: bool) -> BoxedStrategy<BlockContent> {
         1 => code(lossy),
         1 => html(lossy),
         1 => Just(BlockContent::Divider),
+        1 => Just(BlockContent::Contents),
         2 => file(lossy),
         1 => Just(BlockContent::PageLink { page_id: page_id() }),
+        1 => option::of(Just(view_id())).prop_map(|view_id| BlockContent::Database {
+            page_id: page_id(),
+            view_id,
+        }),
         1 => table,
     ]
     .boxed()
@@ -449,7 +454,12 @@ fn numbered(blocks: Vec<(u8, BlockContent)>) -> Vec<Block> {
 
 /// Markdown and pieces of it in any order, with words that no other place has: `w0w`, `w1w` and so on.
 pub(crate) fn any_markdown() -> impl Strategy<Value = (String, usize)> {
-    const PIECES: [&str; 86] = [
+    const PIECES: [&str; 91] = [
+        "$",
+        "$$",
+        "$`x^2`$",
+        "[TOC]",
+        "\n\n[TOC]\n\n",
         "(zettel:page/0190b2f0-7c3a-7e4b-9a51-0242ac120001)",
         "(zettel:user/0190b2f0-7c3a-7e4b-9a51-0242ac120003)",
         "[Trip \\[2026\\]",

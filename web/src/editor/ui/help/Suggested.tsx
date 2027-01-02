@@ -15,10 +15,9 @@ function nameOf({ type, attrs }: Node, names: PageDirectory | null): string {
       return `@${(id && names?.people?.find(id)) ?? SOMEBODY}`;
     }
     case "pageLink":
-    case "pageBlock": {
-      const id = parseId("PageId", String(attrs["pageId"]));
-      return shownTitle(id === null ? null : (names?.find(id) ?? null));
-    }
+    case "pageBlock":
+    case "databaseBlock":
+      return titleOf(attrs["pageId"], names);
     case "image":
       return String(attrs["alt"] ?? "");
     case "file":
@@ -26,6 +25,11 @@ function nameOf({ type, attrs }: Node, names: PageDirectory | null): string {
     default:
       return "\n";
   }
+}
+
+function titleOf(pageId: unknown, names: PageDirectory | null): string {
+  const id = parseId("PageId", String(pageId));
+  return shownTitle(id === null ? null : (names?.find(id) ?? null));
 }
 
 /** The words of a block, for the clipboard. */
@@ -52,7 +56,7 @@ export function domOf(
   for (const node of nodes) {
     const add = (one: Node) => {
       const isNamed =
-        one.isLeaf && !one.isText && !["hardBreak", "divider"].includes(one.type.name);
+        one.isLeaf && !one.isText && !["hardBreak", "divider", "contents"].includes(one.type.name);
       if (isNamed) named.push(nameOf(one, names));
     };
     add(node);

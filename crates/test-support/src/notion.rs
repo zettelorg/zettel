@@ -38,6 +38,9 @@ fn file(path: &str, text: &str) -> File {
     (named(path), named(text).into_bytes())
 }
 
+/// As much of a recording as says that it is one.
+const BIRDS: &str = "ID3\u{4}\0\0\0\0\0\0";
+
 const GARDEN_MD: &str = r##"# The garden: what we grow
 
 A first line
@@ -85,6 +88,8 @@ print("# no heading")
 
 [plan.pdf](The%20garden%20what%20we%20g%20{garden}/plan.pdf)
 
+[birds.mp3](The%20garden%20what%20we%20g%20{garden}/birds.mp3)
+
 ---
 
 > Said by nobody
@@ -130,6 +135,7 @@ pub fn markdown() -> Vec<File> {
         ),
     ];
     files.push(file(&format!("{garden}/plan.pdf"), "%PDF-1.7 the plan"));
+    files.push(file(&format!("{garden}/birds.mp3"), BIRDS));
     files.push(file(&format!("{garden}/seeds.csv"), "a,b\n1,2\n"));
     files.push((file(&format!("{garden}/map.png"), "").0, PIXEL.to_vec()));
     files
@@ -180,6 +186,9 @@ fn garden_html() -> String {
 <pre class=\"code\"><code class=\"language-Python\">print(&quot;# no heading&quot;)</code></pre>\
 <figure class=\"image\"><a href=\"The%20garden%20what%20we%20g%20{{garden}}/map.png\"><img style=\"width:360px\" src=\"The%20garden%20what%20we%20g%20{{garden}}/map.png\"/></a><figcaption>A map</figcaption></figure>\
 <figure><div class=\"source\"><a href=\"The%20garden%20what%20we%20g%20{{garden}}/plan.pdf\">plan.pdf</a></div></figure>\
+<figure><video controls src=\"The%20garden%20what%20we%20g%20{{garden}}/birds.mp3\"></video></figure>\
+<div id=\"b0000000-0000-0000-0000-000000000001\" class=\"collection-content\"><h4 class=\"collection-title\">What grows</h4><table class=\"collection-content\"><thead><tr><th>Name</th></tr></thead><tbody><tr id=\"b0000000-0000-0000-0000-000000000002\"><td class=\"cell-title\"><a href=\"The%20garden%20what%20we%20g%20{{garden}}/Plants%20{{plants}}/Basil%20{{basil}}.html\">Basil</a></td></tr></tbody></table></div><br/><br/>\
+<div class=\"collection-content\"><h4 class=\"collection-title\">Of another workspace</h4><table class=\"collection-content\"><thead><tr><th>Name</th></tr></thead><tbody><tr><td class=\"cell-title\">Hoe</td></tr></tbody></table></div><br/><br/>\
 <figure><a href=\"https://example.org/seeds\" class=\"bookmark source\"><div class=\"bookmark-info\"><div class=\"bookmark-text\"><div class=\"bookmark-title\">Seeds</div><div class=\"bookmark-description\">All about seeds.</div></div><div class=\"bookmark-href\"><img src=\"https://example.org/icon.png\" class=\"icon bookmark-icon\"/>https://example.org/seeds</div></div><img src=\"https://example.org/seeds.png\" class=\"bookmark-image\"/></a></figure>\
 <div class=\"column-list\"><div style=\"width:50%\" class=\"column\"><p class=\"\">Left</p></div><div style=\"width:50%\" class=\"column\"><p class=\"\">Right</p></div></div>\
 <table class=\"simple-table\"><tbody><tr><th class=\"simple-table-header\">Bed</th><td class=\"\">North</td></tr></tbody></table>\
@@ -355,6 +364,7 @@ pub fn html() -> Vec<File> {
         ),
     ];
     files.push(file(&format!("{garden}/plan.pdf"), "%PDF-1.7 the plan"));
+    files.push(file(&format!("{garden}/birds.mp3"), BIRDS));
     files.push((file(&format!("{garden}/map.png"), "").0, PIXEL.to_vec()));
     files
 }

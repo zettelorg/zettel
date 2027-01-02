@@ -52,7 +52,7 @@ impl Links {
             BlockContent::Image { file_id, .. } | BlockContent::File { file_id, .. } => {
                 self.files.extend(file_id);
             }
-            BlockContent::PageLink { page_id } => {
+            BlockContent::PageLink { page_id } | BlockContent::Database { page_id, .. } => {
                 self.pages.insert(*page_id);
             }
             BlockContent::LinkPreview { .. }
@@ -68,6 +68,7 @@ impl Links {
             | BlockContent::Code { .. }
             | BlockContent::Html { .. }
             | BlockContent::Divider
+            | BlockContent::Contents
             | BlockContent::Table { .. }
             | BlockContent::Unsupported { .. } => {}
         }

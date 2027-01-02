@@ -1,6 +1,8 @@
 import type { AnyExtension } from "@tiptap/core";
 
 import "../editor.css";
+import "./blocks/folds.css";
+import "./contents/contents.css";
 import "./pages/pages.css";
 import "./text/text.css";
 import { assemble, type BlockUiOptions } from "./parts";

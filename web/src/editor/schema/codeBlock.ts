@@ -20,6 +20,8 @@ export const WRAP = "wrap" satisfies LongLines;
 
 /** The language of code that is shown as the diagram it describes: one word for whoever draws one. */
 export { MERMAID } from "@/ui/shown/diagram/language";
+/** And that of code that is shown as a formula. */
+export { MATH } from "@/ui/shown/formula/language";
 
 /**
  * A node of its own, because its text carries no marks. Not Tiptap's code block, whose shortcuts

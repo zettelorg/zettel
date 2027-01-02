@@ -1,6 +1,8 @@
 /**
- * Databases: a page whose subpages are its rows, shown as a table, a board or a calendar. What is here is all that a page
- * needs before it is one: the code of a database is fetched when the first one is opened.
+ * Databases: a page whose subpages are its rows, shown as a table, a board or a calendar. Whoever imports this has all of its
+ * code, so only what is fetched when somebody opens the first database does (`features/page/database-parts.ts`).
  */
-export { DatabaseView } from "./lazy";
-export type { DatabaseViewProps } from "./database-view";
+export type { InText } from "./context";
+export { DatabaseView, type Beside, type DatabaseViewProps } from "./database-view";
+export { isUndoKey } from "./in-view";
+export { TextHead } from "./text-head";

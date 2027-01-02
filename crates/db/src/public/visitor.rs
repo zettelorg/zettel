@@ -168,11 +168,7 @@ impl TryFrom<RefRow> for PublicPageRef {
             page_id: PageId(row.id),
             title: decode(row.title)?,
             icon: row.icon.map(decode).transpose()?,
-            kind: if row.is_database {
-                PageKind::Database
-            } else {
-                PageKind::Page
-            },
+            kind: PageKind::new(row.is_database),
         })
     }
 }

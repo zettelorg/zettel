@@ -10,6 +10,8 @@ mod comments;
 #[cfg(test)]
 mod copy;
 #[cfg(test)]
+mod databases;
+#[cfg(test)]
 mod editor_pages;
 #[cfg(test)]
 mod generate;

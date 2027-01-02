@@ -59,7 +59,8 @@ impl Cited<'_> {
             Mark::Bold => Some(AiMark::Bold),
             Mark::Italic => Some(AiMark::Italic),
             Mark::Strike => Some(AiMark::Strike),
-            Mark::Code => Some(AiMark::Code),
+            // An answer is drawn as characters, and so is a formula in it.
+            Mark::Code | Mark::Math => Some(AiMark::Code),
             Mark::Underline | Mark::Link { .. } | Mark::Color { .. } | Mark::Comment { .. } => None,
         }
     }
@@ -217,6 +218,8 @@ impl Cited<'_> {
                 text: kept_of_answer(&text),
             },
             B::Divider => A::Divider,
+            // An answer is no page with headings of its own.
+            B::Contents => return None,
             // No model can have put a picture or a file on the server. What it calls one is words.
             B::Image {
                 file_id: _,
@@ -229,7 +232,10 @@ impl Cited<'_> {
                 name: text,
             }
             | B::Unsupported { name: _, text } => return paragraph(Self::words(text)),
-            B::PageLink { page_id } => return paragraph(self.cite(page_id).into_iter().collect()),
+            // Of a database as well: its rows are on its page, and no part of an answer.
+            B::PageLink { page_id } | B::Database { page_id, .. } => {
+                return paragraph(self.cite(page_id).into_iter().collect());
+            }
             B::Table { rows } => A::Table {
                 rows: rows.into_iter().map(|row| self.row(row)).collect(),
             },
@@ -264,6 +270,7 @@ fn link_of(inline: &Inline) -> Option<&LinkHref> {
         | Mark::Underline
         | Mark::Strike
         | Mark::Code
+        | Mark::Math
         | Mark::Color { .. }
         | Mark::Comment { .. } => None,
     })

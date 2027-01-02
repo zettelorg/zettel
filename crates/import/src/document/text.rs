@@ -42,6 +42,7 @@ fn collect(blocks: &[Block], lines: &mut Vec<String>) {
                 push_text(line_text(&image.caption), lines);
             }
             Block::File(file) => lines.push(file.name.clone()),
+            Block::Database { title, .. } => lines.push(title.clone()),
             Block::Divider => {}
         }
     }

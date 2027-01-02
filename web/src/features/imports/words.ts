@@ -274,7 +274,10 @@ export const warningWords = {
     group: "changed",
     what: "Drawings, mind maps and spreadsheets. Their page has the words in them, and the original as a file.",
   },
-  formula_as_text: { group: "changed", what: "Formulas. They are kept as their TeX source." },
+  formula_as_text: {
+    group: "changed",
+    what: "Formulas that are too long to be drawn. Their source is kept as code.",
+  },
   included_note_as_link: {
     group: "changed",
     what: "Notes shown inside other notes. They become links to their page.",

@@ -201,6 +201,19 @@ impl Page<'_> {
                         link: Some(link.into()),
                     })]));
                 }
+                // No cell can show rows, so it is a link to them.
+                Source::Database { note, title } => {
+                    self.tally.once(ImportWarning::CellFlattened);
+                    let link = zettel_import::LinkTarget::Note {
+                        note: note.clone(),
+                        text: zettel_import::NoteLinkText::Title,
+                    };
+                    text.extend(self.line(&[Piece::Text(TextRun {
+                        text: title.clone(),
+                        marks: Marks::default(),
+                        link: Some(link.into()),
+                    })]));
+                }
                 Source::Image(_) => {}
             }
         }

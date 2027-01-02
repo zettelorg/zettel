@@ -10,13 +10,13 @@
 //! **People stay out.** A name in a file does not say who that is here, and an id that somebody wrote into one could be that of
 //! anybody. Only whoever imports it may be named by the file, as with what was said about a page.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 use zettel_api::{
     Database, GroupKey, IdText, ImportWarning as W, MAX_FILTERS, NewPropertyKind, OptionName,
     PageId, PageProperty, Property, PropertyHome, PropertyId, PropertyKind, PropertyRef,
-    PropertyValue, RowField, RowGroup, RowTest, SaidValue, TagId, UserId, View, ViewSetup,
+    PropertyValue, RowField, RowGroup, RowTest, SaidValue, TagId, UserId, View, ViewId, ViewSetup,
 };
 use zettel_db::imports::{
     ImportedCell, ImportedColumn, ImportedDatabase, ImportedGroup, ImportedOption,
@@ -26,7 +26,7 @@ use zettel_db::imports::{
 use zettel_import::{DatabasePieces, Foreign, Pieces};
 
 use super::super::types::property_id;
-use super::rewrite::{Rewrite, Where};
+use super::rewrite::{Rewrite, Where, view_here};
 
 /// See [`property_id`].
 fn made_of(ours: Uuid, theirs: Foreign<PropertyId>) -> PropertyId {
@@ -281,9 +281,17 @@ impl<R> Rewrite<'_, R> {
             columns.insert(property.id, column);
         }
         self.cut(&mut views, Database::MAX_VIEWS, W::PropertiesLeftOut);
+        let mut named = HashSet::new();
         let views = views
             .into_iter()
-            .map(|view| self.view(&columns, view))
+            .map(|view| {
+                // A file can say of two views that they are the same one. A text means the first.
+                let theirs = Some(view.id).filter(|id| named.insert(*id));
+                let id = theirs.map_or_else(ViewId::generate, |theirs| {
+                    view_here(page, Foreign::new(theirs))
+                });
+                self.view(&columns, (id, view))
+            })
             .collect();
         ImportedDatabase {
             columns: order,
@@ -291,9 +299,9 @@ impl<R> Rewrite<'_, R> {
         }
     }
 
-    fn view(&mut self, columns: &Columns, view: View) -> ImportedView {
+    fn view(&mut self, columns: &Columns, (id, view): (ViewId, View)) -> ImportedView {
         let View {
-            // Another one is made.
+            // It has another one here.
             id: _,
             version: _,
             // What was missing where it comes from is missing here as well.
@@ -370,6 +378,7 @@ impl<R> Rewrite<'_, R> {
             group.filters.retain_mut(|test| self.test(columns, test));
         }
         ImportedView {
+            id,
             name,
             setup,
             folded: groups,

@@ -1,9 +1,10 @@
 import { ChevronDown, Info } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
-import type { HeadingLevel, TextKind } from "@/api/types";
+import type { TextKind } from "@/api/types";
 import { Icon, IconButton } from "@/ui";
 
+import { ContentsLeaf, LEVELS } from "./contents";
 import { InlineText } from "./inline";
 import { FileLeaf, ImageLeaf, PageLeaf, TableLeaf, UnknownLeaf } from "./leaves";
 import { type Card, LinkLeaf, type Playable } from "./link-leaves";
@@ -20,8 +21,6 @@ type LeafContent = Exclude<ReadContent, TextContent>;
 
 /** A length in CSS that is a number: how deep a block is. */
 type Depths = CSSProperties & { "--rb-indent": number; "--rb-frame-indent"?: number };
-
-const LEVELS: Record<HeadingLevel, number> = { one: 1, two: 2, three: 3 };
 
 /** What every block is drawn with, whatever it holds: its depth, and its part of a frame. */
 function rowProps(indent: number, look: Look) {
@@ -62,7 +61,7 @@ function Check({ done }: { done: boolean }) {
 }
 
 /**
- * A toggle that a reader can fold, with the blocks below it. It is the reader's own, as it is each
+ * A toggle or a heading that a reader can fold, with the blocks below it. It is the reader's own, as it is each
  * person's own in the editor: nothing is stored, and every toggle begins open.
  */
 export interface Fold {
@@ -151,6 +150,7 @@ function TextRow({ content, indent, look, sources, fold }: TextRowProps) {
       <div className="rb-text" {...heading}>
         <InlineText text={content.text} sources={sources} />
       </div>
+      {level !== null && fold !== undefined && <Twist fold={fold} />}
     </div>
   );
 }
@@ -162,10 +162,14 @@ function leaf(content: LeafContent, sources: BlockSources, first: First): ReactN
       return <Shown content={content} sources={sources} first={first} />;
     case "divider":
       return <hr className="rb-divider" />;
+    case "contents":
+      return <ContentsLeaf />;
     case "image":
       return <ImageLeaf content={content} sources={sources} />;
     case "file":
       return <FileLeaf content={content} sources={sources} />;
+    // Where a page is only read, the rows are behind a link.
+    case "database":
     case "page_link":
       return <PageLeaf content={content} sources={sources} />;
     case "link_preview":
@@ -188,7 +192,7 @@ export interface BlockViewProps {
    * says that it is different in them (`"source"`).
    */
   first?: First;
-  /** For a toggle with blocks below it that the reader can fold. Without it, it is always open. */
+  /** For a toggle or a heading with blocks below it that the reader can fold. Without it, it is always open. */
   fold?: Fold | undefined;
 }
 

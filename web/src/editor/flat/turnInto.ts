@@ -3,7 +3,7 @@ import type { Node, Schema } from "@tiptap/pm/model";
 import { type Command, type Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import type { HeadingLevel, TextKind } from "../schema/kinds";
-import { AS_HTML, MERMAID } from "../schema/codeBlock";
+import { AS_HTML, MATH, MERMAID } from "../schema/codeBlock";
 import { contentFor } from "../schema/content";
 import {
   type FlatBlock,
@@ -21,17 +21,18 @@ export type Target =
   | { kind: CodeKind };
 
 /** Code, and code that is shown as what it makes. */
-type CodeKind = "code" | "html" | "mermaid";
+type CodeKind = "code" | "html" | "mermaid" | "math";
 
 const CODE: Record<CodeKind, Record<string, string>> = {
   code: {},
   html: { language: AS_HTML, view: AS_HTML },
   mermaid: { language: MERMAID },
+  math: { language: MATH },
 };
 
 /** What a block of code is made with to be that kind, or `null` for a line of text. */
 export const codeAttributes = ({ kind }: Target): Record<string, string> | null =>
-  kind === "code" || kind === "html" || kind === "mermaid" ? CODE[kind] : null;
+  kind === "code" || kind === "html" || kind === "mermaid" || kind === "math" ? CODE[kind] : null;
 
 /** Code is a node of its own, so the block is replaced by one with the same id. */
 function converted(schema: Schema, node: Node, target: Target): Node {

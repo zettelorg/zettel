@@ -26,6 +26,7 @@ export const SIMPLE_MARKS = [
   { name: "underline", label: "Underline", keys: "U" },
   { name: "strike", label: "Strikethrough", keys: "Shift S" },
   { name: "code", label: "Code", keys: "E" },
+  { name: "math", label: "Formula", keys: "Shift E" },
 ] as const;
 
 export type SimpleMark = (typeof SIMPLE_MARKS)[number]["name"];

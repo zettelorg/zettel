@@ -75,6 +75,7 @@ export const samplePage: JSONContent[] = [
   block("heading", "Wire format", { level: 3 }),
   { type: "codeBlock", attrs: { id: "gcode", language: "rust" }, content: [text(RUST)] },
   leaf("divider"),
+  leaf("contents"),
   block("heading", "Open tasks", { level: 2 }),
   block("todo", "Add message type 4 to the server", { checked: true }),
   block("todo", "Show Offline after five seconds without an acknowledgement"),

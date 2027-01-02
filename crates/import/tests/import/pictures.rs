@@ -13,7 +13,12 @@ fn sources(blocks: &[Block]) -> Vec<String> {
             ImageSource::Archive(file) => file.entry.as_str().to_owned(),
             ImageSource::Embedded(embedded) => embedded.base64().to_owned(),
         }),
-        Block::Text(_) | Block::Code(_) | Block::Divider | Block::Table(_) | Block::File(_) => None,
+        Block::Text(_)
+        | Block::Code(_)
+        | Block::Divider
+        | Block::Table(_)
+        | Block::File(_)
+        | Block::Database { .. } => None,
     });
     images.collect()
 }

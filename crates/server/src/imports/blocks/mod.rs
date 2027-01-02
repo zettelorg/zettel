@@ -183,6 +183,16 @@ impl Page<'_> {
                 Source::Table(table) => self.table(table, depth),
                 Source::Image(image) => self.image(image, depth),
                 Source::File(file) => self.file(file, depth),
+                Source::Database { note, title } => match self.notes.page(note) {
+                    Some(page_id) => {
+                        let content = BlockContent::Database {
+                            page_id,
+                            view_id: None,
+                        };
+                        self.push(content, depth);
+                    }
+                    None => self.words(title, depth),
+                },
             }
             before = Some(block);
         }

@@ -8,7 +8,8 @@
 use std::collections::BTreeMap;
 
 use sqlx::types::Uuid;
-use zettel_api::PageId;
+use zettel_api::{PageId, ViewId};
+use zettel_doc::blocks::view_in;
 
 use crate::write::WorkspaceTx;
 use crate::{DbError, codec::uuids};
@@ -147,26 +148,30 @@ async fn copy_views(
     .bind(ids)
     .fetch_all(tx.conn())
     .await?;
-    let (mut originals, mut homes, mut setups) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut originals, mut names, mut homes, mut setups) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (id, database, setup) in views {
         let Some(copy) = databases.0.get(&database) else {
             continue;
         };
         let setup = things.iter().fold(setup, |setup, all| all.put_into(setup));
         originals.push(id);
+        // A text that was copied as well calls it this.
+        names.push(view_in(PageId(*copy), ViewId(id)).0);
         homes.push(*copy);
         setups.push(setup);
     }
     sqlx::query(
         "INSERT INTO database_views (workspace_id, id, database_id, name, position, setup, version)
-         SELECT $1, uuidv7(), new.home, v.name, v.position, new.setup::jsonb, uuidv7()
-           FROM unnest($2::uuid[], $3::uuid[], $4::text[]) AS new (id, home, setup)
+         SELECT $1, new.copy, new.home, v.name, v.position, new.setup::jsonb, uuidv7()
+           FROM unnest($2::uuid[], $3::uuid[], $4::text[], $5::uuid[]) AS new (id, home, setup, copy)
            JOIN database_views v ON v.workspace_id = $1 AND v.id = new.id",
     )
     .bind(workspace)
     .bind(originals)
     .bind(homes)
     .bind(setups)
+    .bind(names)
     .execute(tx.conn())
     .await?;
     Ok(())

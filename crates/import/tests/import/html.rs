@@ -352,7 +352,6 @@ fn unknown_markup_keeps_its_text_and_warns() -> Result<()> {
         Warning::UnsupportedElement {
             element: "blink".to_owned(),
         },
-        Warning::FormulaAsText,
         Warning::UnknownCallout {
             class: "admonition odd".to_owned(),
         },

@@ -562,6 +562,10 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   a time, and a worker that takes too long is ended. Of its own pages the app
   frames that one and no other. Where blocks are only read (`features/blocks`: an older version, a visitor's page) both are
   shown by that same code (`ui/shown`), which only a text with such a block fetches. `docs/html-blocks.md` says it for people.
+- **A formula** is read by a worker (`ui/shown/formula/worker.ts`), and the page gets elements of MathML as data: `allowed.ts` has the list of what one may be drawn with.
+  In a line it is the mark `math` on its source, which `editor/ui/formula/drawing.ts` stands in for while nobody is in it; on its own it is code in the language `math`.
+- **What a person has folded** is never in the document: `flat/outlinePlugin.ts` hides what is below a closed toggle or heading, opens it for a caret, and `ui/pageFolds.ts` keeps
+  the closed headings in this browser.
 - **A frame of another site** is made in one place, `PlayerRoom` in `ui/shown/embed/Player.tsx`, after a press of its reader, and
   only at the address that `embedOf` (`api/embed-of.ts`) makes of a link: the browser's copy of `zettel_doc::embeds`, held to the server's
   examples (`embeds.json`). The editor (`EmbedBlock`) and a visitor's page (`features/blocks/cards.tsx`) both use that one. No address of a frame is typed or
@@ -645,7 +649,13 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   What the app writes as text it reads back as the same value: a number only by `numbers.ts`, which is tried in many languages.
   What a request says is in `web/src/api/{values,rows,views}.ts`.
   Filters and order are the person's own (`OwnSetup`) until they are saved. What only a database looks like is in `databases.css`, which comes with its code: a class of
-  Tailwind that nothing else has is in what every first page loads. Tests play `DatabaseServer` (`testing/server.ts`).
+  Tailwind that nothing else has is in what every first page loads. Tests play `DatabaseServer` (`web/src/test/databases/server.ts`).
+- **A database in the text of a page** is the block `databaseBlock`, which has the id of a page and perhaps of a view, and never a row or a name. The editor makes a place for it
+  (`editor/ui/rows/places.ts`) and nothing else; `features/page/text-databases.tsx` draws the one `DatabaseView` there, by portals, so the session, the tree and the panel are
+  those of the page. `InText` (`features/databases/context.ts`) is all that differs there: the first rows alone (`table/few.ts`), a view for each place, and a way to all of them. A second one on the
+  page is usual: no fixed `id`, every drag says whose it is, and a `Desk` that is on the screen is held (`Living.hold`), or opening one would end the writes of another.
+  What is pressed in such a block is no step of the text (`OWN_KEYS`). All of its code is in one file that the first database fetches (`features/page/database-parts.ts`).
+  A view that is copied or imported is called by `view_in` (`crates/doc/src/blocks/copy.rs`), for the database and for each text that shows it: so neither has to ask the other.
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.

@@ -5,7 +5,7 @@ import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 
 import { cellOf, names, openTasks } from "./testing/open";
-import { amount, aRow, aView, done, inOption, points, status, todo } from "./testing/things";
+import { amount, aRow, aView, done, inOption, points, status, todo } from "@/test/databases/things";
 
 const W = "/api/workspaces/{workspace_id}";
 const rows = () => [1, 2, 3, 4].map((n) => aRow(n, { [points.id]: amount(n) }));

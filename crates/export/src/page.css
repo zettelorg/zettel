@@ -35,6 +35,16 @@ h1 {
   line-height: 1.25;
   margin: 1rem 0 0.25rem;
 }
+.contents ul {
+  list-style: none;
+  padding: 0;
+}
+.contents .l2 {
+  padding-left: 1rem;
+}
+.contents .l3 {
+  padding-left: 2rem;
+}
 h2 {
   font-size: 1.5rem;
   margin: 2rem 0 0.5rem;

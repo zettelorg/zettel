@@ -26,7 +26,7 @@ use crate::archive::{Archive, ArchiveError, EntryPath, IgnoredEntry};
 use crate::convert::{ConvertedNote, size_there};
 use crate::document::FileRef;
 use crate::error::ImportError;
-use crate::html;
+use crate::html::{self, Pages, ShownDatabase, ShownRows};
 use crate::limits::Limits;
 use crate::links::{Address, Links};
 use crate::tree::{BodyFormat, Note, NoteId, NoteTree};
@@ -135,7 +135,7 @@ impl<R: Read + Seek> NotionExport<R> {
         };
         if note.format == BodyFormat::Html {
             let needs = room.saturating_mul(2);
-            let converted = self.html(note, &whole, room.saturating_sub(2 * whole.len()));
+            let converted = self.html((place, note), &whole, room.saturating_sub(2 * whole.len()));
             let converted = converted.ok_or(ImportError::NoRoom { needs })?;
             return Ok(NotionText::Html(Box::new(converted)));
         }
@@ -167,10 +167,18 @@ impl<R: Read + Seek> NotionExport<R> {
 }
 
 impl<R> NotionExport<R> {
-    fn html(&self, note: &Note, html: &str, room: usize) -> Option<ConvertedNote> {
-        let translate: html::Translate<'_> = &|address| self.in_app(address);
+    fn html(
+        &self,
+        (place, note): (usize, &Note),
+        html: &str,
+        room: usize,
+    ) -> Option<ConvertedNote> {
+        let pages = Beside {
+            export: self,
+            place,
+        };
         self.with_links(note, |links| {
-            html::convert_notion(html, note, (links, translate), room)
+            html::convert_notion(html, note, (links, &pages), room)
         })
     }
 
@@ -184,6 +192,21 @@ impl<R> NotionExport<R> {
             &|_| true,
             &elsewhere,
         ))
+    }
+
+    /// The place of a page by its id.
+    fn place(&self, id: &str) -> Option<usize> {
+        self.tree.place(&NoteId::parse(id).ok()?)
+    }
+
+    fn kind(&self, place: usize) -> Option<NotionKind> {
+        self.sheets.get(place).map(|sheet| sheet.kind)
+    }
+
+    /// The place of the page that one is below.
+    fn above(&self, place: usize) -> Option<usize> {
+        self.tree
+            .place(self.tree.notes().get(place)?.parent.as_ref()?)
     }
 
     /// The address of a page of this export, as the tree has it. Notion has its own, and the way to a file.
@@ -268,5 +291,57 @@ impl<R> NotionExport<R> {
     #[must_use]
     pub fn held_bytes(&self) -> usize {
         self.tree.held_bytes() + self.archive.held_bytes()
+    }
+}
+
+/// What is around a page of an export.
+struct Beside<'e, R> {
+    export: &'e NotionExport<R>,
+    place: usize,
+}
+
+impl<R> Beside<'_, R> {
+    /// The database that one of these ids is of, or a row of it.
+    fn by_ids(&self, ids: &[String]) -> Option<usize> {
+        let export = self.export;
+        ids.iter().find_map(|id| {
+            let place = export.place(id)?;
+            match export.kind(place)? {
+                NotionKind::Database(_) => Some(place),
+                NotionKind::Row(..) => export.above(place),
+                NotionKind::Page | NotionKind::Folder | NotionKind::Files => None,
+            }
+        })
+    }
+
+    /// The one below this page that is called so, if there is only one.
+    fn by_title(&self, title: &str) -> Option<usize> {
+        let export = self.export;
+        let notes = export.tree.notes().iter().enumerate();
+        let mut same = notes.filter(|(place, note)| {
+            &*note.title == title
+                && matches!(export.kind(*place), Some(NotionKind::Database(_)))
+                && export.above(*place) == Some(self.place)
+        });
+        let (place, _) = same.next().filter(|_| !title.is_empty())?;
+        same.next().is_none().then_some(place)
+    }
+}
+
+impl<R> Pages for Beside<'_, R> {
+    fn address(&self, address: &str) -> Option<String> {
+        self.export.in_app(address)
+    }
+
+    fn database(&self, shown: &ShownRows) -> Option<ShownDatabase> {
+        let place = self
+            .by_ids(&shown.ids)
+            .or_else(|| self.by_title(&shown.title))?;
+        let note = self.export.tree.notes().get(place)?;
+        Some(ShownDatabase {
+            id: note.id.clone(),
+            title: note.title.to_string(),
+            is_own: self.export.above(place) == Some(self.place),
+        })
     }
 }

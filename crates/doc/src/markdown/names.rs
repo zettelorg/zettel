@@ -136,7 +136,9 @@ impl Names {
     pub fn fingerprint(&self, blocks: &[Block]) -> NamesFingerprint {
         let (mut pages, mut people) = (BTreeSet::new(), BTreeSet::new());
         for block in blocks {
-            if let BlockContent::PageLink { page_id } = &block.content {
+            if let BlockContent::PageLink { page_id } | BlockContent::Database { page_id, .. } =
+                &block.content
+            {
                 pages.insert(*page_id);
             }
             for inline in lines(&block.content).into_iter().flatten() {

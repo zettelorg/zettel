@@ -5,8 +5,8 @@ use std::io::{Cursor, Write as _};
 use anyhow::Result;
 use time::OffsetDateTime;
 use zettel_import::{
-    Archive, Asked, CellValue, ColumnKind, ImportError, Limits, NotionExport, NotionKind,
-    NotionLead, NotionText, Program,
+    Archive, Asked, Block, CellValue, ColumnKind, ImportError, Limits, NotionExport, NotionKind,
+    NotionLead, NotionText, Program, Warning,
 };
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
@@ -254,5 +254,85 @@ fn hostile_tables_take_no_more_than_their_share() -> Result<()> {
     if let Some(Ok(export)) = opened {
         assert_eq!(export.tables()[0].left_out, 2_000);
     }
+    Ok(())
+}
+
+/// Where a page shows the rows of a database, that one stands. Nobody guesses which one it is.
+#[test]
+fn a_database_stands_where_a_page_shows_it() -> Result<()> {
+    let page = |id: &str, title: &str, body: &str| {
+        format!(
+            "<article id=\"{id}\" class=\"page\"><header><h1 class=\"page-title\">{title}</h1></header>{body}</article>"
+        )
+    };
+    let table = |title: &str, rows: &str| {
+        format!(
+            "<div class=\"collection-content\"><h4 class=\"collection-title\">{title}</h4><table class=\"collection-content\"><tbody>{rows}</tbody></table></div>"
+        )
+    };
+    let row = |title: &str, link: &str| {
+        format!("<tr><td class=\"cell-title\"><a href=\"{link}\">{title}</a></td></tr>")
+    };
+    let body = [
+        "<p>one</p>".to_owned(),
+        table("Tea", &row("x", "https://www.notion.so/nowhere")),
+        "<p>two</p>".to_owned(),
+        table(
+            "Elsewhere",
+            &row("Green", &format!("T%20{C}/Green%20{B}.html")),
+        ),
+        "<p>three</p>".to_owned(),
+        table("Gone", &row("Kept", "")),
+    ]
+    .concat();
+    let all = "<table class=\"collection-content\"><tbody></tbody></table>";
+    let (tea, green) = ("a0000000000000000000000000000004", B);
+    let files = [
+        (
+            format!("A {A}.html"),
+            page(A, "A", &format!("<div class=\"page-body\">{body}</div>")),
+        ),
+        (format!("A {A}/Tea {tea}.html"), page(tea, "Tea", all)),
+        (format!("T {C}.html"), page(C, "T", all)),
+        (
+            format!("T {C}/Green {green}.html"),
+            page(green, "Green", "<div class=\"page-body\"></div>"),
+        ),
+    ];
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(path, text)| (&**path, &**text))
+        .collect();
+    let mut export = open(plain(&files)?, &Limits::default())?;
+    let NotionText::Html(page) = export.text(0, 1 << 24)? else {
+        anyhow::bail!("it is HTML");
+    };
+    let shown = page.document.blocks.iter().map(|block| match block {
+        Block::Database { note, title } => format!("{note} {title}"),
+        Block::Table(table) => format!("{} rows", table.rows.len()),
+        Block::Text(_) | Block::Code(_) | Block::Divider | Block::Image(_) | Block::File(_) => {
+            String::new()
+        }
+    });
+    let shown: Vec<String> = shown.collect();
+    assert_eq!(
+        shown,
+        [
+            "",
+            &format!("{tea} Tea"),
+            "",
+            &format!("{C} T"),
+            "",
+            "",
+            "1 rows"
+        ]
+    );
+    // That it was only a view of it is told of the one that is not below the page.
+    let told: Vec<_> = page
+        .warnings
+        .iter()
+        .filter(|it| matches!(it.warning, Warning::LayoutLost { .. }))
+        .collect();
+    assert_eq!(told.len(), 1, "{:?}", page.warnings);
     Ok(())
 }

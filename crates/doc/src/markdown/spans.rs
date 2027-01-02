@@ -3,6 +3,7 @@
 use zettel_api::{Inline, LinkHref, LinkTarget, Mark, PageId};
 
 use super::escape::{Position, push_address, push_code, push_text};
+use super::formula::FORMULA;
 use super::merge::loss_of;
 use super::names::Book;
 use super::{Losses, SEPARATOR, USER};
@@ -134,6 +135,7 @@ struct Piece<'a> {
     inline: &'a Inline,
     wrappers: Vec<Wrapper<'a>>,
     is_code: bool,
+    is_formula: bool,
 }
 
 impl<'a> Piece<'a> {
@@ -148,7 +150,7 @@ impl<'a> Piece<'a> {
             Mark::Underline => Some(Wrapper::Underline),
             Mark::Strike => Some(Wrapper::Strike),
             Mark::Link { href } => Some(Wrapper::Link(href)),
-            Mark::Code | Mark::Color { .. } | Mark::Comment { .. } => None,
+            Mark::Code | Mark::Math | Mark::Color { .. } | Mark::Comment { .. } => None,
         };
         let mut wrappers: Vec<_> = marks.iter().filter_map(wrapper).collect();
         wrappers.sort();
@@ -156,6 +158,7 @@ impl<'a> Piece<'a> {
             inline,
             wrappers,
             is_code: marks.contains(&Mark::Code),
+            is_formula: marks.contains(&Mark::Math),
         }
     }
 
@@ -195,6 +198,10 @@ impl Writer<'_> {
             position,
             Piece::is_break(before) || Piece::is_break(after),
         );
+        // Code between two `$` would be read as a formula.
+        if piece.is_code && self.out.ends_with(FORMULA) {
+            self.out.push_str(SEPARATOR);
+        }
         self.open(piece.wrappers.get(opened..).unwrap_or_default(), &body);
         self.push(&body);
         for wrapper in piece.wrappers.iter().skip(kept).rev() {
@@ -227,22 +234,26 @@ impl Writer<'_> {
         self.out.push_str(next);
     }
 
+    /// Code, and the source of a formula, which is code between two signs.
+    fn push_source(&self, body: &mut String, piece: &Piece<'_>, text: &str) {
+        let is_in_link = matches!(piece.wrappers.first(), Some(Wrapper::Link(_)));
+        let parts = if is_in_link { apart(text) } else { vec![text] };
+        let sign = piece.is_formula.then_some(FORMULA);
+        for (index, part) in parts.into_iter().enumerate() {
+            if index > 0 {
+                body.push_str(SEPARATOR);
+            }
+            body.extend(sign);
+            push_code(body, part, self.place == Place::Cell);
+            body.extend(sign);
+        }
+    }
+
     fn body(&self, piece: &Piece<'_>, position: Position, at_break: bool) -> String {
         let mut body = String::new();
         match piece.inline {
-            Inline::Text { text, .. } if piece.is_code => {
-                let is_in_link = matches!(piece.wrappers.first(), Some(Wrapper::Link(_)));
-                let parts = if is_in_link {
-                    apart(text)
-                } else {
-                    vec![text.as_str()]
-                };
-                for (index, part) in parts.into_iter().enumerate() {
-                    if index > 0 {
-                        body.push_str(SEPARATOR);
-                    }
-                    push_code(&mut body, part, self.place == Place::Cell);
-                }
+            Inline::Text { text, .. } if piece.is_code || piece.is_formula => {
+                self.push_source(&mut body, piece, text);
             }
             Inline::Text { text, .. } => push_text(&mut body, text, position),
             // A `\` at the end of a line needs something before it, and something in the next line.
@@ -260,7 +271,7 @@ impl Writer<'_> {
                 body.push_str(&format!("]({USER}{})", user_id.0));
             }
             Inline::PageLink { page_id } => {
-                body.push_str(&page_link(*page_id, self.book));
+                body.push_str(&page_link(*page_id, None, self.book));
             }
         }
         body
@@ -288,11 +299,17 @@ fn is_word(c: char) -> bool {
 }
 
 /// A link to a page with its title.
-pub(super) fn page_link(page_id: PageId, book: Book<'_>) -> String {
+/// `title` is what stands behind the address, a word of ours.
+pub(super) fn page_link(page_id: PageId, title: Option<&str>, book: Book<'_>) -> String {
     let mut link = String::from("[");
     push_text(&mut link, book.names.page(page_id), Position::INSIDE);
     link.push_str("](");
     push_address(&mut link, &book.places.page(page_id));
+    if let Some(title) = title {
+        link.push_str(" \"");
+        link.push_str(title);
+        link.push('"');
+    }
     link.push(')');
     link
 }

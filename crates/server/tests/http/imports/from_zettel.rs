@@ -296,7 +296,15 @@ fn picture(zip: &[u8], root: Option<PageId>) -> Result<BTreeMap<String, Value>> 
         let text = called
             .iter()
             .fold(page.to_string(), |text, (id, name)| text.replace(id, name));
-        picture.insert(way(record.id), serde_json::from_str(&text)?);
+        let mut page: Value = serde_json::from_str(&text)?;
+        // A view has another name in each database that was made of the same one (`properties/mod.rs` follows it there).
+        for block in page["blocks"].as_array_mut().into_iter().flatten() {
+            let view = block["content"].get_mut("view_id");
+            if let Some(view) = view.filter(|view| view.is_string()) {
+                *view = json!("its view");
+            }
+        }
+        picture.insert(way(record.id), page);
     }
     Ok(picture)
 }

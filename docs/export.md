@@ -149,12 +149,15 @@ text too; any other character that means something in Markdown has a backslash b
 So the links work in the unpacked folder, and in other programs that read Markdown.
 
 A block that shows HTML is a fence of code with `html preview` behind it, longer than any run of backticks in its source: every program
-reads it as code in the language `html`, and Zettel knows the block again by the second word. A diagram is a fence with `mermaid` behind
+reads it as code in the language `html`, and Zettel knows the block again by the second word. A formula on its own is a fence with `math` behind it, one in a line is code between two `$`, and the list of the headings is `[TOC]`. A diagram is a fence with `mermaid` behind
 it.
 
 A link that a page shows as a preview or as an embed is a paragraph with that link alone, with the words that the link has on the page,
 and its title is `preview` or `embed`: `[Our plan for June](https://example.org/trip "preview")`. Every program reads a link, and Zettel
 knows the block again by the title. What was fetched of the other site is not in the archive, and neither is its picture.
+
+The rows of a database in the text of a page are a link to the page of the database, alone in its paragraph, and its title is `database`, or that and the
+id of the view that is shown: `[Tasks](Tasks.md "database 0190b2f0-7c3a-7e4b-9a51-0242ac120004")`. The rows are files of their own, if they are in the archive.
 
 Markdown has no word for how code and pictures look: whether the long lines of a block of code are broken, how wide a picture is and
 where on its line it is. The file of the page for Zettel has all of that (`long_lines`, `width` and `align`). It has the properties of

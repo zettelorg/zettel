@@ -52,7 +52,7 @@ function Frame({
     <div
       ref={box}
       data-drop={mark?.key === lineKey ? mark.edge : undefined}
-      data-dragged={(row !== undefined && dragged?.id === row) || undefined}
+      data-dragged={(row !== undefined && dragged?.all.includes(row) === true) || undefined}
       role="row"
       // The header is the first row of the grid.
       aria-rowindex={index + 2}

@@ -75,6 +75,8 @@ pub struct WireLimits {
     pub cell_chars: usize,
     /// Options, tags, people or pages in one cell.
     pub cell_things: usize,
+    /// Characters of a formula that is drawn, as JavaScript counts them.
+    pub formula_chars: usize,
     /// Tests in the filter of a view, those in groups counted.
     pub filter_tests: usize,
     pub view_sorts: usize,
@@ -106,7 +108,7 @@ const MIB: usize = 1 << 20;
 /// The numbers of this version. The tests of `zettel-doc` compare those of the document with the
 /// limits of its engine.
 pub const WIRE_LIMITS: WireLimits = WireLimits {
-    doc_schema_version: 5,
+    doc_schema_version: 7,
     max_indent: Indent::MAX.get(),
     update_bytes: 8 * MIB,
     document_bytes: 16 * MIB,
@@ -138,6 +140,7 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     database_views: Database::MAX_VIEWS,
     cell_chars: CellText::MAX_CHARS,
     cell_things: SaidValue::MAX_IN_A_CELL,
+    formula_chars: 5_000,
     filter_tests: crate::MAX_FILTERS,
     view_sorts: ViewSetup::MAX_SORTS,
     row_changes: ChangeRows::MAX_ROWS,
@@ -177,7 +180,7 @@ mod tests {
     #[test]
     fn the_numbers_are_the_published_ones() {
         let json = serde_json::json!({
-            "doc_schema_version": 5,
+            "doc_schema_version": 7,
             "max_indent": 32,
             "update_bytes": 8_388_608,
             "document_bytes": 16_777_216,
@@ -209,6 +212,7 @@ mod tests {
             "database_views": 50,
             "cell_chars": 2_000,
             "cell_things": 100,
+            "formula_chars": 5_000,
             "filter_tests": 50,
             "view_sorts": 3,
             "row_changes": 100,

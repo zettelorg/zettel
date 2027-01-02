@@ -7,9 +7,10 @@ use serde::Deserialize as _;
 use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use zettel_api::{
-    FileId, ImageWidth, Inline, LinkHref, LinkTarget, Mark, MarkdownLoss, PageId, UserId,
+    FileId, ImageWidth, Inline, LinkHref, LinkTarget, Mark, MarkdownLoss, PageId, UserId, ViewId,
 };
 
+use super::formula::formulas;
 use super::{Losses, Names, OtherWords, Reading, SEPARATOR, USER, shown};
 use crate::blocks::{Line, ShownAs, single_line};
 
@@ -23,6 +24,8 @@ const MAX_ADDRESS_BYTES: usize = 32 << 20;
 pub(super) enum Piece<'a> {
     Text(CowStr<'a>),
     Code(CowStr<'a>),
+    /// The source of a formula.
+    Formula(CowStr<'a>),
     Html(CowStr<'a>),
     LineBreak,
     Begin(Style),
@@ -53,14 +56,19 @@ enum Title {
     None,
     /// One of our words: the link is shown as this, if its paragraph is nothing else.
     Shows(ShownAs),
+    /// The link is the rows of the database that it leads to, in this view, if its paragraph is nothing else.
+    Database(Option<ViewId>),
     /// What a link shows when the pointer is over it. No link of a page has that.
     Other,
 }
 
 impl Title {
     fn of(title: &str) -> Self {
-        match shown::read(title) {
-            Some(shown) => Self::Shows(shown),
+        if let Some(shown) = shown::read(title) {
+            return Self::Shows(shown);
+        }
+        match shown::read_database(title) {
+            Some(shown) => Self::Database(shown.view_id),
             None if title.is_empty() => Self::None,
             None => Self::Other,
         }
@@ -71,10 +79,8 @@ impl<'a> Piece<'a> {
     /// The event back if it is not part of a line.
     pub(super) fn of(event: Event<'a>) -> Result<Self, Event<'a>> {
         Ok(match event {
-            Event::Text(text)
-            | Event::InlineMath(text)
-            | Event::DisplayMath(text)
-            | Event::FootnoteReference(text) => Self::Text(text),
+            Event::Text(text) | Event::FootnoteReference(text) => Self::Text(text),
+            Event::InlineMath(formula) | Event::DisplayMath(formula) => Self::Formula(formula),
             Event::Code(text) => Self::Code(text),
             Event::InlineHtml(html) => Self::Html(html),
             Event::SoftBreak => Self::Text(CowStr::Borrowed(" ")),
@@ -176,6 +182,10 @@ pub(super) enum Alone {
         name: String,
     },
     PageLink(PageId),
+    Database {
+        page_id: PageId,
+        view_id: Option<ViewId>,
+    },
 }
 
 pub(super) fn read_line(pieces: Vec<Piece<'_>>, state: &mut State<'_>) -> ReadLine {
@@ -186,6 +196,11 @@ pub(super) fn read_line(pieces: Vec<Piece<'_>>, state: &mut State<'_>) -> ReadLi
         alone: None,
         shows: None,
         state,
+    };
+    // A comment has none: whoever changes one could not write it.
+    let pieces = match reader.state.reading {
+        Reading::Page => formulas(pieces),
+        Reading::Remark { .. } => pieces,
     };
     let underlines = underlines(&pieces);
     let last = pieces.len().saturating_sub(1);
@@ -273,8 +288,7 @@ struct Link {
     has_own_text: bool,
     /// How many links and images are open inside.
     inside: usize,
-    /// As what its title says that it is shown.
-    shows: Option<ShownAs>,
+    title: Title,
     width: Option<ImageWidth>,
 }
 
@@ -356,15 +370,16 @@ struct Reader<'s, 'n> {
 impl Reader<'_, '_> {
     fn piece(&mut self, piece: Piece<'_>, is_first: bool, is_last: bool) {
         match piece {
-            Piece::Text(text) => self.text(&text, false),
-            Piece::Code(code) => self.text(&code, true),
+            Piece::Text(text) => self.text(&text, None),
+            Piece::Code(code) => self.text(&code, Some(Mark::Code)),
+            Piece::Formula(formula) => self.text(&formula, Some(Mark::Math)),
             Piece::Html(html) if is_break(&html) => self.current().push(Inline::LineBreak),
             Piece::Html(html) if *html == *SEPARATOR => {
                 if let Some(link) = &mut self.link {
                     link.has_own_text = true;
                 }
             }
-            Piece::Html(html) => self.text(&html, false),
+            Piece::Html(html) => self.text(&html, None),
             Piece::LineBreak => self.current().push(Inline::LineBreak),
             Piece::Begin(style) => *self.open.style(style) += 1,
             Piece::End(style) => close(self.open.style(style)),
@@ -381,22 +396,22 @@ impl Reader<'_, '_> {
         }
     }
 
-    fn text(&mut self, text: &str, is_code: bool) {
-        let marks = self.marks(is_code);
+    /// `own` is the mark of the piece itself.
+    fn text(&mut self, text: &str, own: Option<Mark>) {
+        let marks = self.marks(own);
         self.current().push_text(text, &marks);
     }
 
-    fn marks(&mut self, is_code: bool) -> Vec<Mark> {
+    fn marks(&mut self, own: Option<Mark>) -> Vec<Mark> {
         let open = &self.open;
         let marks = [
             (open.bold > 0, Mark::Bold),
             (open.italic > 0, Mark::Italic),
             (open.underline > 0, Mark::Underline),
             (open.strike > 0, Mark::Strike),
-            (is_code, Mark::Code),
         ];
         let marks = marks.into_iter().filter(|(is_open, _)| *is_open);
-        let mut marks: Vec<_> = marks.map(|(_, mark)| mark).collect();
+        let mut marks: Vec<_> = marks.map(|(_, mark)| mark).chain(own).collect();
         if let Some(href) = self.link.as_ref().and_then(|link| link.target.href()) {
             let bytes = self.state.address_bytes + href.as_str().len();
             if bytes > MAX_ADDRESS_BYTES {
@@ -413,7 +428,7 @@ impl Reader<'_, '_> {
         // Inside another link no title says anything.
         let is_lost = match link.title {
             Title::None => false,
-            Title::Shows(_) => self.link.is_some(),
+            Title::Shows(_) | Title::Database(_) => self.link.is_some(),
             Title::Other => true,
         };
         if is_lost {
@@ -435,12 +450,25 @@ impl Reader<'_, '_> {
             text: Line::default(),
             has_own_text: false,
             inside: 0,
-            shows: match link.title {
-                Title::Shows(shown) => Some(shown),
-                Title::None | Title::Other => None,
-            },
+            title: link.title,
             width: link.width,
         });
+    }
+
+    /// What one of our words behind the address says of the line. Where it says nothing, it is lost.
+    fn read_title(&mut self, link: &Link) {
+        let is_kept = match link.title {
+            Title::None | Title::Other => return,
+            // It is about a link to another site. A second link says the same or nothing.
+            Title::Shows(shown) => {
+                let is_web = link.target.href().is_some_and(|href| href.web().is_some());
+                is_web && !link.is_image && *self.shows.get_or_insert(shown) == shown
+            }
+            Title::Database(_) => matches!(self.alone, Some(Alone::Database { .. })),
+        };
+        if !is_kept {
+            self.state.lost.insert(MarkdownLoss::LinkTitle);
+        }
     }
 
     fn close_link(&mut self, is_last: bool) {
@@ -457,14 +485,7 @@ impl Reader<'_, '_> {
             let reading = self.state.reading;
             self.alone = alone(&link, &text).filter(|alone| reading.has_block(alone));
         }
-        // One of our words says something of a link to another site. A second link says the same or nothing.
-        if let Some(shown) = link.shows {
-            let is_web = link.target.href().is_some_and(|href| href.web().is_some());
-            let is_kept = is_web && !link.is_image && *self.shows.get_or_insert(shown) == shown;
-            if !is_kept {
-                self.state.lost.insert(MarkdownLoss::LinkTitle);
-            }
-        }
+        self.read_title(&link);
         if link.is_image && self.alone.is_none() {
             self.state.lost.insert(MarkdownLoss::Image);
         }
@@ -484,7 +505,7 @@ impl Reader<'_, '_> {
         if text.is_empty() {
             let address = link.target.address().to_owned();
             self.link = Some(link);
-            let marks = self.marks(false);
+            let marks = self.marks(None);
             self.link = None;
             self.line.push_text(&address, &marks);
         }
@@ -543,6 +564,13 @@ fn alone(link: &Link, text: &[Inline]) -> Option<Alone> {
     let file_id = match &link.target {
         Target::Href(href) => match href.target() {
             LinkTarget::File(id) => Some(id),
+            // Its words are the title of the database, whatever somebody has written there: the block has none.
+            LinkTarget::Page(page_id)
+                if !link.is_image
+                    && let Title::Database(view_id) = link.title =>
+            {
+                return Some(Alone::Database { page_id, view_id });
+            }
             LinkTarget::Page(id) if !link.is_image && !link.has_own_text => {
                 return Some(Alone::PageLink(id));
             }

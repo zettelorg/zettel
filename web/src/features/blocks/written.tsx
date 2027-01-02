@@ -4,10 +4,16 @@ import { Coloured } from "./coloured";
 import type { ShownProps } from "./shown";
 import type * as ShownParts from "./shownParts";
 import { Unshown } from "./unshown";
-import { isShown, sourceOf, type Typed, Waiting } from "./waiting";
+import { CALLED, isShown, showsOf, sourceOf, type Typed, Waiting } from "./waiting";
 
 export const DIAGRAM_LOST = "This diagram could not be drawn.";
 export const HTML_LOST = "This HTML could not be shown.";
+
+const LOST = {
+  html: HTML_LOST,
+  diagram: DIAGRAM_LOST,
+  formula: "This formula could not be drawn.",
+} as const;
 
 interface ComparedProps {
   content: Typed;
@@ -22,7 +28,7 @@ interface ComparedProps {
 function Compared({ content, sources, children }: ComparedProps) {
   const [isShown, setShown] = useState(false);
   const turn = () => setShown(!isShown);
-  const isHtml = content.type === "html";
+  const shows = showsOf(content);
   return (
     <Unshown
       content={sourceOf(content)}
@@ -30,14 +36,10 @@ function Compared({ content, sources, children }: ComparedProps) {
       why={{
         is: "changed",
         isShown,
-        shows: isHtml ? "Show what the HTML shows" : "Show the diagram",
+        shows: shows === "html" ? "Show what the HTML shows" : `Show the ${CALLED[shows]}`,
         turn,
       }}
-      words={
-        isHtml
-          ? "This HTML block changed, so its source is shown."
-          : "This diagram changed, so its source is shown."
-      }
+      words={`This ${CALLED[shows]} changed, so its source is shown.`}
     >
       {children}
     </Unshown>
@@ -100,12 +102,15 @@ function AsMade({ content, sources }: { content: Typed; sources: ShownProps["sou
           content={sourceOf(content)}
           sources={sources}
           why={{ is: "lost", again }}
-          words={content.type === "html" ? HTML_LOST : DIAGRAM_LOST}
+          words={LOST[showsOf(content)]}
         />
       );
     case "here":
-      return content.type === "html" ? (
-        <fetched.parts.Framed content={content} sources={sources} />
+      if (content.type === "html") {
+        return <fetched.parts.Framed content={content} sources={sources} />;
+      }
+      return showsOf(content) === "formula" ? (
+        <fetched.parts.SetFormula content={content} sources={sources} />
       ) : (
         <fetched.parts.Drawn content={content} sources={sources} />
       );

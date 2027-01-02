@@ -90,14 +90,16 @@ async function looked(workspace: WorkspaceId, signal: AbortSignal): Promise<Last
 const pause = () => new Promise((resolve) => setTimeout(resolve, BETWEEN));
 
 async function follow(workspace: WorkspaceId, watch: Watch): Promise<void> {
-  const before = await looked(workspace, watch.ended);
-  const news = new ExportNews(before ?? { state: "never" });
+  // Nobody knows what was so before until the server has answered once: the first answer is no news, whenever it comes.
+  const first = await looked(workspace, watch.ended);
+  let news = first === null ? null : new ExportNews(first);
   while (Date.now() < watch.until) {
     await pause();
     if (watch.ended.aborted) return;
     const last = await looked(workspace, watch.ended);
     if (last === null) continue;
-    const why = news.hear(last);
+    const why = news?.hear(last) ?? null;
+    news ??= new ExportNews(last);
     if (why !== null) tell(why);
     if (news.isRunning) watch.until = Date.now() + QUIET;
   }

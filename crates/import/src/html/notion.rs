@@ -9,7 +9,9 @@ use std::collections::HashMap;
 use super::dom::{DOCUMENT, Dom, NodeData, NodeId};
 use super::kind::Kind;
 use super::notion_head::text;
+use crate::notion::{id_of, in_address};
 use crate::text::shorten;
+use crate::tree::NoteId;
 use crate::warning::Warning;
 
 /// What says that a callout has looks of its own, and which ones.
@@ -23,8 +25,37 @@ pub(super) const BELOW: &str = "own-below";
 /// A link that is a file, if it leads to one.
 pub(super) const FILE: &str = "own-file";
 
-/// Where an address leads if it is that of a page of the export: as the address of a note there.
-pub(crate) type Translate<'a> = &'a dyn Fn(&str) -> Option<String>;
+/// Where the rows of a database stand in a page.
+pub(super) const DATABASE: &str = "own-database";
+
+/// What is around a page in its export.
+pub(crate) trait Pages {
+    /// Where an address leads if it is that of a page of the export: as the address of a note there.
+    fn address(&self, address: &str) -> Option<String>;
+
+    /// The database whose rows a page shows, if the export has it.
+    fn database(&self, shown: &ShownRows) -> Option<ShownDatabase>;
+}
+
+/// What a page says of the rows that it shows.
+#[derive(Debug, Default)]
+pub(crate) struct ShownRows {
+    /// What stands above them.
+    pub(crate) title: String,
+    /// The ids that the table and its rows have, and the pages that these lead to.
+    pub(crate) ids: Vec<String>,
+}
+
+#[derive(Debug)]
+pub(crate) struct ShownDatabase {
+    pub(crate) id: NoteId,
+    pub(crate) title: String,
+    /// It is below this page. Any other one is shown by a view of its own, with filters that no export has.
+    pub(crate) is_own: bool,
+}
+
+/// How many rows are asked which database they are of.
+const MOST_ASKED: usize = 20;
 
 /// The colours that Notion has for text, in the way of CSS.
 const COLORS: [(&str, &str); 10] = [
@@ -49,18 +80,18 @@ pub fn color(name: &str) -> Option<&'static str> {
 
 struct Work<'d> {
     dom: &'d mut Dom,
-    translate: Translate<'d>,
+    pages: &'d dyn Pages,
     lost: Vec<Warning>,
     /// The number that comes next in a list that can go on, by the list.
     lists: HashMap<NodeId, i64>,
 }
 
 /// Translates a whole page, and says what of it there is no place for here.
-pub(super) fn translate(dom: &mut Dom, translate: Translate<'_>) -> Vec<Warning> {
+pub(super) fn translate(dom: &mut Dom, pages: &dyn Pages) -> Vec<Warning> {
     let all: Vec<NodeId> = dom.subtree(DOCUMENT).collect();
     let mut work = Work {
         dom,
-        translate,
+        pages,
         lost: Vec::new(),
         lists: HashMap::new(),
     };
@@ -78,7 +109,8 @@ pub(super) fn translate(dom: &mut Dom, translate: Translate<'_>) -> Vec<Warning>
 
 impl Work<'_> {
     fn is_there(&self, id: NodeId) -> bool {
-        id == DOCUMENT || self.dom.node(id).is_some_and(|node| node.parent.is_some())
+        let above = |id: &NodeId| self.dom.node(*id).and_then(|node| node.parent);
+        std::iter::successors(Some(id), above).last() == Some(DOCUMENT)
     }
 
     fn lost_layout(&mut self, layout: &str) {
@@ -122,7 +154,7 @@ impl Work<'_> {
             "ol" => self.numbered(id),
             "summary" => self.summary(id),
             "a" => self.link(id, &class),
-            "table" if has("collection-content") => self.table(id),
+            "table" | "div" if has("collection-content") => self.rows(id),
             "h4" if has("collection-title") => self.dom.rename(id, "h3"),
             "p" => self.paragraph(id),
             "div" if has("checkbox") => self.checkbox(id, has("checkbox-on")),
@@ -158,12 +190,24 @@ impl Work<'_> {
         }
     }
 
-    /// The table of a whole database is its rows here. One that only shows some rows on a page stays a table.
-    fn table(&mut self, id: NodeId) {
+    /// The table of a whole database is its rows here. Where a page shows rows, the database stands. If nobody can say which one
+    /// it is, the table stays one.
+    fn rows(&mut self, id: NodeId) {
         let parent = self.dom.node(id).and_then(|node| node.parent);
         if parent.is_some_and(|parent| self.dom.tag(parent) == "article") {
-            self.dom.cut_out(id);
+            return self.dom.cut_out(id);
         }
+        let shown = shown_rows(self.dom, id);
+        let Some(database) = self.pages.database(&shown) else {
+            return;
+        };
+        if !database.is_own {
+            self.lost_layout("view of a database");
+        }
+        self.dom.rename(id, "div");
+        self.dom.say_only(id, database.title);
+        self.dom.set(id, "class", DATABASE);
+        self.dom.set(id, "value", database.id.as_str());
     }
 
     fn callout(&mut self, id: NodeId, class: &str) {
@@ -194,7 +238,7 @@ impl Work<'_> {
         Some(text(dom, source))
     }
 
-    /// A formula in a line is its source, as everywhere.
+    /// A formula in a line is one here. Its words are its source.
     fn formula(&mut self, id: NodeId) {
         if let Some(source) = self.source(id) {
             self.dom.say_only(id, source);
@@ -203,13 +247,12 @@ impl Work<'_> {
         }
     }
 
-    /// One that stands alone is a block of code, as from Markdown.
+    /// One that stands alone is a block of its own, as from Markdown.
     fn equation(&mut self, id: NodeId) {
         if let Some(source) = self.source(id) {
             self.dom.say_only(id, source);
             self.dom.rename(id, "pre");
-            self.dom.set(id, "class", "language-latex");
-            self.lost.push(Warning::FormulaAsText);
+            self.dom.set(id, "class", "language-math");
         }
     }
 
@@ -299,7 +342,7 @@ impl Work<'_> {
         let Some(address) = self.dom.attribute(id, "href").map(str::to_owned) else {
             return;
         };
-        if let Some(address) = (self.translate)(&address) {
+        if let Some(address) = self.pages.address(&address) {
             self.dom.set(id, "href", &address);
             // Its words are the title, and the icon of the page before it.
             let parent = self.dom.node(id).and_then(|node| node.parent);
@@ -417,6 +460,27 @@ impl Work<'_> {
             self.dom.append(span, part);
         }
     }
+}
+
+fn shown_rows(dom: &Dom, id: NodeId) -> ShownRows {
+    let mut shown = ShownRows::default();
+    for inner in dom.subtree(id) {
+        if dom.has_class(inner, "collection-title") {
+            shown.title = text(dom, inner);
+        }
+        let is_table = dom.has_class(inner, "collection-content") || dom.tag(inner) == "tr";
+        if is_table && shown.ids.len() < 2 * MOST_ASKED {
+            shown.ids.extend(dom.attribute(inner, "id").and_then(id_of));
+        }
+        if dom.has_class(inner, "cell-title") && shown.ids.len() < 2 * MOST_ASKED {
+            let mut links = dom.subtree(inner).filter(|it| dom.tag(*it) == "a");
+            let address = links.find_map(|it| dom.attribute(it, "href"));
+            shown
+                .ids
+                .extend(address.and_then(|it| in_address(&it.replace("%20", " "))));
+        }
+    }
+    shown
 }
 
 /// The colour that a class gives a whole block, and whether it is behind the text.

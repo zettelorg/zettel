@@ -19,8 +19,7 @@ impl Converter<'_> {
         let mut style = outer.clone();
         let dom = self.dom;
         if dom.has_class(id, "math-tex") {
-            style.marks.add(Mark::Code);
-            self.warn(Warning::FormulaAsText);
+            style.marks.add(Mark::Math);
         }
         if dom.has_class(id, "tn-icon") {
             self.formatting_lost("icon");

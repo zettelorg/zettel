@@ -3,6 +3,7 @@ import { yCursorPlugin } from "@tiptap/y-tiptap";
 import type { Awareness } from "y-protocols/awareness";
 
 import { pageBodyOptions } from "./collab/body";
+import { Outline } from "./flat/outlinePlugin";
 import type { Body } from "./session/document";
 import { caretTone } from "./session/presence";
 import { blockUi, type BlockUiOptions } from "./ui";
@@ -49,7 +50,11 @@ export const carets = (body: Body): AnyExtension =>
 
 /** Everything the editor of a page is made of: its document, what is drawn around the blocks, carets. */
 export function pageExtensions(body: Body, around: BlockUiOptions): AnyExtension[] {
-  return [...body.extensions, ...blockUi(around), carets(body)];
+  const { folds = null } = around;
+  const own = body.extensions.map((one) =>
+    one.name === Outline.name ? Outline.configure({ folds }) : one,
+  );
+  return [...own, ...blockUi(around), carets(body)];
 }
 
 /** Options the editor of a page needs. */

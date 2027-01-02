@@ -45,6 +45,60 @@ async fn a_copy_has_what_was_saved_and_is_a_page_of_its_own() -> Result<()> {
     stage.close().await
 }
 
+/// What was copied with the page is shown on the copy, by the view that the original shows.
+#[tokio::test]
+async fn the_copy_of_a_page_shows_the_copy_of_its_database() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.pages.diary;
+    let named = "SELECT d.page_id || ' ' || v.id FROM databases d JOIN pages p ON p.id = d.page_id
+                   JOIN database_views v ON v.database_id = d.page_id AND v.name = 'Board' ORDER BY p.created_at";
+    let workspace = format!("/api/workspaces/{}", stage.world.a.id.0);
+    let ask = async |path: String, body: Value| {
+        let app = App::new(&stage.db);
+        let call = app.call(Method::POST, &format!("{workspace}{path}"));
+        call.cookie(stage.member())
+            .json(body.to_string())
+            .send()
+            .await?
+            .json::<Value>()
+    };
+    let made = ask(
+        "/databases".to_owned(),
+        json!({ "parent_page_id": page, "title": "Tasks" }),
+    )
+    .await?;
+    let id = made["id"].as_str().context("no id")?;
+    ask(format!("/databases/{id}/views"), json!({ "name": "Board" })).await?;
+    let original: String = stage
+        .db
+        .texts(named, &[])
+        .await?
+        .into_iter()
+        .flatten()
+        .collect();
+    let (database, view) = original.split_once(' ').context("no view")?;
+    let text = format!("[Tasks](zettel:page/{database} \"database {view}\")");
+    stage.write(page, append(&text)).await?.json::<Value>()?;
+    let copied: DuplicatedPage = copy(&stage, page, "all").await?.json()?;
+    let all = stage.db.texts(named, &[]).await?;
+    let [_, Some(of_copy)] = &all[..] else {
+        anyhow::bail!("{all:?}");
+    };
+    let shown = serde_json::to_value(stage.blocks(copied.id).await?.blocks)?;
+    let shown = shown
+        .as_array()
+        .and_then(|blocks| blocks.last())
+        .context("no block")?;
+    let content = &shown["content"];
+    let of = |name: &str| content[name].as_str().unwrap_or_default().to_owned();
+    assert_eq!(
+        format!("{} {}", of("page_id"), of("view_id")),
+        *of_copy,
+        "{content}"
+    );
+    stage.close().await
+}
+
 #[tokio::test]
 async fn a_page_that_cannot_be_read_is_not_copied_as_an_empty_one() -> Result<()> {
     let stage = Stage::new().await?;

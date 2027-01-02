@@ -8,7 +8,7 @@ use tokio::sync::broadcast::Receiver;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, AccessListId, BlockColor, Grantee, ImportId, ImportItemState, ImportStatus,
-    ImportWarning as W, NewPropertyKind, PageId, PartOf, PropertyId, ViewSetup,
+    ImportWarning as W, NewPropertyKind, PageId, PartOf, PropertyId, ViewId, ViewSetup,
 };
 use zettel_db::imports::{
     ImportJob, ImportedCell, ImportedColumn, ImportedDatabase, ImportedOption, ImportedPage,
@@ -82,6 +82,7 @@ fn has(nth: usize, pages: &[PageId], effort: PropertyId) -> Result<ImportedPrope
                 ImportedColumn::Shared(effort.clone()),
             ],
             views: vec![ImportedView {
+                id: ViewId::generate(),
                 name: "All".to_owned().try_into()?,
                 setup: ViewSetup::default(),
                 folded: Vec::new(),

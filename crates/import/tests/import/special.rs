@@ -28,9 +28,12 @@ fn code(blocks: &[Block]) -> Vec<(Option<&str>, &str)> {
             let language = code.language.as_ref().map(|it| it.as_str());
             Some((language, code.text.as_str()))
         }
-        Block::Text(_) | Block::Divider | Block::Table(_) | Block::Image(_) | Block::File(_) => {
-            None
-        }
+        Block::Text(_)
+        | Block::Divider
+        | Block::Table(_)
+        | Block::Image(_)
+        | Block::File(_)
+        | Block::Database { .. } => None,
     });
     code.collect()
 }

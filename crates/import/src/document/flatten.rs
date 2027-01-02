@@ -47,7 +47,11 @@ fn descend(block: Block, level: usize, moved: &mut usize) -> Block {
             }
             Block::Table(table)
         }
-        Block::Code(_) | Block::Divider | Block::Image(_) | Block::File(_) => block,
+        Block::Code(_)
+        | Block::Divider
+        | Block::Image(_)
+        | Block::File(_)
+        | Block::Database { .. } => block,
     }
 }
 
@@ -59,7 +63,11 @@ fn nests(block: &Block) -> bool {
             let mut cells = table.rows.iter().flat_map(|row| &row.cells);
             cells.any(|cell| !cell.blocks.is_empty())
         }
-        Block::Code(_) | Block::Divider | Block::Image(_) | Block::File(_) => false,
+        Block::Code(_)
+        | Block::Divider
+        | Block::Image(_)
+        | Block::File(_)
+        | Block::Database { .. } => false,
     }
 }
 
@@ -84,7 +92,11 @@ fn spill(block: Block, flat: &mut Vec<Block>) {
                 .flat_map(|cell| cell.blocks)
                 .for_each(|block| spill(block, flat));
         }
-        Block::Code(_) | Block::Divider | Block::Image(_) | Block::File(_) => flat.push(block),
+        Block::Code(_)
+        | Block::Divider
+        | Block::Image(_)
+        | Block::File(_)
+        | Block::Database { .. } => flat.push(block),
     }
 }
 
@@ -97,7 +109,11 @@ pub(crate) fn nesting(blocks: &[Block]) -> usize {
             let cells = table.rows.iter().flat_map(|row| &row.cells);
             cells.map(|cell| nesting(&cell.blocks)).max().unwrap_or(0)
         }
-        Block::Code(_) | Block::Divider | Block::Image(_) | Block::File(_) => 0,
+        Block::Code(_)
+        | Block::Divider
+        | Block::Image(_)
+        | Block::File(_)
+        | Block::Database { .. } => 0,
     };
     blocks
         .iter()

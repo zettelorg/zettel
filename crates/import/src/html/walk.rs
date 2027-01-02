@@ -7,6 +7,7 @@ use super::line::{Flow, Style, contain, into_line, text_block};
 use super::notion;
 use crate::document::{Block, CalloutTone, Color, HeadingLevel, TextKind};
 use crate::text::shorten;
+use crate::tree::NoteId;
 use crate::warning::Warning;
 
 impl Converter<'_> {
@@ -170,6 +171,12 @@ impl Converter<'_> {
     }
 
     pub(super) fn group(&mut self, id: NodeId, style: &Style, flow: &mut Flow) {
+        if self.dom.has_class(id, notion::DATABASE)
+            && let Some(Ok(note)) = self.dom.attribute(id, "value").map(NoteId::parse)
+        {
+            let title = self.dom.excerpt(id, usize::MAX);
+            return flow.block(Block::Database { note, title });
+        }
         if self.dom.has_class(id, "page-break") {
             flow.block(Block::Divider);
         }

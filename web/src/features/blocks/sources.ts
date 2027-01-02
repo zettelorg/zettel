@@ -4,6 +4,7 @@ import type {
   Block,
   FileDisposition,
   FileId,
+  FileKind,
   Icon,
   Inline,
   Mark,
@@ -66,6 +67,8 @@ export interface BlockSources {
   mentioned: (place: number) => string | null;
   /** Where a file of the page is fetched, or `null` if this reader cannot have it. */
   file: (id: FileId, disposition: FileDisposition) => string | null;
+  /** What such a file is, as far as it is known here: a film and a sound are played. */
+  kind: (id: FileId) => FileKind | null;
   /** How a link to this address, which is one of the web, is drawn. */
   leaving: (href: string) => Leaving;
   /**
@@ -81,5 +84,6 @@ export const noSources: BlockSources = {
   person: () => null,
   mentioned: () => null,
   file: () => null,
+  kind: () => null,
   leaving: () => "plain",
 };
