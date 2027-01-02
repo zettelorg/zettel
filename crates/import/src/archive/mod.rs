@@ -11,6 +11,8 @@
 mod entry;
 mod error;
 mod packed;
+mod part;
+mod parts;
 mod path;
 
 use std::collections::BTreeMap;
@@ -27,6 +29,7 @@ use packed::{Packed, Whose};
 
 use entry::Entry;
 pub use error::ArchiveError;
+use part::{Part, PartReader};
 pub(crate) use path::EntryDir;
 pub use path::{EntryPath, PathProblem};
 
@@ -38,6 +41,8 @@ const MODE_REGULAR: u32 = 0o100_000;
 #[derive(Debug)]
 pub struct Archive<R> {
     reader: R,
+    /// One, or the archives in it.
+    parts: Vec<Part>,
     entries: Names,
     oversized: BTreeMap<EntryPath, u64>,
     ignored: Vec<IgnoredEntry>,
@@ -102,21 +107,35 @@ impl<R: Read + Seek> Archive<R> {
     /// name, an encrypted entry, or a file that is not a ZIP archive.
     pub fn open(mut reader: R, limits: &Limits) -> Result<Self, ArchiveError> {
         let archive_bytes = reader.seek(SeekFrom::End(0)).map_err(ArchiveError::Read)?;
-        let mut listing = ZipIterable::try_new(&mut reader, Config::default())?;
-        if listing.len() > limits.max_entries {
-            return Err(ArchiveError::TooManyEntries {
-                count: listing.len(),
-                limit: limits.max_entries,
-            });
-        }
-        let mut packed = Packed::default();
-        for entry in listing.files()? {
-            packed.see(&entry?);
+        let mut parts = parts::of(&mut reader, limits)?;
+        let (mut count, mut packed) = (0, Packed::default());
+        for part in &mut parts {
+            let mut content = PartReader::new(&mut reader, part);
+            let mut listing = ZipIterable::try_new(&mut content, Config::default())?;
+            count += listing.len();
+            if count > limits.max_entries {
+                return Err(ArchiveError::TooManyEntries {
+                    count,
+                    limit: limits.max_entries,
+                });
+            }
+            for entry in listing.files()? {
+                packed.see(&entry?);
+            }
         }
         let mut directory = Directory::new(*limits, packed.whose());
-        directory.entries.0.reserve_exact(listing.len());
-        for entry in listing.files()? {
-            directory.add(entry?)?;
+        directory.entries.0.reserve_exact(count);
+        for (number, part) in (0..).zip(&mut parts) {
+            directory.part = number;
+            directory.held_bytes = directory.held_bytes.saturating_add(part.held_bytes());
+            let mut content = PartReader::new(&mut reader, part);
+            let mut listing = ZipIterable::try_new(&mut content, Config::default())?;
+            for entry in listing.files()? {
+                directory.add(entry?)?;
+            }
+        }
+        if parts.len() > 1 {
+            directory.entries.once();
         }
         directory.entries.sort()?;
         directory.check_repetitive()?;
@@ -132,6 +151,7 @@ impl<R: Read + Seek> Archive<R> {
         }
         Ok(Self {
             reader,
+            parts,
             entries: directory.entries,
             oversized: directory.oversized,
             ignored: directory.ignored,
@@ -188,7 +208,10 @@ impl<R: Read + Seek> Archive<R> {
             .unread_bytes
             .checked_sub(entry.size)
             .ok_or(ArchiveError::ReadTooMuch)?;
-        let content = entry.open(&mut self.reader);
+        let part = self.parts.get_mut(usize::from(entry.place().0));
+        let part = part.ok_or_else(|| ArchiveError::NotFound { path: path.clone() })?;
+        let mut reader = PartReader::new(&mut self.reader, part);
+        let content = entry.open(&mut reader);
         let content = content.map_err(|error| ArchiveError::of_reading(path, error))?;
         let mut content = BufReader::with_capacity(BUFFER_BYTES, content);
         Ok(take(&mut content, &self.entries))
@@ -198,12 +221,23 @@ impl<R: Read + Seek> Archive<R> {
 /// The name of the metadata file at the top of every export.
 pub(crate) const META_FILE: &str = "!!!meta.json";
 
+/// What the list of all pages is called that some programs add.
+const INDEX: &str = "index.html";
+
 /// The files of an archive, sorted by their names. There can be half a million, and a list takes half as much memory as a
 /// tree.
 #[derive(Debug, Default)]
 pub(crate) struct Names(Vec<(EntryPath, Entry)>);
 
 impl Names {
+    /// Parts of one export can each have a list of all pages, and a file that two pages show. The first of each stays.
+    fn once(&mut self) {
+        self.0.sort_by(|(one, _), (other, _)| one.cmp(other));
+        self.0.dedup_by(|(path, entry), (before, first)| {
+            path == before && (entry.may_be_same(first) || path.file_name() == INDEX)
+        });
+    }
+
     /// Has to be done once all of them are there, and before any is looked up.
     fn sort(&mut self) -> Result<(), ArchiveError> {
         self.0
@@ -247,6 +281,11 @@ impl<R> Archive<R> {
         self.entries.get(path)?.modified()
     }
 
+    /// Where a file is in the archive, so that files can be in the order in which they were put there.
+    pub(crate) fn place_of(&self, path: &EntryPath) -> Option<(u16, u64)> {
+        self.entries.get(path).map(Entry::place)
+    }
+
     /// A number that is another one for another content, nearly always.
     pub(crate) fn sum(&self, path: &EntryPath) -> Option<i64> {
         self.entries.get(path).map(Entry::sum)
@@ -283,7 +322,7 @@ impl<R> Archive<R> {
         let entries = self.entries.0.iter();
         let entries = entries.filter(|(path, _)| path.as_str().starts_with(start));
         let mut entries: Vec<_> = entries.collect();
-        entries.sort_unstable_by_key(|(_, entry)| entry.header_at());
+        entries.sort_unstable_by_key(|(_, entry)| entry.place());
         entries.into_iter().map(|(path, _)| path.clone()).collect()
     }
 
@@ -356,6 +395,8 @@ fn copy(from: &mut dyn Read, out: &mut impl Write, path: &EntryPath) -> Result<u
 struct Directory {
     limits: Limits,
     whose: Whose,
+    /// The part that is looked at.
+    part: u16,
     entries: Names,
     oversized: BTreeMap<EntryPath, u64>,
     ignored: Vec<IgnoredEntry>,
@@ -374,6 +415,7 @@ impl Directory {
         Self {
             limits,
             whose,
+            part: 0,
             entries: Names::default(),
             oversized: BTreeMap::new(),
             ignored: Vec::new(),
@@ -460,7 +502,7 @@ impl Directory {
             self.ignore(name, IgnoredReason::TooLarge { size });
             return Ok(());
         }
-        self.entries.0.push((path, Entry::from(entry)));
+        self.entries.0.push((path, Entry::new(entry, self.part)));
         Ok(())
     }
 

@@ -87,4 +87,20 @@ export const sourceWords = {
       more: "A tag that this workspace has already is used as it is. One in the text also stays there. A tag inside of another, such as home/kitchen, is one tag with that name.",
     },
   },
+  notion: {
+    root: "Imported from Notion",
+    note: "page",
+    notes: "pages",
+    Notes: "Pages",
+    tags: {
+      title: "Tags that come along",
+      one: "tag is",
+      many: "tags are",
+      find: "Find a tag",
+      list: "Tags of the export",
+      none: "No tag has",
+      what: "on the pages of this export. The ticked ones come along.",
+      more: "What Notion calls tags are columns of its databases, and come along with these.",
+    },
+  },
 } as const satisfies Record<ImportSource, SourceWords>;

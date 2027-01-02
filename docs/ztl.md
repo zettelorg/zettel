@@ -171,7 +171,7 @@ there stays unless you say `--overwrite`. While it comes in it is a new file in 
 that nobody can guess, and `ztl` writes through no link that somebody put there. That file is gone again if the export fails or you
 end `ztl` with Ctrl-C, and a file that got the name meanwhile is not replaced. [export.md](export.md) says what is in it.
 
-**`ztl import` brings notes in**: a folder with notes in Markdown, such as a vault of Obsidian, a ZIP of one, or an export of Trilium or of Zettel itself. It needs `ztl login --password`:
+**`ztl import` brings notes in**: a folder with notes in Markdown, such as a vault of Obsidian, a ZIP of one, or an export of Notion, of Trilium or of Zettel itself. It needs `ztl login --password`:
 
 ```sh
 ztl import --workspace friends recipes.zip

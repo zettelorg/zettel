@@ -29,7 +29,8 @@ use zettel_doc::markdown::{Address, Dialect, glance, weigh_markdown};
 use self::canvas::{PER_BYTE, cards};
 use self::dates::{are_told, of_archive};
 use self::front::split;
-use self::names::{Names, folded};
+use self::names::Names;
+pub(crate) use self::names::folded;
 use self::said::Said;
 use self::tree::Plan;
 use crate::archive::{Archive, ArchiveError, EntryPath, IgnoredEntry};
@@ -37,6 +38,8 @@ use crate::error::ImportError;
 use crate::limits::Limits;
 use crate::tree::MetaError;
 use crate::zettel::{Lack, lack_of};
+
+pub(crate) use self::text::decoded;
 
 pub use self::canvas::Card;
 pub use self::front::{Front, Property, Value};
@@ -130,13 +133,21 @@ fn loose_files() -> Leaf {
 
 /// Counts what is kept of an archive.
 #[derive(Debug)]
-struct Held {
+pub(crate) struct Held {
     bytes: usize,
     most: usize,
 }
 
 impl Held {
-    fn add(&mut self, bytes: usize) -> Result<(), MetaError> {
+    pub(crate) fn within(most: usize) -> Self {
+        Self { bytes: 0, most }
+    }
+
+    pub(crate) fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    pub(crate) fn add(&mut self, bytes: usize) -> Result<(), MetaError> {
         self.bytes = self.bytes.saturating_add(bytes);
         match self.bytes > self.most {
             true => Err(MetaError::TooManyDetails),
@@ -144,7 +155,7 @@ impl Held {
         }
     }
 
-    fn left(&self) -> usize {
+    pub(crate) fn left(&self) -> usize {
         self.most.saturating_sub(self.bytes)
     }
 }
@@ -195,7 +206,7 @@ impl fmt::Debug for Asked<'_> {
 }
 
 impl Asked<'_> {
-    fn go_on(&self) -> Result<(), ArchiveError> {
+    pub(crate) fn go_on(&self) -> Result<(), ArchiveError> {
         match (self.is_over)() {
             true => Err(ArchiveError::Read(ErrorKind::Interrupted.into())),
             false => Ok(()),
@@ -220,10 +231,8 @@ impl<R: Read + Seek> Vault<R> {
     /// [`ImportError::Meta`] if there are more notes, folders and names than the limits allow, and [`ImportError::Archive`]
     /// if the archive can no longer be read, or nobody waits for this any more.
     pub fn of(archive: Archive<R>, limits: &Limits, asked: Asked<'_>) -> Result<Self, ImportError> {
-        let mut held = Held {
-            bytes: 0,
-            most: limits.max_held_bytes.saturating_sub(archive.held_bytes()),
-        };
+        let most = limits.max_held_bytes.saturating_sub(archive.held_bytes());
+        let mut held = Held::within(most);
         let is_obsidian =
             |path: &EntryPath| path.as_str().split('/').any(|name| name == OF_OBSIDIAN);
         let has_settings = archive.paths().any(is_obsidian);
@@ -357,7 +366,7 @@ impl<R: Read + Seek> Vault<R> {
             return Err(ImportError::NoRoom { needs });
         }
         match self.archive.read(entry, self.most_of_note) {
-            Ok(bytes) => Ok(Some(text::decoded(bytes))),
+            Ok(bytes) => Ok(Some(decoded(bytes))),
             Err(ArchiveError::EntryTooLarge { .. }) => Ok(None),
             Err(error) => match lack_of(error)? {
                 Lack::Gone | Lack::Damaged | Lack::UnknownPacking | Lack::TooLarge => Ok(None),

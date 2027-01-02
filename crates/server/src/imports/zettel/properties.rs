@@ -12,7 +12,6 @@
 
 use std::collections::HashMap;
 
-use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 use zettel_api::{
     Database, GroupKey, IdText, ImportWarning as W, MAX_FILTERS, NewPropertyKind, OptionName,
@@ -26,20 +25,12 @@ use zettel_db::imports::{
 };
 use zettel_import::{DatabasePieces, Foreign, Pieces};
 
+use super::super::types::property_id;
 use super::rewrite::{Rewrite, Where};
 
-/// A name for something in the file that nothing else has: the same whenever the same thing is asked for.
+/// See [`property_id`].
 fn made_of(ours: Uuid, theirs: Foreign<PropertyId>) -> PropertyId {
-    let digest = Sha256::new()
-        .chain_update(ours)
-        .chain_update(theirs.to_translate().0)
-        .finalize();
-    let mut bytes = [0; 16];
-    bytes
-        .iter_mut()
-        .zip(digest)
-        .for_each(|(to, from)| *to = from);
-    PropertyId(uuid::Builder::from_custom_bytes(bytes).into_uuid())
+    property_id(ours, theirs.to_translate().0.as_bytes())
 }
 
 /// `None` for the tags, which nobody makes.

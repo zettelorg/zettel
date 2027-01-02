@@ -105,7 +105,7 @@ pub enum ImportLeft {
 /// Why an import has failed as a whole.
 ///
 /// - `not_a_zip`: the file is no ZIP, or a damaged one.
-/// - `not_an_export`: the ZIP is an export of neither Trilium nor Zettel.
+/// - `not_an_export`: the ZIP is an export of neither Trilium, Notion nor Zettel.
 /// - `not_a_trilium_export`: the list of notes that Trilium puts into an export is damaged, or is something else.
 /// - `not_a_zettel_export`: the same for the list that Zettel puts into an export, `zettel/export.json`.
 /// - `newer_export`: a later version of Zettel has made the export. This server has to be updated first.
@@ -171,6 +171,8 @@ pub enum ImportSource {
     Markdown,
     /// One that is a vault of Obsidian.
     Obsidian,
+    /// As HTML, or as Markdown with a CSV for each database.
+    Notion,
 }
 
 /// What an import would do. Every note of the export is counted once, as `importable` or as `skipped`. In an export of

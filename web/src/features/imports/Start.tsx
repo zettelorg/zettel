@@ -61,6 +61,14 @@ function HowTo() {
         systems you right-click the folder and choose <b className="font-medium">Compress</b> or a
         similar word. Links between the notes lead to their pages here.
       </Prose>
+      <h4 className="text-base font-medium">From Notion</h4>
+      <Prose>
+        In the settings of Notion, choose{" "}
+        <b className="font-medium">Export all workspace content</b>, or{" "}
+        <b className="font-medium">Export</b> in the menu of a page, with its subpages. The format
+        HTML keeps more than Markdown &amp; CSV: with that, the kinds of the columns of a database
+        are guessed.
+      </Prose>
       <h4 className="text-base font-medium">From Trilium</h4>
       <ol className="flex max-w-[36rem] list-decimal flex-col gap-1.5 ps-5 text-base text-pretty marker:text-ink-faint">
         <li>
@@ -174,10 +182,10 @@ export function Start({ earlier, ended }: StartProps) {
       <div className="flex flex-col gap-3">
         <StepHeading>Start with an export</StepHeading>
         <Prose>
-          Hand over one ZIP file: a vault of Obsidian, a folder of Markdown, an export of Trilium or
-          one of another workspace of Zettel. This server sees by itself what it is, tells you what
-          it found, and makes a page of every note it can, with its pictures, its files and its
-          place in the tree.
+          Hand over one ZIP file: a vault of Obsidian, a folder of Markdown, an export of Notion or
+          Trilium, or one of another workspace of Zettel. This server sees by itself what it is,
+          tells you what it found, and makes a page of every note it can, with its pictures, its
+          files and its place in the tree.
         </Prose>
         {end !== null && ended !== null && (
           <Callout

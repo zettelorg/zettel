@@ -10,6 +10,7 @@ pub(crate) mod gate;
 mod killed;
 mod measure;
 mod moving;
+mod notion;
 mod people;
 
 use anyhow::{Context as _, Result, bail, ensure};

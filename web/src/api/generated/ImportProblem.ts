@@ -4,7 +4,7 @@
  * Why an import has failed as a whole.
  *
  * - `not_a_zip`: the file is no ZIP, or a damaged one.
- * - `not_an_export`: the ZIP is an export of neither Trilium nor Zettel.
+ * - `not_an_export`: the ZIP is an export of neither Trilium, Notion nor Zettel.
  * - `not_a_trilium_export`: the list of notes that Trilium puts into an export is damaged, or is something else.
  * - `not_a_zettel_export`: the same for the list that Zettel puts into an export, `zettel/export.json`.
  * - `newer_export`: a later version of Zettel has made the export. This server has to be updated first.

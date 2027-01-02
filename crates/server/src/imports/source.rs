@@ -15,8 +15,8 @@ use time::OffsetDateTime;
 use zettel_api::{FileId, ImportId, ImportReport, ItemOrdinal, PageTitle, UserId};
 use zettel_db::imports::NewItem;
 use zettel_import::{
-    Archive, ArchiveError, Asked, EntryPath, Export, ImportError, Limits, Program, Vault,
-    ZettelExport,
+    Archive, ArchiveError, Asked, EntryPath, Export, ImportError, Limits, NotionExport, Program,
+    Vault, ZettelExport,
 };
 
 use super::blocks::{Draft, FileContent, WantedFile};
@@ -25,7 +25,7 @@ use super::parts::Extras;
 use super::session::{Places, index};
 use super::tally::Tally;
 use super::whole::NoPages;
-use super::{notes, trilium, zettel};
+use super::{notes, notion, trilium, zettel};
 
 /// An export that is open.
 #[derive(Debug)]
@@ -34,6 +34,7 @@ pub(super) enum Source<R> {
     Zettel(Box<ZettelExport<R>>),
     /// A folder of Markdown, also one of Obsidian.
     Notes(Box<Vault<R>>),
+    Notion(Box<NotionExport<R>>),
 }
 
 /// What is on the page of a note, however much that is.
@@ -139,6 +140,10 @@ impl<R: Read + Seek> Source<R> {
                 let now = OffsetDateTime::now_utc();
                 Ok(Vault::of(archive, limits, Asked { now, is_over })?.into())
             }
+            Some(Program::Notion) => {
+                let now = OffsetDateTime::now_utc();
+                Ok(NotionExport::of(archive, limits, Asked { now, is_over })?.into())
+            }
             None => Err(ImportError::NotAnExport),
         }
     }
@@ -155,6 +160,7 @@ impl<R: Read + Seek> Source<R> {
             Self::Trilium(export) => trilium::items(export, range, is_over),
             Self::Zettel(export) => Ok(zettel::items(export, range, is_over)),
             Self::Notes(vault) => Ok(notes::items(vault, range, is_over)),
+            Self::Notion(export) => Ok(notion::items(export, range, is_over)),
         }
     }
 
@@ -169,6 +175,7 @@ impl<R: Read + Seek> Source<R> {
             Self::Trilium(export) => trilium::content(export, ordinal, unlinked, beside),
             Self::Zettel(export) => zettel::content(export, ordinal, unlinked, beside),
             Self::Notes(vault) => notes::content(vault, ordinal, unlinked, beside),
+            Self::Notion(export) => notion::content(export, ordinal, unlinked, beside),
         }
     }
 
@@ -189,6 +196,7 @@ impl<R: Read + Seek> Source<R> {
                 zettel::without_content(export, ordinal, unlinked, (said, beside))
             }
             Self::Notes(vault) => notes::without_content(vault, ordinal, unlinked, beside),
+            Self::Notion(export) => notion::without_content(export, ordinal, unlinked, beside),
         }
     }
 
@@ -202,7 +210,7 @@ impl<R: Read + Seek> Source<R> {
         match self {
             Self::Trilium(export) => trilium::copies(export, ordinal, files),
             // Nobody has put a file there but a person.
-            Self::Zettel(_) | Self::Notes(_) => Ok((Vec::new(), 0)),
+            Self::Zettel(_) | Self::Notes(_) | Self::Notion(_) => Ok((Vec::new(), 0)),
         }
     }
 
@@ -215,6 +223,7 @@ impl<R: Read + Seek> Source<R> {
             Self::Trilium(export) => export.copy_file(entry, out),
             Self::Zettel(export) => export.copy_file(entry, out),
             Self::Notes(vault) => vault.copy_file(entry, out),
+            Self::Notion(export) => export.copy_file(entry, out),
         }
     }
 }
@@ -225,6 +234,7 @@ impl<R> Source<R> {
             Self::Trilium(export) => export.archive(),
             Self::Zettel(export) => export.archive(),
             Self::Notes(vault) => vault.archive(),
+            Self::Notion(export) => export.archive(),
         }
     }
 
@@ -233,6 +243,7 @@ impl<R> Source<R> {
             Self::Trilium(export) => export.held_bytes(),
             Self::Zettel(export) => export.held_bytes(),
             Self::Notes(vault) => vault.held_bytes(),
+            Self::Notion(export) => export.held_bytes(),
         }
     }
 
@@ -242,6 +253,7 @@ impl<R> Source<R> {
             Self::Trilium(export) => trilium::List::new(export).count(),
             Self::Zettel(export) => export.sheets().len() + export.missing().len(),
             Self::Notes(vault) => notes::count(vault),
+            Self::Notion(export) => notion::count(export),
         }
     }
 
@@ -249,7 +261,7 @@ impl<R> Source<R> {
     pub(super) fn next_items(&self, listed: usize, most: usize, most_raw: usize) -> NextItems {
         match self {
             Self::Trilium(export) => trilium::next_items(export, listed, (most, most_raw)),
-            Self::Zettel(_) | Self::Notes(_) => NextItems {
+            Self::Zettel(_) | Self::Notes(_) | Self::Notion(_) => NextItems {
                 range: listed..self.count().min(listed.saturating_add(most)),
                 raw_bytes: 0,
             },
@@ -262,6 +274,7 @@ impl<R> Source<R> {
             Self::Trilium(export) => trilium::List::new(export).report(is_over),
             Self::Zettel(export) => zettel::report(export, is_over),
             Self::Notes(vault) => notes::report(vault, is_over),
+            Self::Notion(export) => notion::report(export, is_over),
         }
     }
 
@@ -269,7 +282,7 @@ impl<R> Source<R> {
     pub(super) fn is_in_wrong_format(&self) -> bool {
         match self {
             Self::Trilium(export) => trilium::List::new(export).is_in_wrong_format(),
-            Self::Zettel(_) | Self::Notes(_) => false,
+            Self::Zettel(_) | Self::Notes(_) | Self::Notion(_) => false,
         }
     }
 
@@ -285,6 +298,7 @@ impl<R> Source<R> {
                 Some(zettel::source_id(sheet).into())
             }
             Self::Notes(vault) => Some((&*notes::leaf(vault, index(ordinal))?.id).into()),
+            Self::Notion(export) => Some(notion::note(export, index(ordinal))?.id.as_str().into()),
         }
     }
 
@@ -296,6 +310,10 @@ impl<R> Source<R> {
             }
             Self::Zettel(export) => Some(export.sheets().get(index(ordinal))?.title.clone()),
             Self::Notes(vault) => Some(notes::leaf(vault, index(ordinal))?.title.clone()),
+            Self::Notion(export) => {
+                let note = notion::note(export, index(ordinal))?;
+                Some(PageTitle::nearest(&note.title))
+            }
         }
     }
 
@@ -308,6 +326,8 @@ impl<R> Source<R> {
                 Some(zettel::labelled(export, sheet))
             }
             Self::Notes(vault) => notes::leaf(vault, index(ordinal)).map(notes::labelled),
+            // What is called so there is a property of one database.
+            Self::Notion(_) => Some(Labelled::default()),
         }
     }
 
@@ -323,6 +343,10 @@ impl<R> Source<R> {
                 .leaves()
                 .get(index(ordinal))
                 .and_then(|leaf| leaf.note.as_ref()),
+            Self::Notion(export) => {
+                let note = notion::note(export, index(ordinal));
+                note.and_then(|note| note.data_file.as_ref())
+            }
         };
         let size = entry.and_then(|entry| self.archive().size_of(entry));
         size.unwrap_or_default()
@@ -337,6 +361,7 @@ impl<R> Source<R> {
             }
             Self::Zettel(export) => zettel::file_in(export, entry),
             Self::Notes(vault) => Some(vault.file_at(entry)?.id.clone()),
+            Self::Notion(export) => Some(export.tree().attachment_in(entry)?.id.to_string()),
         }
     }
 
@@ -357,6 +382,10 @@ impl<R> Source<R> {
                     .get(index(ordinal))
                     .and_then(|leaf| leaf.note.as_ref()),
             ],
+            Self::Notion(export) => {
+                let note = notion::note(export, index(ordinal));
+                vec![note.and_then(|note| note.data_file.as_ref())]
+            }
         };
         Originals::among(self.archive(), entries.into_iter().flatten(), most_bytes)
     }
@@ -368,7 +397,7 @@ impl<R> Source<R> {
             // It asks for each when it comes to a link.
             Self::Zettel(_) => {}
             // What it names is in it.
-            Self::Notes(_) => {}
+            Self::Notes(_) | Self::Notion(_) => {}
         }
     }
 }
@@ -382,6 +411,12 @@ impl<R> From<Export<R>> for Source<R> {
 impl<R> From<Vault<R>> for Source<R> {
     fn from(vault: Vault<R>) -> Self {
         Self::Notes(Box::new(vault))
+    }
+}
+
+impl<R> From<NotionExport<R>> for Source<R> {
+    fn from(export: NotionExport<R>) -> Self {
+        Self::Notion(Box::new(export))
     }
 }
 

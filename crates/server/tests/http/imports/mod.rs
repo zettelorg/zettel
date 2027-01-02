@@ -5,6 +5,7 @@ mod everything;
 mod from_zettel;
 mod losses;
 mod notes;
+mod notion;
 mod properties;
 mod refused;
 mod running;

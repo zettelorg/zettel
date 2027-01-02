@@ -29,6 +29,7 @@ use zettel_import::{
 
 use self::budget::Budget;
 pub(super) use self::budget::Weight;
+pub(super) use self::color::nearest as nearest_color;
 pub(super) use self::files::{FileContent, Files, WantedFile, change_files};
 use super::tally::Tally;
 
@@ -218,6 +219,11 @@ impl Page<'_> {
                     text,
                 }
             }
+            TextKind::Notice { icon, color } => BlockContent::Callout {
+                icon: icon.clone().and_then(|icon| Icon::try_from(icon).ok()),
+                color: color.and_then(nearest_color).unwrap_or(BlockColor::Grey),
+                text,
+            },
         };
         self.push(content, depth);
         self.all(&block.children, depth.saturating_add(1));

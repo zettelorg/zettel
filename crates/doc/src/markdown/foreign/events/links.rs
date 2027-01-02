@@ -157,7 +157,7 @@ impl<'a, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, '_, I> {
         if address.starts_with("data:") {
             return Way::To(self.around.leads(Address::Embedded(address)));
         }
-        if has_scheme(address) {
+        if has_scheme(address) && !self.around.has_on_the_web(address) {
             let web = LinkHref::parse(address).ok();
             let web = web.filter(|href| matches!(href.target(), LinkTarget::Web(_)));
             return web.map_or(Way::Odd, Way::Web);

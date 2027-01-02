@@ -9,6 +9,7 @@ mod html;
 mod links;
 mod loss;
 mod maps;
+mod notion;
 mod pictures;
 mod properties;
 mod special;

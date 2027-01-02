@@ -262,7 +262,7 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
         let state = letters.next()?;
         let rest = letters.as_str().strip_prefix(']')?;
         let is_state = match self.dialect {
-            Dialect::Markdown => "-/~>".contains(state),
+            Dialect::Markdown | Dialect::Notion => "-/~>".contains(state),
             Dialect::Obsidian => state != ']',
         };
         (is_state && (rest.is_empty() || rest.starts_with(' '))).then(|| rest.trim_start())
@@ -279,8 +279,8 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
             return;
         }
         let event = match (self.dialect, event) {
-            (Dialect::Obsidian, Event::SoftBreak) => Event::HardBreak,
-            (Dialect::Markdown | Dialect::Obsidian, event) => event,
+            (Dialect::Obsidian | Dialect::Notion, Event::SoftBreak) => Event::HardBreak,
+            (Dialect::Markdown | Dialect::Obsidian | Dialect::Notion, event) => event,
         };
         self.line_end = Some(Step::Event(event, NOWHERE));
     }

@@ -24,6 +24,16 @@ pub(super) enum NoPages {
     Export(#[from] ImportError),
 }
 
+impl NoPages {
+    /// A reader that has too little memory says so as an error.
+    pub(super) fn of(error: ImportError) -> Self {
+        match matches!(error, ImportError::NoRoom { .. }) {
+            true => Self::NoRoom,
+            false => Self::Export(error),
+        }
+    }
+}
+
 impl From<Unfit> for NoPages {
     fn from(unfit: Unfit) -> Self {
         match unfit {

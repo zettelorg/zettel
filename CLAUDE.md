@@ -40,16 +40,20 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   files, behind the same trait `Embed`, for the tests of others, and never a dependency of an app crate but for those.
 - `crates/collab` (`zettel-collab`): an open page as a state machine (`Room`), the frames of its socket and what
   is saved together. `crates/{text,find,doc,collab,meaning}` are pure: no I/O, no async and no clock of their own.
-- `crates/import` (`zettel-import`): reads the exports of Trilium and of Zettel itself, and folders of notes, which are untrusted, and says what is in them.
+- `crates/import` (`zettel-import`): reads the exports of Trilium, of Notion and of Zettel itself, and folders of notes, which are untrusted, and says what is in them.
   `Program::of` tells whose an archive is, `Archive` and `Limits` are the same for all, and each program has a reader of its own. That of Trilium
   knows no blocks. That of Zettel (`zettel/`) reads the sidecar types of `zettel-export`, a page in pieces (`read_back.rs` there), each as a `Metered`: whoever wants one says how much memory it may take, and there is no other way to its bytes
   (`zettel/records.rs`).
   `crates/server/src/imports/` makes pages of what they find: one engine, which asks a `Source` (`source.rs`) and knows no program. A further program is one
-  more `Source` with a folder beside `trilium/` and `zettel/`. An id in a file names something in that file and never becomes an id in the database: it is a `Foreign`, and
+  more `Source` with a folder beside `trilium/`, `notion/` and `zettel/`. An id in a file names something in that file and never becomes an id in the database: it is a `Foreign`, and
   a test has the list of who may open one. A time from a file is a `PastTime`.
   What a warning is about (`WarningDetails`) is a piece of somebody's note: `Tally` alone cuts and keeps it, with a limit for each note, `store_read_notes` holds
   the limit for the import, and only whoever has made the import reads it. A title in the source of a diagram goes through `label` (`map.rs`). **Whatever Zettel exports it imports**: a
   new limit of either side gets its case in `crates/export/tests/export/reliable.rs`, and no entry is packed tighter than `MOST_RATIO`.
+  **Notion** is `notion/`: a reader that makes the same `NoteTree` of it that Trilium has (`tree/made.rs`), so its HTML goes through the one conversion, in the words
+  that `html/notion.rs` puts it into. What is a column of which kind is said in `notion/cells.rs` alone: HTML says it, and for a CSV all cells have to agree, or it is text. A ZIP that has
+  nothing but ZIPs in it is the parts of one archive (`archive/part.rs`), of every program. The made-up workspace in both forms is in `crates/test-support/src/notion.rs`, and what becomes of it
+  in `crates/server/tests/http/imports/notion-*.txt`.
   **A folder of Markdown**, also a vault of Obsidian, is `vault/`: it says what each note is and where each link leads, by paths. What its texts say is read by
   `read_foreign` in `crates/doc/src/markdown/foreign/`, which goes through the one parser and gives [`Changed`] for whatever a page says in another way. Such a note
   is known by its path: `existing_cte!` in `crates/db/src/imports/existing.rs` says when two imports are of one folder. What becomes of properties is

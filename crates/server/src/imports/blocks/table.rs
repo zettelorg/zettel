@@ -216,7 +216,8 @@ impl Page<'_> {
             | TextKind::Heading(_)
             | TextKind::Toggle
             | TextKind::Quote
-            | TextKind::Callout(_) => String::new(),
+            | TextKind::Callout(_)
+            | TextKind::Notice { .. } => String::new(),
             TextKind::Bulleted => "• ".to_owned(),
             TextKind::Numbered(numbering) => {
                 number = match numbering {

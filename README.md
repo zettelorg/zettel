@@ -46,7 +46,7 @@ opens quick capture from anywhere.
 ## How far it is
 
 **It is young.** What is above works today, and so does [bringing your notes over](docs/import.md) from Trilium, another
-Zettel, Obsidian or a folder of Markdown, with their tree, pictures, files, links and labels. Every page has a history: who wrote what, what changed, and the way back to an older version.
+Zettel, Notion, Obsidian or a folder of Markdown, with their tree, pictures, files, links and labels. Every page has a history: who wrote what, what changed, and the way back to an older version.
 And everything that you can open comes out again, as Markdown or HTML in one ZIP, with its pictures and files.
 You can [comment](docs/comments.md) on a page or on some words of it, mention people, and be told of answers. An [assistant](docs/assistant.md)
 answers questions from the pages that you can open, once an admin has connected a language model. A page can be a

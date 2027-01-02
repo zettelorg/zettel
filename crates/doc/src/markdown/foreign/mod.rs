@@ -35,6 +35,8 @@ pub enum Dialect {
     /// That with links between notes by their names, `==highlights==`, `%%comments%%` and more kinds of callouts. The end of a
     /// line is the end of a line there.
     Obsidian,
+    /// That of Notion, which is [`Dialect::Markdown`], but for the end of a line: it is one there as well.
+    Notion,
 }
 
 impl Dialect {
@@ -46,7 +48,7 @@ impl Dialect {
             | Options::ENABLE_FOOTNOTES
             | Options::ENABLE_MATH;
         match self {
-            Self::Markdown => common,
+            Self::Markdown | Self::Notion => common,
             Self::Obsidian => common | Options::ENABLE_WIKILINKS,
         }
     }
@@ -86,6 +88,12 @@ pub enum Leads {
 /// Knows what is around a text. It is asked once for each link, in their order.
 pub trait Surroundings {
     fn leads(&mut self, address: Address<'_>) -> Leads;
+
+    /// Whether an address on the web is that of something which is around the text. Then it is asked about as
+    /// [`Address::Relative`]. Some programs write the links between their own pages so.
+    fn has_on_the_web(&mut self, _address: &str) -> bool {
+        false
+    }
 }
 
 /// What is different on the page from what the text says.
@@ -168,7 +176,7 @@ pub fn read_foreign(
 ) -> Result<Foreign, ParseError> {
     let mut changed = Changes::default();
     let markdown = match dialect {
-        Dialect::Markdown => markdown.into(),
+        Dialect::Markdown | Dialect::Notion => markdown.into(),
         Dialect::Obsidian => comments::without(markdown, &mut changed),
     };
     let parser = Parser::new_ext(&markdown, dialect.options());

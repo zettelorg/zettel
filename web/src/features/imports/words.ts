@@ -138,6 +138,14 @@ export const warningWords = {
     group: "left_out",
     what: "Filters, sorts and the like in the views of databases that name something that did not come along. A filter stays out as a whole, because it would show other rows without a part of it.",
   },
+  property_kind_guessed: {
+    group: "changed",
+    what: "Columns of databases whose kind this export does not say. Each is what all of its cells look like: a number, a date, a choice. In doubt it is text.",
+  },
+  property_as_text: {
+    group: "changed",
+    what: "Columns and values that are text here: formulas, rollups, people, dates with a time. A long text stands on its page.",
+  },
   shared_file: {
     group: "left_out",
     what: "Attachments whose file belongs to another note of the export. They come without it.",

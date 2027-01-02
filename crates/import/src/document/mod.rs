@@ -76,6 +76,13 @@ pub enum TextKind {
     Quote,
     /// A highlighted note.
     Callout(CalloutTone),
+    /// The same with looks of its own.
+    Notice {
+        /// A sign before its text.
+        icon: Option<String>,
+        /// What is behind its text.
+        color: Option<Color>,
+    },
 }
 
 /// A heading's level, from 1 (the largest) to 6. Trilium offers 2 to 6.
