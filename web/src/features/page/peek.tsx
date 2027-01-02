@@ -7,6 +7,7 @@ import type { PageId, PageNode } from "@/api/types";
 import { PanelSlot } from "@/app/panel-slot";
 import { useMe, useWorkspace } from "@/app/session";
 import { PageBody } from "@/editor";
+import type { OpenRow } from "@/features/databases";
 import { PageProperties } from "@/features/properties";
 import { atLeastLevel, pageQuery } from "@/features/sharing";
 import { PageTags } from "@/features/tags";
@@ -91,7 +92,7 @@ function Shown({ id }: { id: PageId }) {
 }
 
 export interface PeekProps {
-  id: PageId;
+  row: OpenRow;
   onClose: () => void;
   /** What can be done with the row, as in its database. */
   menu: ReactNode;
@@ -101,14 +102,14 @@ export interface PeekProps {
  * A row beside its database: its name, its properties and its text, all of them to be changed as on its own page, which one
  * press leads to. The keyboard goes into it when it opens, and back to the row when it is closed.
  */
-export function Peek({ id, onClose, menu }: PeekProps) {
+export function Peek({ row: { id, turn }, onClose, menu }: PeekProps) {
   const { slug } = useWorkspace();
   const tree = useTree();
   const node = tree.status === "ready" ? tree.tree.byId.get(id) : undefined;
   const box = useRef<HTMLDivElement>(null);
   return (
-    <PanelSlot label="Row" width="wide">
-      <Arrival key={id} box={box} />
+    <PanelSlot label="Row" width="wide" asked={turn}>
+      <Arrival key={`${id} ${turn}`} box={box} />
       <Escape box={box} onClose={onClose} />
       <div ref={box} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
         <div className="flex h-control-lg shrink-0 items-center gap-1 px-3">

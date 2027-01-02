@@ -102,6 +102,7 @@ export async function addSubpage(
   /** `null`: the person wants none after all. */
   make: () => Promise<PageId | null>,
   as: "pageBlock" | "databaseBlock" = "pageBlock",
+  failed = "The page could not be made",
 ): Promise<void> {
   if (!canEdit(editor)) return;
   const asked = blockAt(editor.state);
@@ -112,9 +113,6 @@ export async function addSubpage(
     const pageId = await make();
     if (pageId !== null) runAsStep(editor, "subpage", putBeside(from, pageId, as));
   } catch {
-    showToast({
-      title: as === "pageBlock" ? "The page could not be made" : "The database could not be made",
-      tone: "danger",
-    });
+    showToast({ title: failed, tone: "danger" });
   }
 }

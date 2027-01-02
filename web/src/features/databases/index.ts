@@ -3,6 +3,6 @@
  * code, so only what is fetched when somebody opens the first database does (`features/page/database-parts.ts`).
  */
 export type { InText } from "./context";
-export { DatabaseView, type Beside, type DatabaseViewProps } from "./database-view";
+export { DatabaseView, type Beside, type DatabaseViewProps, type OpenRow } from "./database-view";
 export { isUndoKey } from "./in-view";
 export { TextHead } from "./text-head";

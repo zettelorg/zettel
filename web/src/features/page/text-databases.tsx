@@ -14,7 +14,7 @@ import { createPortal } from "react-dom";
 import type { PageId, PageNode } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import type { DatabasePlace, DatabasePlaces } from "@/editor";
-import { DatabaseView, type InText, isUndoKey, TextHead } from "@/features/databases";
+import { DatabaseView, type InText, isUndoKey, type OpenRow, TextHead } from "@/features/databases";
 import { atLeastLevel, pageQuery } from "@/features/sharing";
 import { PageGlyph, pageRef, useTree } from "@/features/tree";
 import { Button, Dialog, Icon, TextField } from "@/ui";
@@ -151,8 +151,8 @@ function Rows({ node, place, page, editable, beside }: OneProps & { node: PageNo
   const mayChange = atLeastLevel(node.level, "edit");
   const room = beside && {
     onBeside: beside.onBeside,
-    peek: (row: PageId, onClose: () => void, menu: ReactNode) =>
-      beside.isTaken ? null : <Peek id={row} onClose={onClose} menu={menu} />,
+    peek: (row: OpenRow, onClose: () => void, menu: ReactNode) =>
+      beside.isTaken ? null : <Peek row={row} onClose={onClose} menu={menu} />,
   };
   return (
     <DatabaseView

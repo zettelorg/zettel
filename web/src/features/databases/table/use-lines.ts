@@ -56,7 +56,13 @@ export function useLines(): TableLines {
   );
   const lines = useMemo(() => (isFew ? few(all, kept) : all), [all, isFew, kept]);
   /** Has a line drawn in a text as well that is further down than the others: the person has just put it there. */
-  const keep = useCallback((key: string) => setKept((now) => new Set([...now, key])), []);
+  const keep = useCallback(
+    (key: string) => {
+      // On the page of the database all of them are.
+      if (isFew) setKept((now) => (now.has(key) ? now : new Set([...now, key])));
+    },
+    [isFew],
+  );
   const linesNow = () => {
     const now = linesOf({ sets: sheet.view().sets, folded, mayAdd: editable });
     // What somebody pastes goes over nothing that they do not see.
