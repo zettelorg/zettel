@@ -82,6 +82,15 @@ export function usePut() {
       }
     } else if (property === undefined || into === null) return false;
     const title = titleOf(id);
+    // Nobody can be asked to move these, so nothing may say that they have moved.
+    if (sheet.view().rowOf(id) === undefined) {
+      say("This row is not here any more.");
+      return false;
+    }
+    if (desk.pageOf(id) === null) {
+      showToast({ title: `“${title}” is not stored yet`, description: "Move it once it is." });
+      return false;
+    }
     desk
       .move(sheet, id, {
         set,

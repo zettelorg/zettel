@@ -1,8 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { nodeOf } from "@/api/page-node";
 import type { Page } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
 import { inPage } from "@/test/pages";
 import { aPage, positions } from "@/test/sharing";
 import { testId } from "@/test/ids";
@@ -73,10 +75,27 @@ describe("turning a page into a database", () => {
     });
     const { user, dialog } = await ask(budget, served);
     expect(dialog).toHaveTextContent("It gets a table without rows.");
+    expect(dialog).toHaveTextContent("pages inside it that you cannot open, they become its rows");
     await user.click(within(dialog).getByRole("button", { name: "Turn into a database" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       /^The page was not turned into a database\./,
     );
+  });
+
+  it("is not offered before the tree says how many pages are inside", async () => {
+    const tree = deferred();
+    const pages = [roadmap, plan, budget, travel];
+    const answer = async () => {
+      await tree.promise;
+      return { items: pages.map(nodeOf), next: null };
+    };
+    const served = serve({ pages, more: { "GET /api/workspaces/{workspace_id}/tree": answer } });
+    const { user, menu } = await menuOf(plan, served);
+    expect(within(menu).getByRole("menuitem", { name: "Move to…" })).toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: /^Turn into/ })).toBeNull();
+    tree.resolve();
+    await user.click(await within(menu).findByRole("menuitem", { name: /^Turn into/ }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("The 2 pages inside it");
   });
 
   it("is offered only to somebody with full access", async () => {

@@ -120,7 +120,7 @@ function OtherNamesDialog({ node, onClose }: { node: PageNode; onClose: () => vo
 function aboutTurning(subpages: number): string {
   const rows =
     subpages === 0
-      ? "It gets a table without rows."
+      ? "It gets a table without rows. If there are pages inside it that you cannot open, they become its rows."
       : `${subpages === 1 ? "The page inside it becomes its row" : `The ${countedPages(subpages)} inside it become its rows`}, with everything in ${subpages === 1 ? "it" : "them"}, and no longer stand${subpages === 1 ? "s" : ""} in the sidebar. So does any page inside it that you cannot open.`;
   return `${rows} Its text stays, below the table. This cannot be undone: a database does not turn back into a page. You can only move its rows out again, one by one or several together.`;
 }
