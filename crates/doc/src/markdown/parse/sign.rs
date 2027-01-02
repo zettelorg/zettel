@@ -8,7 +8,7 @@ use zettel_api::{BlockContent, CodeLanguage, LongLines};
 
 use super::super::CONTENTS;
 use super::super::formula::MATH;
-use super::{Builder, Container, Reading};
+use super::{Builder, Reading};
 use crate::blocks::clean;
 
 /// What the parser has said of the paragraph that is open.
@@ -92,10 +92,7 @@ impl Builder<'_> {
         if inner.trim().is_empty() || inner.contains("$$") {
             return None;
         }
-        // A toggle is written around its lines. Everything else has its signs in each of them.
-        let is_flat = (self.containers.iter())
-            .all(|container| matches!(container, Container::Host { is_toggle: true }));
-        let lines = match is_flat {
+        let lines = match self.containers.are_toggles() {
             true => paragraph.to_owned(),
             false => self.lines_of(paragraph, start),
         };
@@ -105,6 +102,7 @@ impl Builder<'_> {
 
     /// The lines of a paragraph without what the lists and quotes around it have before each.
     fn lines_of(&self, paragraph: &str, start: usize) -> String {
+        let quotes = self.containers.quotes();
         let mut at = start;
         let lines = paragraph.split_inclusive('\n').map(|line| {
             let source = at..at + line.len();
@@ -113,19 +111,10 @@ impl Builder<'_> {
                 return line;
             }
             let text = self.paragraph.text_in(&source);
-            text.and_then(|text| behind_signs(line, text, self.quotes()))
-                .unwrap_or_else(|| without_signs(line, self.quotes()))
+            text.and_then(|text| behind_signs(line, text, quotes))
+                .unwrap_or_else(|| without_signs(line, quotes))
         });
         lines.collect()
-    }
-
-    /// How many quotes are around the next block. Each item of a list is a host as well.
-    fn quotes(&self) -> usize {
-        let is_quote =
-            |container: &&Container| matches!(container, Container::Host { is_toggle: false });
-        let is_list = |container: &&Container| matches!(container, Container::List { .. });
-        let hosts = self.containers.iter().filter(is_quote).count();
-        hosts.saturating_sub(self.containers.iter().filter(is_list).count())
     }
 }
 

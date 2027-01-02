@@ -5,7 +5,7 @@ use zettel_api::BlockContent;
 
 use super::super::inline::{Piece, is_break};
 use super::super::{SEPARATOR, toggle};
-use super::{Builder, Container, ParseError, parser};
+use super::{Builder, ParseError, parser};
 
 impl Builder<'_> {
     /// The cells of a row past the number of columns, which the parser leaves out as GitHub does.
@@ -40,9 +40,7 @@ impl Builder<'_> {
                 continue;
             }
             let (line, after) = toggle::split_line(rest);
-            let is_toggle =
-                |container: &Container| matches!(container, Container::Host { is_toggle: true });
-            if line.trim() == toggle::END && self.containers.last().is_some_and(is_toggle) {
+            if line.trim() == toggle::END && self.containers.ends_with_toggle() {
                 self.html_text(&mut text)?;
                 self.begin_block()?;
                 self.containers.pop();
