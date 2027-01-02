@@ -5,7 +5,7 @@ const reasons: Record<ScimWaitingFor, (provider: ProviderName) => string> = {
   connection: (provider) =>
     `An account here has this address. Whoever it belongs to connects ${provider} to it: under Account, Security, or with their password at the sign-in page.`,
   disconnected: (provider) =>
-    `They have disconnected their account from ${provider}, or a reset link has. They get no second one, and connect it again as they did before.`,
+    `Their account was disconnected from ${provider}, by them or a reset link, or it was deleted. They get no second one by the list. An account that is still there they connect again as they did before.`,
   address: (provider) => `${provider} sends no email address or no name that an account can have.`,
 };
 

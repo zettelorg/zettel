@@ -42,8 +42,8 @@ pub(crate) enum Address<'a> {
     },
     File(Arc<FileRef>),
     External(ExternalUrl),
-    /// A place in the same note.
-    SamePage,
+    /// The same note.
+    SamePage(Anchor),
     /// An attachment whose content the archive does not have.
     MissingAttachment,
     /// Something of Trilium's that the export does not contain.
@@ -80,8 +80,9 @@ impl<'a> Links<'a> {
 
     pub(crate) fn resolve(&self, address: &str) -> Address<'a> {
         let address = address.trim();
-        if address.is_empty() {
-            return Address::SamePage;
+        // Web pages write a button so that a script answers, and it leads to where its reader is already.
+        if matches!(address, "" | "#" | "#/") {
+            return Address::SamePage(Anchor::WholeNote);
         }
         if let Some(fragment) = address.strip_prefix('#') {
             return self.in_app(fragment);
@@ -156,7 +157,7 @@ impl<'a> Links<'a> {
         match note.filter(|note| self.elsewhere.contains(note)) {
             Some(note) => Address::Elsewhere { note, anchor },
             None if path.contains('/') || path == "root" => Address::Unknown,
-            None => Address::SamePage,
+            None => Address::SamePage(Anchor::Inside),
         }
     }
 

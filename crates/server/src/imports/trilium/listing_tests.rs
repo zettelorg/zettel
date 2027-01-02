@@ -108,7 +108,15 @@ fn what_will_be_lost_is_said_before() -> Result<()> {
             (W::IncludedNoteAsLink, 1),
             (W::LinkRemoved, 1),
             (W::AddressAsText, 1),
-            (W::LinkUnresolved, 2),
+            (W::LinkUnresolved, 1),
+        ]
+    );
+    assert_eq!(
+        warned("relations000"),
+        [
+            (W::LinkUnresolved, 1),
+            (W::RelationMapRedrawn, 1),
+            (W::RelationMapNotesGone, 1),
         ]
     );
     assert_eq!(warned("soup00000000"), [(W::PrefixLeftOut, 1)]);

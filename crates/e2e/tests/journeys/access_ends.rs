@@ -2,10 +2,10 @@
 
 use anyhow::Result;
 use zettel_api::{
-    ApiErrorCode, ApiTokenList, ChangePassword, SessionDevice, SessionInfo, SessionList,
-    TokenScope, UpdateUser, UserChange, UserId, WorkspaceEvent,
+    ApiErrorCode, ApiTokenList, ChangePassword, LoginRequest, SessionDevice, SessionInfo,
+    SessionKind, SessionList, TokenScope, UpdateUser, UserChange, UserId, WorkspaceEvent,
 };
-use zettel_e2e::{Member, Person, Stage, password, refused, typed};
+use zettel_e2e::{Member, Person, Stage, password, refused, typed, until};
 use zettel_test_support::fixtures::PASSWORD;
 use zettel_test_support::socket::{Client, Heard};
 
@@ -131,6 +131,50 @@ async fn an_account_that_is_disabled_gets_nothing_until_it_is_enabled() -> Resul
     program.tree().await?;
     let session = refused(member.tree().await)?;
     assert_eq!(session, ApiErrorCode::Unauthenticated);
+    stage.end().await
+}
+
+/// The server is killed a moment after the answer, and the next one goes on: the person is out everywhere at once, what they
+/// wrote with others is there, and what was theirs alone is in the trash.
+#[tokio::test]
+async fn an_account_that_is_deleted_is_gone_and_its_work_with_others_stays() -> Result<()> {
+    let mut stage = Stage::new().await?;
+    let a = stage.world.a.clone();
+    let member = stage.member(&a.member)?;
+    let secret = a.api_token(&stage.db, &a.member, TokenScope::Full).await?;
+    let program = Person::program(stage.server.url(), &secret)?.member_of(a.id);
+    let (open, listening) = (member.listen().await?, program.listen().await?);
+    let pages = "SELECT count(*)::text FROM pages WHERE trashed_at IS NULL AND title <> 'Diary'";
+    let before = stage.db.texts(pages, &[]).await?;
+
+    let gone = member.person().call("delete_own_account", &[]);
+    gone.done().await?;
+    is_out(&member, open, 4401, SIGNED_OUT).await?;
+    is_out(&program, listening, 4401, SIGNED_OUT).await?;
+    stage.server.kill().await?;
+    stage.server = stage.server.settings().clone().start().await?;
+
+    let left = "SELECT count(*)::text FROM memberships m JOIN users u ON u.id = m.user_id
+                 WHERE u.deleted_at IS NOT NULL";
+    until("the account has left its workspace", async || {
+        Ok(stage.db.texts(left, &[]).await? == [Some("0".to_owned())])
+    })
+    .await?;
+    assert_eq!(stage.db.texts(pages, &[]).await?, before);
+    let diary = "SELECT title FROM pages WHERE trashed_at IS NOT NULL AND title = 'Diary'";
+    assert_eq!(stage.db.texts(diary, &[]).await?.len(), 1);
+    stage.member(&a.admin)?.tree().await?;
+    let sign_in = LoginRequest {
+        email: typed(&a.member.email)?,
+        password: typed(PASSWORD)?,
+        kind: SessionKind::Browser,
+    };
+    let stranger = Person::stranger(stage.server.url())?;
+    let refused_now = stranger.call("start_session", &[]).body(&sign_in);
+    assert_eq!(
+        refused(refused_now.done().await)?,
+        ApiErrorCode::InvalidCredentials
+    );
     stage.end().await
 }
 

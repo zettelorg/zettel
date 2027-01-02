@@ -7,7 +7,7 @@ import type { Timestamp } from "./Timestamp";
 
 export type AuditEntry = { id: AuditEntryId, at: Timestamp, 
 /**
- * `null` for the command line and for what happened by itself, or once the account is deleted.
+ * `null` for the command line and for what happened by itself.
  */
 actor: Person | null, via: AuditVia, action: AuditAction, 
 /**

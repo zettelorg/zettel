@@ -140,9 +140,9 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 pub use account::{
-    ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, NewWorkspaces,
-    PasswordResetDone, ResetAccount, ResetPassword, SessionDevice, SessionInfo, SessionKind,
-    SessionList, SessionState, UpdateProfile,
+    AccountDeletion, ChangePassword, ClaimInstance, InstanceRole, LeftWorkspace, LoginRequest, Me,
+    NewWorkspaces, PasswordResetDone, ResetAccount, ResetPassword, SessionDevice, SessionInfo,
+    SessionKind, SessionList, SessionState, UpdateProfile, WorkspaceAfter,
 };
 pub use activity::{
     ActivityOutcome, TokenActivity, TokenActivityPage, TokenReads, TokenReadsList, TokenVia,
@@ -216,7 +216,7 @@ pub use import::{
     ImportItemState, ImportItems, ImportLeft, ImportList, ImportNeeds, ImportOutcome,
     ImportProblem, ImportReport, ImportRoom, ImportSkip, ImportSource, ImportStatus, ImportedNote,
     ItemOrdinal, ReportedLabels, SkipCount, StartImport, TagCandidate, TypeCount, UnlinkedChoice,
-    WarningCount, WarningTotal,
+    WarningCount, WarningDetails, WarningText, WarningTotal,
 };
 pub use import_warning::ImportWarning;
 pub use inbox::{

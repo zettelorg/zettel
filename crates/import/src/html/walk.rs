@@ -62,6 +62,7 @@ impl Converter<'_> {
             Kind::Styled => self.span(id, style, flow),
             Kind::Link => self.link(id, style, flow),
             Kind::Head => self.head(id, style, flow),
+            Kind::Active if self.dom.tag(id) == "style" && self.dom.is_of_drawing(id) => {}
             Kind::Active => self.active(id),
             Kind::Group => self.group(id, style, flow),
             Kind::Quotation => {
@@ -91,7 +92,16 @@ impl Converter<'_> {
     pub(super) fn unsupported(&mut self, id: NodeId) {
         let tag = self.dom.tag(id);
         if matches!(tag, "svg" | "canvas") {
-            self.warn(Warning::DrawingRemoved);
+            // One in another is a part of that.
+            let parent = self.dom.node(id).and_then(|node| node.parent);
+            let is_part = parent.is_some_and(|parent| self.dom.is_of_drawing(parent));
+            if !is_part && !self.is_icon(id) {
+                self.warn(Warning::DrawingRemoved);
+            }
+            return;
+        }
+        if self.dom.is_of_drawing(id) {
+            return;
         }
         // Known to be formatting, unlike the rest.
         if Kind::is_text_style(tag) {
@@ -101,6 +111,28 @@ impl Converter<'_> {
         self.warn(Warning::UnsupportedElement {
             element: shorten(tag),
         });
+    }
+
+    /// Whether a drawing is one that a web page has for looks alone: it says so itself, or shows one of the signs that the
+    /// page keeps elsewhere. A picture in it is no sign, whatever the page says.
+    fn is_icon(&self, id: NodeId) -> bool {
+        let dom = self.dom;
+        let is = |name, value: &str| {
+            let said = dom.attribute(id, name);
+            said.is_some_and(|said| said.trim().eq_ignore_ascii_case(value))
+        };
+        // The two roles mean the same.
+        if is("aria-hidden", "true") || is("role", "presentation") || is("role", "none") {
+            return !dom.subtree(id).any(|inner| dom.tag(inner) == "image");
+        }
+        let mut signs = 0;
+        let mut inner = dom.children(id);
+        let is_sign = inner.all(|child| {
+            let is_sign = dom.tag(child) == "use";
+            signs += usize::from(is_sign);
+            is_sign || dom.tag(child).is_empty() && dom.is_blank(child)
+        });
+        is_sign && signs > 0
     }
 
     pub(super) fn active(&mut self, id: NodeId) {

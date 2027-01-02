@@ -91,7 +91,8 @@ impl Page<'_> {
         match target.as_ref() {
             LinkTarget::Note { note, text } => {
                 let Some(page_id) = self.notes.page(note) else {
-                    self.tally.once(ImportWarning::LinkUnresolved);
+                    let said = part_text(part);
+                    self.tally.tell(ImportWarning::LinkUnresolved, &said, 1);
                     return nowhere;
                 };
                 // Whatever Trilium says about it: other words than the title must not get lost.
@@ -111,7 +112,8 @@ impl Page<'_> {
             }
             LinkTarget::External(url) => web_address(url.as_str()).map_or_else(
                 || {
-                    self.tally.once(ImportWarning::AddressAsText);
+                    self.tally
+                        .tell(ImportWarning::AddressAsText, url.as_str(), 1);
                     let is_said = part_text(part).contains(url.as_str());
                     // The parser can repeat a link very often, and all of them share the address.
                     let is_new = self.said.insert(Arc::as_ptr(target));

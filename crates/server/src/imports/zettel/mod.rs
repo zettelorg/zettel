@@ -84,7 +84,7 @@ fn append<R>(rewrite: &mut Rewrite<'_, R>, sheet: &Sheet, unlinked: &[String], d
     }
     let files = rewrite.export().files_of(sheet).iter();
     for file in files.filter(|file| unlinked.contains(&*file.id.as_text())) {
-        let file_id = rewrite.file(file.id, ImportWarning::AttachmentWithoutContent);
+        let file_id = rewrite.file(file.id, (ImportWarning::AttachmentWithoutContent, ""));
         let name = file.name.as_str().to_owned();
         let content = match file.is_image {
             true => BlockContent::Image {

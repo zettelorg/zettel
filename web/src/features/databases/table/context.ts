@@ -6,7 +6,9 @@ import type { Onward } from "@/features/properties";
 import type { Column } from "../columns";
 import type { Desk, NewRowPlace } from "../desk";
 import type { Sheet, SheetView } from "../rows/sheet";
+import type { RowMoves } from "../row-menu";
 import type { Cell } from "./cursor";
+import type { RowDrag } from "./use-row-drag";
 
 /** What a line of the table needs of the table around it. */
 export interface TableContext {
@@ -34,8 +36,9 @@ export interface TableContext {
   onFold: (set: GroupKey) => void;
   /** The rows that are marked, if there are several. */
   marked: readonly PageId[];
-  /** Moves a row by one place. `null` where the order is not made by hand. */
-  onShift: ((row: { id: PageId; set: GroupKey }, by: 1 | -1) => void) | null;
+  /** What the menu of a row has for moving it. */
+  movesOf: (row: { id: PageId; set: GroupKey }) => RowMoves;
+  drag: RowDrag;
   /** Gives the keyboard back to the cell that it was in. */
   onBack: () => void;
 }

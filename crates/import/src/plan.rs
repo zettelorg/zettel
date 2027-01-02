@@ -29,6 +29,8 @@ pub(crate) enum Content {
     Rendered,
     /// A drawing or the like, which has words in it.
     Drawing,
+    /// Which notes belong together, and how.
+    RelationMap,
 }
 
 /// The decision for every note, in the order of the tree.
@@ -47,6 +49,12 @@ impl Plan {
             .unwrap_or(Err(SkipReason::UnsupportedType))
     }
 
+    /// The notes that are relation maps.
+    pub(crate) fn maps(&self) -> impl Iterator<Item = usize> {
+        let places = self.0.iter().enumerate();
+        places.filter_map(|(at, content)| matches!(content, Ok(Content::RelationMap)).then_some(at))
+    }
+
     pub(crate) fn is_imported(&self, note: NoteIndex) -> bool {
         matches!(note.of(&self.0), Some(Ok(_)))
     }
@@ -60,7 +68,7 @@ fn judge<R>(note: &Note, archive: &Archive<R>, max_body_bytes: u64) -> Result<Co
     let content = content(note)?;
     let max_bytes = match content {
         Content::Html | Content::Code | Content::Diagram | Content::Search => max_body_bytes,
-        Content::File | Content::Drawing => u64::MAX,
+        Content::File | Content::Drawing | Content::RelationMap => u64::MAX,
         // The metadata says all that there is to say.
         Content::WebPage | Content::Rendered => return Ok(content),
     };
@@ -96,9 +104,9 @@ fn content(note: &Note) -> Result<Content, SkipReason> {
         NoteType::WebView => Ok(Content::WebPage),
         NoteType::Render => Ok(Content::Rendered),
         NoteType::Canvas | NoteType::MindMap | NoteType::Spreadsheet => Ok(Content::Drawing),
-        // There is nothing in them to read, but where other notes are shown.
-        NoteType::RelationMap
-        | NoteType::NoteMap
+        NoteType::RelationMap => Ok(Content::RelationMap),
+        // There is nothing in them to read. Trilium makes a note map of the tree each time.
+        NoteType::NoteMap
         | NoteType::Launcher
         | NoteType::Doc
         | NoteType::ContentWidget

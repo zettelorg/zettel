@@ -19,6 +19,7 @@ import {
   SquareCheck,
   SquareChevronRight,
   Table,
+  Table2,
   TextQuote,
   Type,
   Workflow,
@@ -71,7 +72,7 @@ export function drawnWith(look: Look): Drawn {
     case "block":
       return BLOCK_LOOKS[look.block];
     case "page":
-      return { icon: look.icon ?? FileText, hint: look.place };
+      return { icon: look.icon ?? (look.isDatabase ? Table2 : FileText), hint: look.place };
     case "person":
       return { icon: "@", hint: look.hint };
   }

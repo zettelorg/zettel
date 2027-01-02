@@ -17,6 +17,8 @@ interface Told {
   space: string;
   /** The page an entry is about, as it is called now. */
   page: string;
+  /** Whether somebody did it to their own account. */
+  isOwn: boolean;
   /** Whether the reader may not know which space or database it was: the server then sends neither id nor name. */
   isHidden: boolean;
 }
@@ -70,6 +72,9 @@ export const sentences = {
   workspace_deleted: ({ actor, detail }) => `${actor} deleted the workspace ${detail}.`,
   user_disabled: ({ actor, subject }) => `${actor} disabled the account of ${subject}.`,
   user_enabled: ({ actor, subject }) => `${actor} enabled the account of ${subject} again.`,
+  // Who it was is not known any more, here or anywhere.
+  user_deleted: ({ actor, isOwn }) =>
+    isOwn ? "Somebody deleted their own account." : `${actor} deleted the account of somebody.`,
   user_made_admin: ({ actor, subject }) => `${actor} made ${subject} a server admin.`,
   user_admin_removed: ({ actor, subject }) =>
     `${actor} took the server admin role from ${subject}.`,
@@ -143,6 +148,8 @@ export const sentences = {
     `${subject} disconnected their account from the sign-in provider, and left the workspace with it. The rule ${detail} had let them in.`,
   member_given_up: ({ subject }) =>
     `The account of ${subject} is no longer a member: nobody had ever used it, and its person has connected another one.`,
+  member_deleted: () =>
+    "An account was deleted, and left the workspace. Its private pages are in the trash, and are gone for good 30 days later.",
   member_left: ({ subject }) => `${subject} left the workspace.`,
   owner_recovered: ({ actor, subject }) =>
     `${actor} made ${subject} an owner, because no owner could sign in.`,
@@ -210,6 +217,7 @@ export function sentence(entry: AuditEntry, names: AuditNames): string {
   const isHidden = entry.subject === null;
   const text = sentences[entry.action]({
     isHidden,
+    isOwn: entry.actor !== null && String(entry.actor.user_id) === entry.subject,
     space: isHidden ? hiddenSpace : `the space ${entry.detail ?? "(no name)"}`,
     page: pageOf(entry),
     actor: entry.actor?.display_name ?? names.nobody,

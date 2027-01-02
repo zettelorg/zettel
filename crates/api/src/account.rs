@@ -8,7 +8,7 @@ use crate::parts::wire_list;
 use crate::words::words;
 use crate::{
     DisplayName, EmailAddress, NewPassword, Offered, PasswordInput, ResetToken, SessionId,
-    SetupToken, Timestamp, UserId, WorkspaceName, WorkspaceSummary,
+    SetupToken, Timestamp, UserId, WorkspaceId, WorkspaceName, WorkspaceSlug, WorkspaceSummary,
 };
 
 /// What an account may do on the whole server.
@@ -153,6 +153,34 @@ pub struct SessionInfo {
     pub user_agent: Option<String>,
 }
 
+/// What becomes of a workspace when somebody in it deletes their account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceAfter {
+    /// It goes on without them. Their private pages there go to the trash, and are gone for good after 30 days.
+    Stays,
+    /// Nobody else is in it: nobody can open it any more, and it is gone for good after 30 days.
+    Goes,
+    /// Others are in it, and nobody else owns it. The account cannot be deleted before somebody does.
+    NeedsOwner,
+}
+
+/// A workspace that somebody leaves with their account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct LeftWorkspace {
+    pub id: WorkspaceId,
+    pub name: WorkspaceName,
+    pub slug: WorkspaceSlug,
+    pub after: WorkspaceAfter,
+}
+
+/// What would become of the workspaces of an account if it were deleted now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AccountDeletion {
+    /// By name.
+    pub workspaces: Vec<LeftWorkspace>,
+}
+
 wire_list! {
     /// The sessions of an account.
     SessionList of SessionInfo, whole
@@ -166,6 +194,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     PasswordResetDone::export_all(config)?;
     UpdateProfile::export_all(config)?;
     ChangePassword::export_all(config)?;
+    AccountDeletion::export_all(config)?;
     SessionList::export_all(config)
 }
 

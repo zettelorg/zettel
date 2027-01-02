@@ -19,6 +19,7 @@ import {
 import { Badge, Button, Callout, MenuItem } from "@/ui";
 
 import { changes, changesFor, resetQuestion, roles, standing, type Whose } from "./changes";
+import { DeleteUserDialog } from "./delete-user";
 import { AdminFrame } from "./frame";
 import { useChangeUser, useResetLink, useUsers, type AccountChange } from "./use-users";
 
@@ -26,7 +27,8 @@ import { useChangeUser, useResetLink, useUsers, type AccountChange } from "./use
 type Asking =
   | { kind: "nothing" }
   | { kind: "change"; user: AdminUser; change: UserChange; question: Question }
-  | { kind: "reset"; user: AdminUser };
+  | { kind: "reset"; user: AdminUser }
+  | { kind: "delete"; user: AdminUser };
 
 const nothing: Asking = { kind: "nothing" };
 
@@ -145,6 +147,11 @@ function AllUsers() {
                 {changes[wanted].item}
               </MenuItem>
             ))}
+            {whose(user) === "other" && (
+              <MenuItem tone="danger" onClick={() => ask({ kind: "delete", user })}>
+                Delete account…
+              </MenuItem>
+            )}
           </RowMenu>
         )}
         empty={{ icon: Users, title: "No accounts yet" }}
@@ -165,12 +172,13 @@ function AllUsers() {
           onClose={close}
         />
       )}
+      {asking.kind === "delete" && <DeleteUserDialog user={asking.user} onClose={close} />}
       <SecretDialog secret={secret} onClose={() => setSecret(null)} />
     </SettingsPage>
   );
 }
 
-/** Every account on the server, for its admins: disable, enable, admin role, reset link. */
+/** Every account on the server, for its admins: disable, enable, admin role, reset link, delete. */
 export function UsersPage() {
   return (
     <AdminFrame>

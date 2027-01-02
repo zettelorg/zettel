@@ -46,7 +46,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   (`zettel/records.rs`).
   `crates/server/src/imports/` makes pages of what they find: one engine, which asks a `Source` (`source.rs`) and knows no program. A further program is one
   more `Source` with a folder beside `trilium/` and `zettel/`. An id in a file names something in that file and never becomes an id in the database: it is a `Foreign`, and
-  a test has the list of who may open one. A time from a file is a `PastTime`. **Whatever Zettel exports it imports**: a
+  a test has the list of who may open one. A time from a file is a `PastTime`.
+  What a warning is about (`WarningDetails`) is a piece of somebody's note: `Tally` alone cuts and keeps it, with a limit for each note, `store_read_notes` holds
+  the limit for the import, and only whoever has made the import reads it. A title in the source of a diagram goes through `label` (`map.rs`). **Whatever Zettel exports it imports**: a
   new limit of either side gets its case in `crates/export/tests/export/reliable.rs`, and no entry is packed tighter than `MOST_RATIO`.
   **A folder of Markdown**, also a vault of Obsidian, is `vault/`: it says what each note is and where each link leads, by paths. What its texts say is read by
   `read_foreign` in `crates/doc/src/markdown/foreign/`, which goes through the one parser and gives [`Changed`] for whatever a page says in another way. Such a note
@@ -84,6 +86,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page or about words in its text: whoever reads the page reads them, by `readable_threads!`. One about words is there once its mark is stored, and until then it is `placing`: every statement that names `comment_threads`, `comments` or `notifications` says `there!` or `not_there!`, which `tests/db/comments/there.rs` holds), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now. A mention in the text of a page has a row in `page_mentions` for as long as the page is there, which holds that it tells once: `mentions.rs` stores it with the projection and finds who wrote it in the log, and `telling.rs` tells, a minute later, or within an hour of the page being shared. What one writer mentions somebody for on one page is told one by one, and is one entry where the inbox is read (`is_entry!`). Whatever stores a text without an entry of the log says with `Begins` whether its mentions are new), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag or a comment, calls
   `search::touch_search`, or `read_again_of_tag` for what very many pages have: that only writes down which ones (`search_again`), and the server has them read
   again later, a thousand at a time (`crates/server/src/search/again.rs`).
+  **No row of `users` is ever deleted** (`identity/deleting.rs`): that of a deleted account stays, emptied, because what the person did among others refers to it, and
+  `users_deleted_check` holds what it says. A table with a key to `users` that cascades is decided about in `crates/db/tests/catalog/accounts.rs`. What they leave goes one workspace after another
+  (`tenancy/leaving.rs`), and for good after 30 days (`goes_at`).
   `meaning/` has the numbers of pages for search by meaning, and knows no rights: ask it for pages that somebody can read. What models there are, which one answers in a workspace and when its numbers may go is
   `Standing` (`meaning/standing.rs`) and nothing else, which `crates/server/src/meaning/chaos_tests.rs` holds with random choices. `Db::may_go` is asked before each request to a model of somebody else.
   `properties/`, `rows/` and `databases/` are for what pages have values of (`docs/databases.md` says it for people). `KnownProperties` (`properties/known.rs`) is the
@@ -605,6 +610,9 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   nothing else to do (`editor/ui/lazy.ts`). A menu that opens while typing has its names from the start, and its signs from
   `format/formatParts.ts`. Tables and the simple marks are our own (`schema/table.ts`, `schema/simpleMarks.ts`), because Tiptap's bring
   Markdown and column widths along.
+- **The first load** has a cap as well (`web/scripts/bundle-size.ts`), and it lists by name every file that a screen needs. A small
+  module or an icon that most screens load goes in `screensShare` or `formsShare` of `web/vite.config.ts`, or it is a file and a request of its own.
+  The router's memory of scrolling is not in the build: `web/src/app/scroll-to-top.ts` stands in for it.
 - **Help with a text** is in the editor (`editor/ui/help`, a file of its own that the first help fetches), which knows only `TextHelp`: `features/text-help` asks the server.
   A suggestion is on the page only after a press, as the step `help`. **After Replace the page is what was before the marked letters, exactly the suggestion, and what was
   behind them**: `plan.ts` decides the final blocks first, and `apply.ts` changes the page from the end to the beginning. `replaced.test.ts` holds it with what `Masked::changed` really

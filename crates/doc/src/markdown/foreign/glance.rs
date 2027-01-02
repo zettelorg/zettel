@@ -3,7 +3,7 @@
 use pulldown_cmark::{Event, HeadingLevel, LinkType, Parser, Tag, TagEnd, TextMergeStream};
 
 use super::html::without_comments;
-use super::{Address, Dialect, comments};
+use super::{Address, Changes, Dialect, comments};
 
 /// What a text says about itself. Whether it is one of Obsidian nobody knows yet: its links by name and its tags are there in
 /// any case.
@@ -30,7 +30,7 @@ impl Glance {
 /// Looks through a text.
 #[must_use]
 pub fn glance(markdown: &str) -> Glance {
-    let markdown = comments::without(markdown).text;
+    let markdown = comments::without(markdown, &mut Changes::default());
     let events = Parser::new_ext(&markdown, Dialect::Obsidian.options());
     let mut look = Look::default();
     for event in TextMergeStream::new(events) {
@@ -64,7 +64,9 @@ impl Look {
             Event::Html(html) if !self.has_begun => self.html.push_str(&html),
             Event::End(TagEnd::HtmlBlock) => {
                 let html = std::mem::take(&mut self.html);
-                self.has_begun |= !without_comments(&html).0.trim().is_empty();
+                self.has_begun |= !without_comments(&html, &mut Changes::default())
+                    .trim()
+                    .is_empty();
             }
             Event::End(TagEnd::Heading(_)) => {
                 let heading = self.heading.take();

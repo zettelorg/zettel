@@ -143,3 +143,4 @@ export type { MovedColumn } from "../generated/MovedColumn";
 export type { NoNext } from "../generated/NoNext";
 export type { OrphanedAccessList } from "../generated/OrphanedAccessList";
 export type { NewTextHelp } from "../generated/NewTextHelp";
+export type { LeftWorkspace } from "../generated/LeftWorkspace";

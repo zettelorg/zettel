@@ -3,7 +3,7 @@ import { valueIn } from "@/api/values";
 import { cellOf, type ColumnId, TITLE, type ValueWrites } from "@/features/properties";
 
 import type { Rows } from "./model";
-import { type Fixed, shownSets, type ShownSet } from "./shown";
+import { type Fixed, isLonger, shownSets, type ShownSet } from "./shown";
 import { RowsStore } from "./store";
 
 /** What a view shows now. It is another object after each change, and the functions in it read that state. */
@@ -134,15 +134,11 @@ export class Sheet {
     if (before?.id === id && before.set === set) return;
     this.#held = id === null ? null : { id, set };
     let fixed = this.#fixed.filter(
-      (one) =>
-        one.id !== before?.id ||
-        one.page === null ||
-        one.goneFrom !== null ||
-        one.isMoving === true,
+      (one) => one.id !== before?.id || one.page === null || one.isMoving === true,
     );
     const row = id === null ? undefined : this.#view.rowOf(id);
     if (id !== null && row !== undefined && !fixed.some((one) => one.id === id)) {
-      fixed = [...fixed, { id, page: id, set, goneFrom: null, spot: "start", row }];
+      fixed = [...fixed, { id, page: id, set, goneFrom: [], spot: "start", row }];
     }
     this.#fixed = fixed;
     this.#update();
@@ -150,7 +146,11 @@ export class Sheet {
 
   /** Puts a row in a place, until it is let go with `release`. */
   fix(one: Fixed): void {
-    this.#fixed = [...this.#fixed.filter(({ id }) => id !== one.id), one];
+    const before = this.#fixed.find(({ id }) => id === one.id);
+    // The list of the move before this one has the row until the server has answered to that.
+    const left = before?.isMoving === true ? before.goneFrom : [];
+    const goneFrom = [...left, ...one.goneFrom].filter((set) => set !== one.set);
+    this.#fixed = [...this.#fixed.filter(({ id }) => id !== one.id), { ...one, goneFrom }];
     this.#update(one.id);
   }
 
@@ -207,8 +207,8 @@ export class Sheet {
   }
 
   #update(placed: PageId | null = null): void {
-    if (this.#isFrozen) return;
     const state = this.rows.view();
+    if (this.#isFrozen && state.status !== "ready") return;
     if (state.status !== "ready") {
       const now =
         state.status === "failed"
@@ -218,10 +218,13 @@ export class Sheet {
       return;
     }
     const { rows, behind } = state;
+    const sets = shownSets(rows, this.#fixed, this.#view.sets, placed);
+    // Whoever drags a row far down gets there by rows that are read meanwhile.
+    if (this.#isFrozen && !isLonger(this.#view.sets, sets)) return;
     const rowOf = this.#reader(rows);
     this.#say({
       state: { is: "ready", behind },
-      sets: shownSets(rows, this.#fixed, this.#view.sets, placed),
+      sets,
       count: rows.count,
       rowOf,
       valueOf: this.#valueReader(rowOf),

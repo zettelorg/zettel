@@ -26,7 +26,7 @@ mod who_reads;
 pub(crate) use audience::people_cte;
 pub(crate) use chain::chain_cte;
 pub(crate) use given_spaces::{
-    drop_empty_private_space, give_private_space, open_general, welcome,
+    drop_empty_private_space, give_private_space, give_up_private_space, open_general, welcome,
 };
 pub(crate) use grants::share_at_least;
 pub(crate) use invite_rights::{can_be_accepted, prune_invites_below, prune_page_invites};

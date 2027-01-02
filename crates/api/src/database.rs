@@ -13,12 +13,26 @@ use crate::{
 };
 
 /// What kind of page a page is. A row is a page like any other: its parent, a database, says that it is one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema, TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum PageKind {
+    #[default]
     Page,
     /// Its subpages are its rows. The tree does not list them.
     Database,
+}
+
+impl PageKind {
+    #[must_use]
+    pub const fn new(is_database: bool) -> Self {
+        if is_database {
+            Self::Database
+        } else {
+            Self::Page
+        }
+    }
 }
 
 page_answer! {

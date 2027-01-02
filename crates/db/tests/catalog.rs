@@ -346,5 +346,8 @@ async fn every_key_is_known_or_only_a_bug_can_violate_it() -> Result<()> {
 #[path = "catalog/access.rs"]
 mod access;
 
+#[path = "catalog/accounts.rs"]
+mod accounts;
+
 #[path = "catalog/found_by_key.rs"]
 mod found_by_key;

@@ -84,6 +84,8 @@ pub(crate) async fn get_import(
 /// Lists the notes of an import and what becomes of each.
 ///
 /// One of somebody else is `not_found`, unless the caller is an admin, who does not see which notes they are.
+/// With some warnings a note says what they are about, in `details`: the address of a link, the name of a picture, the
+/// beginning of a comment. It is text from the export, and is gone with `delete_import_record`.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/imports/{import_id}/items",
@@ -187,7 +189,8 @@ pub(crate) async fn cancel_import(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Deletes what is kept of the export with an import that is over: what Trilium says of each note, without its content.
+/// Deletes what is kept of the export with an import that is over: what Trilium says of each note, without its content, and what
+/// the warnings of the report are about.
 ///
 /// It is kept for labels with values and relations, which pages cannot show yet. Without it they can only be had by
 /// importing the export again. The pages stay, and so does the list of the notes with the page of each: another import

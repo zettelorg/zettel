@@ -15,8 +15,10 @@ It opens as a table with one column, **Status**. Type a name and press <kbd>Ente
 column adds one more: give it a name, or choose its kind alone. In a wide table it is quicker under **View** > **Columns** > **Add a column…**. **The kind of a
 column is chosen once**: to have another one, add a column of that kind and copy the values into it.
 
-A page does not turn into a database, and a database not into a page. Make a database inside the page, or beside it, and drag the pages that are to be its rows
-into it in the tree.
+**A page that is there already** becomes a database with **Turn into a database…** in the menu at its top, for whoever has full access to it. The pages right
+inside it are its rows from then on, with everything in them, and no longer stand in the sidebar. You are told first how many they are. Its text stays, below the table.
+**This cannot be undone**: a database does not turn back into a page, you can only move its rows out again. If you want to keep the page as it is, make a database inside
+it or beside it, and drag the pages that are to be its rows into it in the tree.
 
 | Kind                 | For                                                                               |
 | -------------------- | --------------------------------------------------------------------------------- |
@@ -60,9 +62,16 @@ next ones. Options that are missing are made. A cell that does not fit is left o
 characters, an empty name over the name of a row. One <kbd>Ctrl</kbd> <kbd>Z</kbd> takes back all of it. A name with a comma stands in quotes among others:
 `"Smith, Ann", Ben`.
 
-**…** at the end of a name has what can be done with the row: open it, move it up or down, or put it in the trash, and with several rows marked, all of them. The
-toast about the trash has **Undo**. The same menu is on a row that is open beside the table. A row cannot be dragged in the table yet: move it with the keys or the menu, or on a
-board.
+**…** at the end of a name has what can be done with the row: open it, move it, or put it in the trash, and with several rows marked, all of them go to the trash. The
+toast about that has **Undo**. The same menu is on a row that is open beside the table.
+
+**To put a row in another place**, drag it by its name: a line shows where it would go, and near the upper or the lower edge the table scrolls.
+<kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> does the same, and so does the menu, with **Move up**, **Move down**, **Move to the top** and **Move to the bottom**. That
+is the way on a phone. One row goes at a time, also if several are marked, and <kbd>Ctrl</kbd> <kbd>Z</kbd> puts it back.
+
+- **Where the view has groups**, a row that is dragged into another one gets its value, as a card does on the board. **Move to group** in the menu does it too.
+- **Where something sorts the rows**, a row cannot be put between two others. You are told by what they are sorted, and **Remove the sorting** shows you, and you
+  alone, the order that people gave the rows. Into another group a row can go all the same.
 
 The name of a column opens its menu: another name, its options with their colours and their order, sorting, a filter, groups, its place, its width, hiding and
 deleting. A column can be dragged by its name, and made wider at its edge. One that was deleted is under **+** for 30 days, with all its values. An option that was

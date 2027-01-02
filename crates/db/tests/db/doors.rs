@@ -187,8 +187,6 @@ fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
         "sso/asking/turn_away.rs: Machine",
         "sso/asking/watch.rs: Machine",
         "sso/attempts.rs: SigningIn",
-        // An account that nobody has ever used leaves what it is in.
-        "sso/given_up.rs: Machine",
         "sso/invites.rs: SigningIn",
         "sso/issuer.rs: Machine",
         "sso/links.rs: SigningIn",
@@ -199,6 +197,8 @@ fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
         "sso/scim/access.rs: Machine",
         "sso/settle.rs: Machine",
         "sso/sign_in.rs: SigningIn",
+        // An account that was deleted, or that nobody has ever used, leaves what it is in.
+        "tenancy/leaving.rs: Machine",
         "write/apart.rs: Machine",
     ]);
     assert_eq!(found, listed);

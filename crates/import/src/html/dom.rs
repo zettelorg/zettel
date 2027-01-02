@@ -1,7 +1,7 @@
 //! A parsed document held in one vector, so that neither building nor dropping a deeply nested
 //! tree uses the call stack.
 
-use html5ever::{Attribute, QualName};
+use html5ever::{Attribute, QualName, ns};
 
 use super::work::Work;
 
@@ -62,6 +62,11 @@ impl Dom {
             Some(NodeData::Element { name, .. }) => &name.local,
             Some(NodeData::Document | NodeData::Text(_) | NodeData::Comment(_)) | None => "",
         }
+    }
+
+    /// Whether the element is a part of a drawing, or the drawing itself. HTML that a drawing holds is not.
+    pub(super) fn is_of_drawing(&self, id: NodeId) -> bool {
+        matches!(self.node(id).map(|node| &node.data), Some(NodeData::Element { name, .. }) if name.ns == ns!(svg))
     }
 
     /// The value of an attribute.
