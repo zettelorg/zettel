@@ -6,7 +6,7 @@ import { request } from "@/api/request";
 import type { PageId, PageNode } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import type { PageDirectory, PageEntry } from "@/editor";
-import { pagePath, pageRef, type Tree, useTree } from "@/features/tree";
+import { pagePath, pageRef, type Tree, type TreeState, useTree } from "@/features/tree";
 
 import { shownName } from "./names";
 import { usePeople } from "./people";
@@ -58,6 +58,16 @@ export const databasesIn = (tree: Tree, query: string): { node: PageNode; place:
     node,
     place: entryOf(tree, node).place,
   }));
+
+/** Why there is no database to choose. That there is none is said only by a tree that has every page. */
+export function noDatabase(state: TreeState, query: string): string {
+  if (state.status === "loading") return "The databases are still being loaded…";
+  if (!state.complete)
+    return "None was found. This workspace has more pages than can be searched here: some are missing.";
+  return query.trim() === ""
+    ? "There is no database that you can open yet."
+    : "No database is called that.";
+}
 
 /**
  * The pages of the workspace as the text of a page needs them: for links to pages, whose titles

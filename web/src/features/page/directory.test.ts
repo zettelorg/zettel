@@ -4,7 +4,7 @@ import { buildTree } from "@/features/tree";
 import { testTime } from "@/test/ids";
 import { aChild, aNode } from "@/test/pages";
 
-import { searchPages } from "./directory";
+import { noDatabase, searchPages } from "./directory";
 
 const tree = buildTree([
   aNode(1, { title: "Roadmap" }),
@@ -44,5 +44,18 @@ describe("the pages a link in the text can lead to", () => {
       Array.from({ length: 50 }, (_, n) => aNode(n + 10, { title: `Page ${n}` })),
     );
     expect(searchPages(many, "page")).toHaveLength(20);
+  });
+});
+
+describe("where no database is found to show in a text", () => {
+  it("says that there is none only once every page is known", () => {
+    for (const query of ["", "tasks"]) {
+      expect(noDatabase({ status: "loading" }, query)).toMatch(/still being loaded/u);
+      const some = noDatabase({ status: "ready", tree, complete: false }, query);
+      expect(some).toMatch(/some are missing/u);
+    }
+    const whole = { status: "ready", tree, complete: true } as const;
+    expect(noDatabase(whole, " ")).toBe("There is no database that you can open yet.");
+    expect(noDatabase(whole, "tasks")).toBe("No database is called that.");
   });
 });

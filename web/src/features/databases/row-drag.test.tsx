@@ -211,6 +211,20 @@ describe("several rows that are marked", () => {
     expect(await names()).toEqual(["Row 1", "Row 2", "Row 3", "Row 4"]);
   });
 
+  it("are not said to be back when nobody knows any more where they stood", async () => {
+    const { user, api } = await open({}, { [TOGETHER]: () => apiFailure("already_done") });
+    await mark("Row 1", "2", user);
+    const second = await handle("Row 2");
+    await user.pointer({ target: second, keys: "[MouseLeft>]" });
+    const held = drag(second);
+    held?.over(await lineOf("Row 4"), { part: 0 });
+    held?.drop();
+    await waitFor(() => expect(api.calls(TOGETHER)).toHaveLength(1));
+    await user.keyboard("{Control>}z{/Control}");
+    expect((await screen.findAllByText("There is nothing to undo.")).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/the place of 2 rows/u)).not.toBeInTheDocument();
+  });
+
   it("stay when another row is dragged, and are back when the server refuses", async () => {
     const { user, api } = await open(
       {},

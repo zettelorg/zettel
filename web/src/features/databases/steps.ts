@@ -118,8 +118,11 @@ export class Steps {
     };
   }
 
-  /** Rows that were moved together. Those that stood together go back together. */
-  places(was: readonly PagesWere[], what: string): Step {
+  /**
+   * Rows that were moved together. Those that stood together go back together. `null` if nobody knows where they stood, as
+   * when the answer to the move got lost: that one cannot be taken back.
+   */
+  places(was: readonly PagesWere[], what: string): Step | null {
     const back = ({ page_ids, ...place }: PagesWere): Step => ({
       what,
       run: async () => {
@@ -130,9 +133,8 @@ export class Steps {
       },
     });
     const [only, ...others] = was;
-    return only !== undefined && others.length === 0
-      ? back(only)
-      : this.together(was.map(back), what);
+    if (only === undefined) return null;
+    return others.length === 0 ? back(only) : this.together(was.map(back), what);
   }
 
   /** Puts rows in the trash. */
