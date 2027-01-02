@@ -54,11 +54,7 @@ pub const EVERYTHING: [(&str, &str, Expected); 37] = [
     ("belowcanvas0", "text", Expected::Page),
     ("mermaid00000", "mermaid", Expected::Page),
     ("mindmap00000", "mindMap", Expected::Page),
-    (
-        "relations000",
-        "relationMap",
-        Expected::Skipped(ImportSkip::UnsupportedType),
-    ),
+    ("relations000", "relationMap", Expected::Page),
     ("render000000", "render", Expected::Page),
     ("search000000", "search", Expected::Page),
     ("webview00000", "webView", Expected::Page),
@@ -155,6 +151,10 @@ const CANVAS: &str = r#"{"type": "excalidraw", "elements": [{"type": "ellipse"},
 const MIND_MAP: &str =
     r#"{"nodeData": {"topic": "Dinner", "children": [{"topic": "Soup"}, {"topic": "Bread"}]}}"#;
 
+/// With a note that was deleted since.
+const RELATION_MAP: &str = r#"{"notes": [{"noteId": "soup00000000", "x": 10, "y": 20}, {"noteId": "gone00000000"},
+    {"noteId": "bread0000000", "x": 200, "y": 20}, {"noteId": "notemap00000"}], "transform": {"x": 0, "y": 0, "scale": 1}}"#;
+
 fn kitchen() -> TriliumNote {
     // A link ahead, to a note that comes much later.
     let soup = "<p>Boil the <a href=\"{note:paper0000000}\">paper</a>.</p>";
@@ -238,13 +238,13 @@ fn special() -> Vec<TriliumNote> {
             "graph TD;\n  Pot-->Stove;\n",
         ),
         TriliumNote::other_with("mindmap00000", "Mind map", "mindMap", MIND_MAP),
-        TriliumNote::other("relations000", "Relations", "relationMap").child(below),
+        TriliumNote::other_with("relations000", "Relations", "relationMap", RELATION_MAP),
         TriliumNote::other("render000000", "Render", "render")
             .relation("renderNote", "script000000"),
         TriliumNote::other("search000000", "Search", "search").labelled("searchString", "#food"),
         TriliumNote::other("webview00000", "Web view", "webView")
             .labelled("webViewSrc", "https://example.org/view"),
-        TriliumNote::other("notemap00000", "Note map", "noteMap"),
+        TriliumNote::other("notemap00000", "Note map", "noteMap").child(below),
         TriliumNote::other("launcher0000", "Launcher", "launcher"),
         TriliumNote::other("doc000000000", "Doc", "doc"),
         TriliumNote::other("widgets00000", "Widgets", "contentWidget"),

@@ -5,7 +5,7 @@ use uuid::Uuid;
 use zettel_api::{AiConnectionId, AiReach, ApiErrorCode, PageId, WorkspaceId};
 use zettel_db::assistant::{NewKey, StoredConnection};
 use zettel_db::meaning::{
-    MayGo, NewMeaning, PageReader, PageReaders, ReadSpaces, ToSend, TriedModel,
+    Goes, MayGo, NewMeaning, PageReader, PageReaders, ReadSpaces, ToSend, TriedModel,
 };
 use zettel_db::{Db, InstanceAdmin};
 use zettel_meaning::{MadeBy, PagePassages, Passages, Size};
@@ -204,11 +204,19 @@ async fn a_page_has_the_numbers_of_two_models_until_one_has_read_everything() ->
     assert_eq!(db.workspaces_done(&[old, new]).await?.len(), 3);
     assert_eq!(db.workspaces_done(&[new]).await?, [(a.id, new)]);
 
-    assert!(!db.forget_other_page_readers(a.id, &[old, new]).await?);
-    assert!(db.forget_other_page_readers(a.id, &[new]).await?);
-    assert!(!db.forget_other_page_readers(a.id, &[new]).await?);
+    // In the second workspace only the old one has read anything.
+    let only_the_new_one = Goes::Only(vec![new]);
+    let gone = db.forget_other_page_readers(b.id, &only_the_new_one);
+    assert!(!gone.await?);
+    let all_but = |kept: &[MadeBy]| Goes::AllBut(kept.to_vec());
+    assert!(
+        !db.forget_other_page_readers(a.id, &all_but(&[old, new]))
+            .await?
+    );
+    assert!(db.forget_other_page_readers(a.id, &all_but(&[new])).await?);
+    assert!(!db.forget_other_page_readers(a.id, &all_but(&[new])).await?);
     assert_eq!(db.workspaces_done(&[old, new]).await?.len(), 2);
-    assert!(db.forget_other_page_readers(b.id, &[new]).await?);
+    assert!(db.forget_other_page_readers(b.id, &all_but(&[new])).await?);
     assert_eq!(rows(&test_db).await?.as_deref(), Some("1"));
     test_db.close().await
 }

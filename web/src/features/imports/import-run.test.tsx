@@ -232,7 +232,9 @@ describe("the result of an import", () => {
         return null;
       },
     });
-    expect(await screen.findByText(/It takes up 9 MiB of the workspace\./)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/All of it takes up 9 MiB of the workspace\./),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Delete what is kept…" }));
     const question = await screen.findByRole("alertdialog", {
       name: "Delete what is kept of this export?",
@@ -288,7 +290,7 @@ describe("an import that failed", () => {
     expect(screen.getByText(/did not get through\./)).toBeInTheDocument();
     expect(screen.queryByText(/nothing in the workspace was changed/)).not.toBeInTheDocument();
     expect(screen.getByText(/^25 pages had been made until then\./)).toBeInTheDocument();
-    expect(screen.getByText(/It takes up 9 MiB of the workspace\./)).toBeInTheDocument();
+    expect(screen.getByText(/All of it takes up 9 MiB of the workspace\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "“Imported from Trilium”" })).toBeInTheDocument();
   });
 

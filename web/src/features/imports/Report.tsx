@@ -171,11 +171,19 @@ export function Report({ shown, status, stale }: ReportProps) {
             show={`Show the ${many(report.skipped, words.note, words.notes)} one by one`}
             hide={`Hide the ${words.notes}`}
           >
-            <Items of={shown.id} state="skipped" label={`${words.Notes} that are left out`} />
+            <Items
+              of={shown.id}
+              which={{ state: "skipped" }}
+              label={`${words.Notes} that are left out`}
+            />
           </Folded>
         </Part>
       )}
-      <Warnings warnings={report.warnings} title="What will differ from the original" />
+      <Warnings
+        of={shown.id}
+        warnings={report.warnings}
+        title="What will differ from the original"
+      />
       <Choices shown={shown} status={status} stale={stale} />
     </div>
   );

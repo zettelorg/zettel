@@ -190,6 +190,14 @@ export const warningWords = {
     group: "changed",
     what: "HTML in the text of a note. It stays as it was written.",
   },
+  relation_map_redrawn: {
+    group: "changed",
+    what: "Relation maps. They are drawn anew, and the places of the notes are not kept.",
+  },
+  relation_map_notes_gone: {
+    group: "left_out",
+    what: "Notes on relation maps that are not in the export. Trilium keeps the place of a note that was deleted.",
+  },
   picture_version_left_out: {
     group: "left_out",
     what: "Further versions of a picture, such as one for a dark screen. The usual one is there.",

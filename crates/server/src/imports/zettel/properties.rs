@@ -191,7 +191,7 @@ impl<R> Rewrite<'_, R> {
         Some(match (kind, value) {
             (PropertyKind::Text, PropertyValue::Text { text }) => ImportedCell::Text(text),
             (PropertyKind::Url, PropertyValue::Url { url }) => {
-                ImportedCell::Url(self.address(&url, Where::BesideThePage)?)
+                ImportedCell::Url(self.address(&url, (Where::BesideThePage, ""))?)
             }
             (PropertyKind::Number, PropertyValue::Number { number }) => {
                 ImportedCell::Number(number)

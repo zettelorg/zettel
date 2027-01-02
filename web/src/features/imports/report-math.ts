@@ -58,6 +58,8 @@ export interface WarningGroupShown {
   lines: WarningLine[];
 }
 
+const isMinor = ({ warning }: WarningLine): boolean => warning === "comment_removed";
+
 /** The warnings that happened, under the headings they belong to, the most frequent first. */
 export function shownWarnings(warnings: readonly WarningTotal[]): WarningGroupShown[] {
   const happened = warnings.filter(({ count }) => count > 0);
@@ -65,7 +67,9 @@ export function shownWarnings(warnings: readonly WarningTotal[]): WarningGroupSh
     const lines = happened
       .filter(({ warning }) => warningWords[warning].group === group)
       .map((total) => ({ ...total, what: warningWords[total.warning].what }))
-      .sort((one, other) => other.count - one.count);
+      .sort((one, other) => other.count - one.count)
+      // There are often very many, and nearly all are marks of the software of a web page.
+      .toSorted((one, other) => Number(isMinor(one)) - Number(isMinor(other)));
     return lines.length === 0 ? [] : [{ title, lines }];
   });
 }

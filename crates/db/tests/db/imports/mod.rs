@@ -1,5 +1,6 @@
 //! Imports from other programs.
 
+mod details;
 mod ending;
 mod folders;
 mod making;

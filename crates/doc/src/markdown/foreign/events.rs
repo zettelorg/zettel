@@ -16,7 +16,7 @@ use super::super::parse::Step;
 use super::super::toggle;
 use super::callout::{Fold, Head, Look, head};
 use super::html::{is_known, only_pictures, without_comments};
-use super::{Changed, Changes, Dialect, Surroundings, count};
+use super::{Changed, Changes, Dialect, Surroundings};
 
 type At = Range<usize>;
 
@@ -89,7 +89,7 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
     }
 
     fn count(&mut self, what: Changed) {
-        count(self.changed, what, 1);
+        self.changed.count(what, 1);
     }
 
     /// Everything goes out here: a line that ended before a piece of text goes on with it.
@@ -342,7 +342,7 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
         let goes_on = !matches!(next, Some(Event::SoftBreak | Event::End(_)) | None);
         let title = head.whole_title(look.is_some(), goes_on);
         let look = look.unwrap_or_else(|| {
-            count(self.changed, Changed::UnknownCallout, 1);
+            self.changed.count(Changed::UnknownCallout, 1);
             Look::NOTE
         });
         match head.fold {
@@ -373,8 +373,7 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
                 break;
             }
         }
-        let (html, comments) = without_comments(&html);
-        count(self.changed, Changed::CommentRemoved, comments);
+        let html = without_comments(&html, self.changed);
         if html.trim().is_empty() {
             return;
         }
@@ -391,10 +390,12 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
     fn html_piece(&mut self, html: &str) {
         let Some(pictures) = only_pictures(html) else {
             let has_tags = html.lines().any(|line| line.trim().starts_with('<'));
-            count(self.changed, Changed::HtmlAsText, usize::from(has_tags));
+            self.changed
+                .count(Changed::HtmlAsText, usize::from(has_tags));
             return self.html_as_it_is(html);
         };
-        count(self.changed, Changed::PictureVersion, pictures.versions);
+        self.changed
+            .count(Changed::PictureVersion, pictures.versions);
         for picture in pictures.all {
             self.event(Event::Start(Tag::Paragraph));
             self.html_picture(picture);
@@ -409,13 +410,13 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
     }
 
     fn inline_html(&mut self, html: CowStr<'a>) {
-        let (kept, comments) = without_comments(&html);
-        count(self.changed, Changed::CommentRemoved, comments);
+        let kept = without_comments(&html, self.changed);
         if kept.is_empty() {
             return;
         }
         if let Some(pictures) = only_pictures(&html) {
-            count(self.changed, Changed::PictureVersion, pictures.versions);
+            self.changed
+                .count(Changed::PictureVersion, pictures.versions);
             pictures
                 .all
                 .into_iter()

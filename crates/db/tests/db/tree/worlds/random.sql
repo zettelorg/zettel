@@ -117,7 +117,7 @@ BEGIN
     FOR i IN 1..below(6) LOOP
         INSERT INTO public_links (workspace_id, id, page_id, secret_sha256, shows, kept_by, ends_at)
         VALUES (workspace, uuidv7(), pages[1 + below(cardinality(pages))], sha256(gen_random_uuid()::text::bytea),
-                CASE WHEN below(4) = 0 THEN 'page' ELSE 'page_and_below' END, keeper,
+                CASE below(4) WHEN 0 THEN 'page' WHEN 1 THEN 'page_below_and_values' ELSE 'page_and_below' END, keeper,
                 CASE below(4) WHEN 0 THEN now() - interval '1 hour' WHEN 1 THEN now() + interval '1 day' END);
     END LOOP;
 END $$;

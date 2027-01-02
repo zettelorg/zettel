@@ -272,3 +272,19 @@ async fn an_account_that_an_admin_enables_is_not_given_up() -> Result<()> {
     assert!(server.test.texts(left, &[]).await?.is_empty());
     server.test.close().await
 }
+
+/// An admin has deleted the account, and the provider goes on sending the person: the list makes no other one for them.
+#[tokio::test]
+async fn whose_account_was_deleted_gets_no_new_one_by_the_list() -> Result<()> {
+    let server = Listed::new("").await?;
+    server.add("Cleo").await?;
+    let cleo = server.account_called("Cleo").await?;
+    server.db.delete_user(&server.root, cleo).await?;
+    server.add("Cleo").await?;
+    assert!(server.accounts().await?.is_empty());
+    assert_eq!(
+        server.access().await?.waiting[0].why,
+        ScimWaitingFor::Disconnected
+    );
+    server.test.close().await
+}

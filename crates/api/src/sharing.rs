@@ -199,7 +199,7 @@ pub enum OrphanPlace {
 pub struct OrphanedAccess {
     pub access_list_id: AccessListId,
     pub place: OrphanPlace,
-    /// `null` when it is not known, or once that account is deleted.
+    /// `null` when it is not known.
     pub last_owner: Option<Person>,
     /// How many pages open with it, those in the trash included. Pages in a space that stand alone are
     /// not among them. 0 for a space without any others.

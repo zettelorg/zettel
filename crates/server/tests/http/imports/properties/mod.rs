@@ -13,7 +13,7 @@ use serde_json::json;
 use zettel_api::{BlockColor, ImportStatus, ImportWarning as W, ParentRef, PropertyId};
 use zettel_test_support::fixtures::{DatabaseWorld, Databases, Tags, Tree};
 
-use self::dice::Dice;
+use self::dice::{Dice, Related};
 use self::picture::{Picture, picture};
 use super::from_zettel::{export, run, upload};
 use super::support::Stage;
@@ -104,6 +104,17 @@ fn is_about_properties(word: W) -> bool {
 /// of the workspace are there already.
 #[tokio::test(flavor = "multi_thread")]
 async fn whatever_a_database_is_it_comes_back() -> Result<()> {
+    comes_back(Related::WithKinds).await
+}
+
+/// An export of 0.3.3 or before does not say which pages that a relation names are databases. All of it comes back from that as
+/// well, and what was a database is one, also where a relation names it.
+#[tokio::test(flavor = "multi_thread")]
+async fn whatever_a_database_was_in_an_older_export_it_comes_back() -> Result<()> {
+    comes_back(Related::WithoutKinds).await
+}
+
+async fn comes_back(related: Related) -> Result<()> {
     let stage = Stage::new().await?;
     let importer = stage.world.both.id;
     let config = Config {
@@ -120,7 +131,7 @@ async fn whatever_a_database_is_it_comes_back() -> Result<()> {
     let run = runner.run(&throws, |throws| {
         // The workspace has the properties of every case before.
         nth.set(nth.get() + 1);
-        let zip = dice::garden(&mut Dice::new(&throws), (nth.get(), importer));
+        let zip = dice::garden(&mut Dice::new(&throws), (nth.get(), importer), related);
         let work = async {
             let (zip, settled) = zip?;
             let expected = picture(&settled)?;

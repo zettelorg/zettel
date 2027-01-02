@@ -93,8 +93,8 @@ pub(crate) async fn list_page_public_links(
 
 /// Makes a public link: an address by which anybody can read a page.
 ///
-/// With `page_and_below` also the pages below it, but for restricted ones and what is below those. Visitors
-/// can change nothing. The link works for as long as the caller has full access to the page. A page has 20
+/// With `page_and_below` also the pages below it, but for restricted ones and what is below those, and with
+/// `page_below_and_values` the columns and the values of the databases among them too. Visitors can change nothing. The link works for as long as the caller has full access to the page. A page has 20
 /// links at most. `forbidden`: public links are turned off. `conflict`: the page has 20. `page_trashed`: the
 /// page is in the trash.
 #[utoipa::path(

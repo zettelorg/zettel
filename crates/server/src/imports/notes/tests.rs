@@ -180,3 +180,27 @@ fn an_empty_address_leads_nowhere() -> Result<()> {
     assert_eq!(counts(&whole), []);
     Ok(())
 }
+
+#[test]
+fn what_is_lost_of_a_note_is_said_by_its_address() -> Result<()> {
+    let text = "[a](gone.md) [b](gone.md) [[Nowhere|c]] [d](odd:x) <!-- mine -->";
+    let mut session = session(pack(&[note("a.md", text), note(".obsidian/x", "")])?)?;
+    let whole = made(&mut session, 0)?;
+    let details = whole.tally.details().into_iter().map(|(warning, texts)| {
+        let texts = texts.into_iter().map(|it| (it.text, it.count));
+        (warning, texts.collect::<Vec<_>>())
+    });
+    let one = |text: &str, count| (text.to_owned(), count);
+    assert_eq!(
+        details.collect::<Vec<_>>(),
+        [
+            (W::CommentRemoved, vec![one("mine", 1)]),
+            (W::AddressAsText, vec![one("odd:x", 1)]),
+            (
+                W::LinkUnresolved,
+                vec![one("gone.md", 2), one("Nowhere", 1)]
+            ),
+        ]
+    );
+    Ok(())
+}

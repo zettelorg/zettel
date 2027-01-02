@@ -1,7 +1,7 @@
 //! Older versions of a page: what is different in them, and how one comes back.
 
 use proptest::prelude::*;
-use zettel_api::{Block, BlockChange, BlockContent, Inline, Mark, MarkdownLoss};
+use zettel_api::{Block, BlockChange, BlockContent, Inline, Mark, RestoreLoss};
 use zettel_doc::blocks::{
     KnownThreads, bring_back, compare, count_letters, put_back_among, read, replace, replace_among,
 };
@@ -85,7 +85,7 @@ fn a_block_that_was_put_back_is_the_same() {
 fn brought_back(
     nodes: Vec<zettel_doc::engine::Node>,
     older: Vec<Block>,
-) -> (Vec<Block>, Vec<MarkdownLoss>) {
+) -> (Vec<Block>, Vec<RestoreLoss>) {
     brought_back_among(nodes, older, &KnownThreads::default())
 }
 
@@ -94,7 +94,7 @@ fn brought_back_among(
     nodes: Vec<zettel_doc::engine::Node>,
     older: Vec<Block>,
     known: &KnownThreads,
-) -> (Vec<Block>, Vec<MarkdownLoss>) {
+) -> (Vec<Block>, Vec<RestoreLoss>) {
     let mut page = page(nodes);
     let tree = page.tree().unwrap();
     let (wanted, lost) = bring_back(&read(&tree), older, known);
@@ -124,17 +124,14 @@ fn a_comment_comes_back_only_if_its_thread_is_still_there() {
 
     // It was deleted since.
     let (after, lost) = brought_back(vec![detached().into()], older.clone());
-    assert_eq!(
-        (after, lost),
-        (without.clone(), vec![MarkdownLoss::Comment])
-    );
+    assert_eq!((after, lost), (without.clone(), vec![RestoreLoss::Comment]));
 
     // It was deleted, and its mark is still on other words of the page: that is the mark of no thread.
     let left_over = Element::new("textBlock")
         .with_attribute("id", "b")
         .with_child(commented("Milk", "t"));
     let (after, lost) = brought_back(vec![left_over.into()], older);
-    assert_eq!((after, lost), (without, vec![MarkdownLoss::Comment]));
+    assert_eq!((after, lost), (without, vec![RestoreLoss::Comment]));
 }
 
 #[test]
@@ -156,7 +153,7 @@ fn a_block_that_this_version_does_not_know_comes_back_as_its_text() {
 
     let (after, lost) = brought_back(vec![line.into()], older);
     assert_eq!(after, [block("p", 0, paragraph("Soup or salad?"))]);
-    assert_eq!(lost, [MarkdownLoss::UnknownBlock]);
+    assert_eq!(lost, [RestoreLoss::UnknownBlock]);
 }
 
 fn canvas(id: &str) -> Element {
@@ -190,7 +187,7 @@ fn a_block_that_nobody_can_write_stays_once() {
     let (after, lost) = brought_back(vec![plan().into()], older.clone());
     assert_eq!(after[0], older[0]);
     assert_eq!(after[1].content, paragraph("Floor plan"));
-    assert_eq!(lost, [MarkdownLoss::UnknownBlock]);
+    assert_eq!(lost, [RestoreLoss::UnknownBlock]);
 }
 
 /// The unknown blocks of a page, each with something in it that no editor writes: nobody can write one of them anew.

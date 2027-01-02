@@ -4,6 +4,7 @@ import { useId, useState, type KeyboardEvent } from "react";
 import { errorMessage } from "@/api/errors";
 import { holdsSeveral } from "@/api/values";
 import { TagChip } from "@/features/tags";
+import { PageGlyph } from "@/features/tree";
 import { Avatar, cx, FormError, Icon, PopoverAt } from "@/ui";
 
 import { focusStill } from "@/lib/focus";
@@ -28,7 +29,7 @@ export function ChoiceLook({ item }: { item: Choosable }) {
     case "page":
       return (
         <span className="flex min-w-0 items-center gap-2">
-          {item.thing.icon !== null && <span aria-hidden="true">{item.thing.icon}</span>}
+          <PageGlyph icon={item.thing.icon} kind={item.thing.kind} />
           <bdi className="truncate">{item.name}</bdi>
         </span>
       );

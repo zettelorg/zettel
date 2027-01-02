@@ -104,7 +104,10 @@ const NAMES: [&str; 18] = [
       WHERE a.operation = 'change_page'",
     "UPDATE imports i SET file_name = 'ZIP-' || n.number || '.'
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM imports) n WHERE n.id = i.id",
-    "UPDATE import_items i SET title = 'NOTE-' || n.number || '.'
+    "UPDATE import_items i SET title = 'NOTE-' || n.number || '.',
+            warnings = '[{\"warning\": \"link_removed\", \"count\": 2}]',
+            details = jsonb_build_array(jsonb_build_array('link_removed',
+                        jsonb_build_array(jsonb_build_object('text', 'NOTE-' || n.number || '.', 'count', 1))))
        FROM (SELECT import_id, ordinal, row_number() OVER (ORDER BY import_id, ordinal) AS number
                FROM import_items) n WHERE n.import_id = i.import_id AND n.ordinal = i.ordinal",
 ];
@@ -178,7 +181,11 @@ async fn furnish(db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
     PublicWorld::create(db, workspace, &pages).await?;
     let links = PublicLinks::new(db, workspace);
     let (below, alone) = (PublicReach::PageAndBelow, PublicReach::Page);
-    links.publish(pages.root, &workspace.owner, below).await?;
+    let with_values = PublicReach::PageBelowAndValues;
+    links
+        .publish(pages.root, &workspace.owner, with_values)
+        .await?;
+    links.publish(made.tasks, &workspace.owner, below).await?;
     links.publish(pages.shared, &workspace.admin, alone).await?;
     Ok(pages)
 }

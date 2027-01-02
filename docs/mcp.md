@@ -110,7 +110,7 @@ have set for a tool there holds.
 
 With `ztl mcp --tools all`, or `?tools=all` at the end of the address, nearly every tool has a line of its own, so that you can
 allow each by itself. Claude Code and claude.ai can take so many. Some are only found there as well. Areas whose tools are in
-no list, in this version: audit, databases, invites, previews, properties, search, workspaces. Single tools that are in no
+no list, in this version: audit, databases, exports, invites, previews, properties, search, workspaces. Single tools that are in no
 list: `get_page_blocks`, `write_page_blocks`.
 
 ## 4. Undo

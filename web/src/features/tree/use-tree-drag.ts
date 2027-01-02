@@ -7,16 +7,14 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { dropAll } from "./drop-several";
+import { scrollNearEdges } from "@/lib/scroll-edges";
+
 import type { Drop, DropMark, Edge, RowList } from "./drop-target";
 import { canEdit } from "./names";
 import type { ItemRow, PageRow } from "./rows";
 
 /** Names what is dragged as a row of this tree, so nothing else is taken for one. */
 const ROW = "zettel:tree-row";
-/** How near an edge of the list the pointer starts to scroll it, and how fast at the very edge. */
-const SCROLL_ZONE = 36;
-const SCROLL_SPEED = 14;
-
 type Data = Record<string | symbol, unknown>;
 
 function rowOf(list: RowList, key: unknown): ItemRow | null {
@@ -66,23 +64,6 @@ function dropFor(
 
 const sameMark = (a: DropMark | null, b: DropMark | null) =>
   JSON.stringify(a) === JSON.stringify(b);
-
-/** Scrolls `scroller` while the pointer is near its upper or lower edge, until the result is called. */
-function scrollNearEdges(scroller: () => HTMLElement | null, pointer: { y: number | null }) {
-  let frame = requestAnimationFrame(function step() {
-    const element = scroller();
-    if (element !== null && pointer.y !== null) {
-      const box = element.getBoundingClientRect();
-      const over = Math.max(0, SCROLL_ZONE - (box.bottom - pointer.y));
-      const under = Math.max(0, SCROLL_ZONE - (pointer.y - box.top));
-      element.scrollTop += ((over - under) / SCROLL_ZONE) * SCROLL_SPEED;
-    }
-    frame = requestAnimationFrame(step);
-  });
-  return () => {
-    cancelAnimationFrame(frame);
-  };
-}
 
 export interface TreeDrag {
   /** Makes a row's element something to drag, and to drop on. Returns how to undo that. */
@@ -163,7 +144,10 @@ export function useTreeDrag(
           const key = String(source.data[ROW]);
           now.current.on.onStart(key);
           setDrag({ source: key, mark: null });
-          stopScrolling = scrollNearEdges(() => now.current.scroller(), pointer);
+          stopScrolling = scrollNearEdges(() => {
+            const list_ = now.current.scroller();
+            return list_ === null ? [] : [list_];
+          }, pointer);
         },
         onDrag: ({ source, location }) => {
           pointer.y = location.current.input.clientY;

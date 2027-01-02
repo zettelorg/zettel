@@ -12,11 +12,12 @@ use crate::html;
 use crate::language::CodeLanguage;
 use crate::links::Links;
 use crate::listed::Listed;
+use crate::map;
 use crate::plan::{Content, Plan};
 use crate::report::{SkipReason, UnresolvedLink};
 use crate::special;
 use crate::text::shorten;
-use crate::tree::{Attachment, Note, NoteId, NoteIndex, NoteTree, NoteType};
+use crate::tree::{Attachment, Note, NoteId, NoteIndex, NoteTree, NoteType, Relations};
 use crate::warning::{ContentLoss, CountedWarning, LossKind, Warning};
 
 /// One note's content, ready to be written as a page.
@@ -45,6 +46,7 @@ const LEAST_ROOM: usize = 256 << 10;
 pub(crate) struct Context<'a> {
     pub(crate) tree: &'a NoteTree,
     pub(crate) plan: &'a Plan,
+    pub(crate) relations: &'a Relations,
     pub(crate) elsewhere: &'a HashSet<NoteId>,
     pub(crate) max_body_bytes: u64,
     /// How much memory the conversion may take.
@@ -86,7 +88,7 @@ pub(crate) fn convert<R: Read + Seek>(
         &is_imported,
         context.elsewhere,
     );
-    let converted = match made(content, note, body.text, (&links, room)) {
+    let converted = match made(content, note, (body.text, is_read), (&links, context, room)) {
         Ok(Some(converted)) => converted,
         Ok(None) => return Ok(Err(SkipReason::MissingFile)),
         Err(NoRoom) => {
@@ -121,10 +123,15 @@ fn is_read<R>(content: Content, note: &Note, archive: &Archive<R>, max_body_byte
     match content {
         Content::Html | Content::Code | Content::Diagram | Content::Search => true,
         Content::File | Content::WebPage | Content::Rendered => false,
-        Content::Drawing => {
+        Content::Drawing | Content::RelationMap => {
             let size = note.data_file.as_ref();
             let size = size.and_then(|path| archive.size_of(path));
-            size.is_some_and(|size| size <= max_body_bytes)
+            let most = match content == Content::RelationMap {
+                true => max_body_bytes.min(map::MOST_BYTES),
+                false => max_body_bytes,
+            };
+            // A map without a file is an empty page. The plan has left out every drawing without one.
+            size.is_none_or(|size| size <= most)
         }
     }
 }
@@ -136,8 +143,8 @@ struct NoRoom;
 fn made(
     content: Content,
     note: &Note,
-    text: String,
-    (links, room): (&Links<'_>, usize),
+    (text, is_read): (String, bool),
+    (links, context, room): (&Links<'_>, Context<'_>, usize),
 ) -> Result<Option<ConvertedNote>, NoRoom> {
     Ok(match content {
         Content::Html => Some(html::convert(&text, note, links, room).ok_or(NoRoom)?),
@@ -148,6 +155,13 @@ fn made(
         Content::WebPage => Some(special::web_page(note, links)),
         Content::Rendered => Some(special::rendered(note, links)),
         Content::Drawing => special::drawing(note, &text, links),
+        Content::RelationMap => {
+            if text.len().saturating_mul(map::ROOM_PER_BYTE) > room {
+                return Err(NoRoom);
+            }
+            let around = (context.tree, context.relations);
+            map::page(note, is_read.then_some(&*text), links, around)
+        }
     })
 }
 

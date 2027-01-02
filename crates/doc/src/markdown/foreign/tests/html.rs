@@ -101,3 +101,16 @@ proptest::proptest! {
         proptest::prop_assert_eq!(last, format!("{}paragraph: behind", "  ".repeat(open)), "{}", html);
     }
 }
+
+/// What is told of a comment is what it says, without its signs. In a text with many others there is no room for it.
+#[test]
+fn a_comment_is_told_by_its_words() {
+    let html = "a <!-- one -->\n\n<p>\n<!-- three\n-->\n</p>";
+    for dialect in [Dialect::Markdown, Dialect::Obsidian] {
+        let read = read_foreign(html, dialect, &mut Files::default(), 100).unwrap();
+        let told = read.changed.told().iter();
+        let told: Vec<_> = told.map(|it| (it.what, &*it.text, it.times)).collect();
+        let removed = Changed::CommentRemoved;
+        assert_eq!(told, [(removed, "one", 1), (removed, "three", 1)]);
+    }
+}

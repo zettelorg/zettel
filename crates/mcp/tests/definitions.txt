@@ -2173,6 +2173,22 @@ out, and the view says `in_part`. `not_found`: the page is no database, or the c
   "type": "object"
 }
 
+=== get_export_state
+Says what became of the last export that the caller began in this workspace, and why it broke off if it did.
+
+A download that breaks off cannot say why, so ask here. `state` is `never`, `running`, `whole` or `broke_off`, and `why`
+says it of the last: `not_taken` if the connection was closed from the other side, or took less than 16 KiB a second.
+A token is told of the exports that were begun with it, and nobody of those of others. The server forgets it when it
+starts anew, and an export that ran then broke off.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+
 === get_notification_count
 Gets how many notifications the caller has not read in the workspace.
 

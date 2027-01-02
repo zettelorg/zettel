@@ -57,7 +57,7 @@ async fn an_export_with_everything_becomes_exactly_these_pages() -> Result<()> {
     let items = stage.items(member, import, "").await?;
     let mut lines = vec!["What was found in the export, and became no page:".to_owned()];
     for item in &items {
-        let ImportedNote::Shown { title, above } = &item.note else {
+        let ImportedNote::Shown { title, above, .. } = &item.note else {
             anyhow::bail!("{item:?}");
         };
         let above = above.as_deref().unwrap_or("the top");
@@ -70,6 +70,20 @@ async fn an_export_with_everything_becomes_exactly_these_pages() -> Result<()> {
             }
         };
         lines.push(format!("{} {title:?} in {above:?}: {why}", item.note_type));
+    }
+    lines.push("\nWhat the report says that something is about:".to_owned());
+    for item in &items {
+        let ImportedNote::Shown { title, details, .. } = &item.note else {
+            anyhow::bail!("{item:?}");
+        };
+        for about in details {
+            let texts = about
+                .texts
+                .iter()
+                .map(|it| format!("{:?} {}x", it.text, it.count));
+            let texts = texts.collect::<Vec<_>>().join(", ");
+            lines.push(format!("{title:?}, {:?}: {texts}", about.warning));
+        }
     }
     lines.push(String::new());
     lines.extend(picture(&stage.test_db, root_page_id).await?);

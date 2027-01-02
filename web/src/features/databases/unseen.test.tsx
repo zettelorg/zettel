@@ -3,7 +3,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { readDay } from "@/api/days";
 import type { MockHandlers } from "@/test/api-mock";
-import type { Property, PropertyValue } from "@/api/types";
+import type { Property, PropertyValue, RelatedPage } from "@/api/types";
 import { valueIn } from "@/api/values";
 import { NARROW_QUERY } from "@/lib/useMediaQuery";
 import { deferred } from "@/test/deferred";
@@ -216,6 +216,24 @@ describe("what a filter names", () => {
     expect(
       await screen.findByRole("button", { name: "Compare Goes with with: Far away, Row 2" }),
     ).toBeInTheDocument();
+  });
+
+  it("is shown with its sign, in the list and in a cell, when it is a database", async () => {
+    const other = { ...far, kind: "database" as const };
+    const { id, title, icon, kind } = other;
+    const { relates_to: _, ...anywhere } = goesWith;
+    const pages: RelatedPage[] = [{ id, title, icon, kind, state: "live" }];
+    const value: PropertyValue = { kind: "relation", pages, has_hidden: false };
+    const { user } = await openTasks(
+      [{ ...aRow(1), values: [{ property_id: anywhere.id, name: anywhere.name, value }] }, aRow(2)],
+      { columns: [anywhere] },
+      { more: { [`GET ${W}/pages`]: () => listOf([other]) } },
+    );
+    const cell = await cellOf("Row 1", 1);
+    expect(cell.querySelector(".lucide-table-2")).toBeInTheDocument();
+    await user.click(cell);
+    const chosen = await screen.findByRole("option", { name: "Far away" });
+    expect(chosen.querySelector(".lucide-table-2")).toBeInTheDocument();
   });
 
   it("stays in it when nobody here can say who that is", async () => {

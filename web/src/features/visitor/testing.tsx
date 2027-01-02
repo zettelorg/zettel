@@ -25,6 +25,7 @@ export const ref = (page_id: PublicPageRef["page_id"], title: string): PublicPag
   page_id,
   title,
   icon: null,
+  kind: "page",
 });
 
 /** "Plan", the page that the link was made for, with the pages below it. */
@@ -45,6 +46,8 @@ export function shared(changes: Partial<PublicPage> = {}): PublicPage {
     linked: [],
     people: [],
     files: [],
+    database: null,
+    values: [],
     ...changes,
   };
 }

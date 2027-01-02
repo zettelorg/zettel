@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use anyhow::Result;
+use sqlx::{Connection as _, PgConnection};
 use uuid::Uuid;
 use zettel_api::{FileId, PageId, UserId};
 use zettel_collab::{
@@ -325,6 +326,47 @@ async fn rows_that_a_snapshot_has_by_now_are_still_found() -> Result<()> {
         assert_eq!(server.save(&[&batch]).await?, [SaveResult::Conflict]);
     }
     assert_eq!(server.log(page).await?, []);
+    server.close().await
+}
+
+/// Whether somebody has the document of this page locked at this moment. It asks by itself, on a thread of its own, and
+/// the runtime of the test does nothing meanwhile: what a transaction left to be done later is not done by then.
+fn is_locked(server: &Server, page: PageId) -> Result<bool> {
+    let database = server.test_db.pool().connect_options();
+    let asked = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let mut conn = PgConnection::connect_with(&database).await?;
+            let ask = "SELECT 1 FROM page_doc WHERE page_id = $1 FOR NO KEY UPDATE SKIP LOCKED";
+            let free: Option<i32> = sqlx::query_scalar(ask)
+                .bind(page.0)
+                .fetch_optional(&mut conn)
+                .await?;
+            conn.close().await?;
+            anyhow::Ok(free.is_none())
+        })
+    });
+    let asked = asked.join();
+    asked.map_err(|_panic| anyhow::anyhow!("the thread panicked"))?
+}
+
+/// Or the next save would hear of somebody else who has the page, and there is nobody.
+#[tokio::test]
+async fn a_save_that_stores_nothing_has_let_go_of_the_page_when_it_answers() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    let (mut open, mut tab) = server.typist(page, 11).await?;
+    open.type_line(&mut tab, "New")?;
+    let batch = batch(&open)?;
+    let taken = "UPDATE page_doc SET snapshot_seq = 3 WHERE page_id = $1";
+    server.run(taken, page).await?;
+    server
+        .run("DELETE FROM page_doc_update WHERE page_id = $1", page)
+        .await?;
+    assert_eq!(server.save(&[&batch]).await?, [SaveResult::Conflict]);
+    assert!(!is_locked(&server, page)?);
     server.close().await
 }
 

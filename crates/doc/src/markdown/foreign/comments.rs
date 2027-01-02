@@ -10,7 +10,7 @@ use std::ops::Range;
 
 use pulldown_cmark::{Event, Parser, Tag};
 
-use super::Dialect;
+use super::{Changed, Changes, Dialect};
 
 const SIGN: &str = "%%";
 
@@ -260,39 +260,30 @@ impl Found {
     }
 }
 
-/// A text without its comments.
-pub(super) struct Shown<'a> {
-    pub(super) text: Cow<'a, str>,
-    /// How many comments there were.
-    pub(super) comments: usize,
-    /// How many signs are still there, because nobody can say what they mean.
-    pub(super) unclear: usize,
-}
-
-pub(super) fn without(markdown: &str) -> Shown<'_> {
-    let mut shown = Shown {
-        text: Cow::Borrowed(markdown),
-        comments: 0,
-        unclear: 0,
-    };
+/// A text without its comments. Each is told of, and so is every sign that is still there because nobody can say what it means.
+pub(super) fn without<'t>(markdown: &'t str, changed: &mut Changes) -> Cow<'t, str> {
+    let mut shown = Cow::Borrowed(markdown);
+    let mut unclear = 0;
     for _ in 0..ROUNDS {
-        if !shown.text.contains(SIGN) {
-            shown.unclear = 0;
+        if !shown.contains(SIGN) {
+            unclear = 0;
             break;
         }
-        let found = Found::of(&shown.text);
-        shown.unclear = found.unclear;
+        let found = Found::of(&shown);
+        unclear = found.unclear;
         if found.comments.is_empty() {
             break;
         }
-        shown.comments += found.comments.len();
         let (mut text, mut end) = (String::new(), 0);
         for (at, _) in found.comments {
-            text.push_str(shown.text.get(end..at.start).unwrap_or_default());
+            text.push_str(shown.get(end..at.start).unwrap_or_default());
+            let comment = shown.get(at.start + SIGN.len()..at.end - SIGN.len());
+            changed.tell(Changed::CommentRemoved, comment.unwrap_or_default());
             end = at.end;
         }
-        text.push_str(shown.text.get(end..).unwrap_or_default());
-        shown.text = Cow::Owned(text);
+        text.push_str(shown.get(end..).unwrap_or_default());
+        shown = Cow::Owned(text);
     }
+    changed.count(Changed::CommentUnclear, unclear);
     shown
 }

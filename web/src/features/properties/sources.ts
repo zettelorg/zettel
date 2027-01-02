@@ -81,7 +81,7 @@ const ofId: Partial<Record<Property["kind"], OfId>> = {
   },
   relation: (text, title) => {
     const id = parseId("PageId", text);
-    return id && ofPage({ id, title, icon: null, state: "live" });
+    return id && ofPage({ id, title, icon: null, kind: "page", state: "live" });
   },
 };
 
@@ -183,10 +183,11 @@ export function useKnown(seen: readonly Person[]): Known {
 }
 
 const latestFirst = (a: PageNode, b: PageNode) => (a.updated_at < b.updated_at ? 1 : -1);
-const related = ({ id, title, icon }: PageNode): RelatedPage => ({
+const related = ({ id, title, icon, kind }: PageNode): RelatedPage => ({
   id,
   title,
   icon,
+  kind,
   state: "live",
 });
 

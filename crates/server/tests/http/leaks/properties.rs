@@ -3,6 +3,8 @@
 //! A tag is an option of the one property of a workspace that has the role `tags`: what is known of those is
 //! in `truth.rs`, as before. Everything else is here.
 
+use std::collections::BTreeSet;
+
 use anyhow::{Context as _, Result, ensure};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -25,7 +27,7 @@ const STATE: &str = "SELECT json_build_object(
       FROM token_activity_values v JOIN token_activity a ON a.workspace_id = v.workspace_id AND a.id = v.activity_id),
   'columns', (SELECT coalesce(json_agg(json_build_array(property_id, database_id) ORDER BY property_id, database_id), '[]')
       FROM database_columns),
-  'values', (SELECT coalesce(json_agg(json_build_object('property', property_id, 'page', page_id, 'text', text_value)
+  'values', (SELECT coalesce(json_agg(json_build_object('property', property_id, 'page', page_id, 'text', text_value, 'option', option_id)
       ORDER BY page_id, property_id, slot), '[]') FROM property_values),
   'taken', (SELECT coalesce(json_agg(json_build_array(user_id, property_id, slot) ORDER BY user_id, page_id, property_id, slot), '[]')
       FROM taken_values),
@@ -60,6 +62,7 @@ struct Value {
     property: Uuid,
     page: Uuid,
     text: Option<String>,
+    option: Option<Uuid>,
 }
 
 /// What a page had before a program changed it, for whoever the program belongs to.
@@ -145,6 +148,42 @@ impl Stored {
         for property in &self.properties {
             if self.may_be_put_back(caller, property.id) {
                 known.marks.extend(marks(&property.name));
+            }
+        }
+        known
+    }
+
+    /// What somebody with a public link may know: the columns of these databases, and what the rows that the link `shows` have in
+    /// them. An option that none of those has is nothing to them, and nor is a tag.
+    pub(super) fn for_visitors(
+        &self,
+        (truth, databases): (&Truth, &BTreeSet<Uuid>),
+        shows: &BTreeSet<Uuid>,
+    ) -> Known {
+        let mut known = Known::default();
+        for property in self.properties.iter().filter(|it| !it.is_deleted) {
+            let columns = self.columns.iter().filter(|it| it.0 == property.id);
+            let of: BTreeSet<Uuid> = columns.map(|it| it.1).collect();
+            if of.is_disjoint(databases) {
+                continue;
+            }
+            known.ids.insert(property.id);
+            known.marks.extend(marks(&property.name));
+            let is_shown = |page: &Uuid| {
+                let above = truth.page(*page).and_then(|page| page.parent);
+                shows.contains(page)
+                    && above.is_some_and(|it| of.contains(&it) && databases.contains(&it))
+            };
+            let values = self.values.iter();
+            for value in values.filter(|it| it.property == property.id && is_shown(&it.page)) {
+                known
+                    .marks
+                    .extend(marks(value.text.as_deref().unwrap_or_default()));
+                let option = self.options.iter().find(|it| Some(it.id) == value.option);
+                if let Some(option) = option {
+                    known.ids.insert(option.id);
+                    known.marks.extend(marks(&option.name));
+                }
             }
         }
         known

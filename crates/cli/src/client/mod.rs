@@ -19,7 +19,8 @@ use zettel_api::{ApiErrorCode, CHANGE_KEY};
 use zettel_ops::{Answer, Catalog, Media, Operation};
 
 pub(crate) use self::call::{
-    Call, END_SESSION, GET_IMPORT, GET_INFO, GET_PAGE, GET_SESSION, GET_TOKEN, START_SESSION,
+    Call, END_SESSION, GET_EXPORT_STATE, GET_IMPORT, GET_INFO, GET_PAGE, GET_SESSION, GET_TOKEN,
+    START_SESSION,
 };
 use self::error::chain;
 pub(crate) use self::error::{ClientError, Code, Loss, Refusal, Refusing};

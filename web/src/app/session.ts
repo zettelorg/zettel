@@ -19,6 +19,7 @@ import { queryClient } from "./query-client";
 import { signInPrompt, useSessionEnded } from "./sign-in-prompt";
 import { announcePerson, joinTabs } from "./tabs";
 
+export { mayDeleteAccount } from "./pages-closed";
 export { browserBelongsTo, eraseLocalData, useSessionEnded };
 
 /** The person this page is drawn for, or `null` when it is for nobody in particular. */
@@ -310,7 +311,14 @@ export function addWorkspace(workspace: WorkspaceSummary): void {
  */
 export async function signOut(): Promise<void> {
   // First of all: a page may hold changes that the server has not stored, and they would be gone.
-  if (!(await pagesClosed())) return;
+  if (await pagesClosed()) await leaveBrowser();
+}
+
+/**
+ * The same without a question, for an account that the server has just deleted: whoever asked for that
+ * has gone past `mayDeleteAccount` before.
+ */
+export async function leaveBrowser(): Promise<void> {
   // A disk that is somebody else's by now is theirs, and so is the session behind the cookie.
   const isMine = comparePerson(idOf(currentPerson()), diskOwner()) !== "replaced";
   // Before the other tabs hear of it: they go to the login page in their own time, maybe first.

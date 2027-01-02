@@ -1,10 +1,11 @@
 import { Download } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import type { ComponentProps } from "react";
+import type { ComponentProps, MouseEvent } from "react";
 
 import { exportUrl, type Exported } from "@/api/export";
-import type { ExportFormat } from "@/api/types";
+import type { ExportFormat, WorkspaceId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
+import { fetched } from "@/lib/fetched-code";
 import { cx, Icon, MenuItem, MenuSub } from "@/ui";
 import { buttonBase, buttonVariants } from "@/ui/Button";
 
@@ -14,13 +15,26 @@ const names = { markdown: "Markdown", html: "HTML" } satisfies Record<ExportForm
 /** In the order in which they are offered: what most people want comes first. */
 const formats: readonly ExportFormat[] = ["markdown", "html"];
 
+const watching = fetched(() => import("./watch"));
+
+/** Without that code the browser says what it can. */
+async function watch(workspace: WorkspaceId): Promise<void> {
+  const code = await watching().catch(() => null);
+  await code?.watchExports(workspace);
+}
+
 /**
  * A link that the browser saves and does not open. The server says what the file is called, so
- * `download` names nothing.
+ * `download` names nothing. Why a download breaks off, the browser cannot say: see `watch.ts`.
  */
-function Saved({ children, ...props }: ComponentProps<"a">) {
+function Saved({ children, href, onClick, ...props }: ComponentProps<"a">) {
+  const { id } = useWorkspace();
+  const clicked = (event: MouseEvent<HTMLAnchorElement>) => {
+    onClick?.(event);
+    void watch(id);
+  };
   return (
-    <a {...props} download="">
+    <a {...props} href={href} download="" onClick={clicked}>
       {children}
     </a>
   );

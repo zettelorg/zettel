@@ -5,7 +5,8 @@ import type { Day, Property, PropertyValue } from "@/api/types";
 import { sayValue } from "@/api/values";
 
 import { useShown } from "./context";
-import type { Added, NewRowPlace } from "./desk";
+import type { NewRowPlace } from "./desk";
+import type { Added } from "./desk-parts";
 import { ALL } from "./rows/model";
 
 /** What a new row has from the start that is made on a day of a calendar. */

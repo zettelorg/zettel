@@ -1,21 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { useWorkspace } from "@/app/session";
-import { useKnown } from "@/features/properties";
+import { TITLE, useKnown } from "@/features/properties";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 
 import { useShown } from "../context";
 import { useKeptFocus } from "../use-kept-focus";
 import { useIsFiltered } from "../no-rows";
+import { usePut } from "../use-put";
 import { ALL } from "../rows/model";
 import { Table, type TableContext } from "./context";
-import type { Line } from "./lines";
+import { only } from "./cursor";
+import { type Line, rowKey } from "./lines";
 import { HeaderRow } from "./header-row";
 import { LineOf, type LineState } from "./row-lines";
 import { useColumnEvents } from "./use-column-events";
 import { type GridState, useGrid } from "./use-grid";
 import { type TableLines, useLines } from "./use-lines";
 import { usePaste } from "./use-paste";
+import { useRowDrag } from "./use-row-drag";
 import { useScrolling } from "./use-scrolling";
 import { useTableActions } from "./use-table-actions";
 
@@ -65,7 +68,7 @@ export function TableView() {
   const grid = useGrid(lines, columns, PAGE);
   const { box, cursor, range, editing } = grid;
   const at = cursor?.at ?? null;
-  const { attach, totalHeight, drawn, activeLine } = useScrolling({
+  const { attach, scroller, totalHeight, drawn, activeLine, keepDrawn, onSent } = useScrolling({
     lines,
     columns,
     height,
@@ -101,7 +104,23 @@ export function TableView() {
     editing === null ? table_.querySelector<HTMLElement>("[data-active]") : null,
   );
   const events = useColumnEvents(columns, grid.focus);
-  const actions = useTableActions({ table, grid, paste, active: activeLine });
+  const put = usePut();
+  const actions = useTableActions({ table, grid, paste, active: activeLine, put, onSent });
+  const drag = useRowDrag({
+    lines,
+    put,
+    scroller: () => scroller.current,
+    onPut: (id, set) => {
+      onSent(id);
+      // The keyboard goes along. A folded group shows nothing of it.
+      if (!table.folded.includes(set) || set === ALL) {
+        grid.go(only({ line: rowKey(set, id), column: TITLE }));
+      }
+    },
+  });
+  // However far it is dragged, the row stays drawn: a browser gives up a drag whose row is gone.
+  const taken = drag.dragged === null ? null : rowKey(drag.dragged.from, drag.dragged.id);
+  useEffect(() => keepDrawn(taken), [keepDrawn, taken]);
 
   const context: TableContext = {
     desk,
@@ -120,7 +139,8 @@ export function TableView() {
     onNew: actions.onNew,
     onFold: table.fold,
     marked,
-    onShift: actions.onShift,
+    movesOf: actions.movesOf,
+    drag,
     onBack: grid.focus,
   };
   const width = columns.reduce((sum, column) => sum + column.width, editable ? BEHIND : 0);

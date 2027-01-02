@@ -1,17 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { copy, paste, pasteCopied, pasteFile } from "./blocks-clipboard.ts";
 import {
   addPicture,
   blocks,
-  copy,
   fromBlockMenu,
   holdParts,
   lines,
   openAnother,
   openPage,
-  paste,
-  pasteCopied,
-  pasteFile,
   shown,
 } from "./blocks-page.ts";
 import { picture, type Row, withPicture } from "./blocks-row.ts";

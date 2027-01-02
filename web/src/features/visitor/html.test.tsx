@@ -113,6 +113,23 @@ describe("an HTML block on the page of a public link", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: WAY_IN })).toHaveFocus());
   });
 
+  it("makes the player of another site a card again when the reader goes into it", async () => {
+    vi.stubGlobal("isSecureContext", true);
+    const film: PublicBlock = {
+      indent: 0,
+      content: { type: "embed", href: "https://vimeo.com/76979871", picture: null },
+    };
+    visit(film, html("<input>"));
+    await userEvent.click(await screen.findByRole("button", { name: "Show the video" }));
+    const player = () => document.querySelector('iframe[src^="https://player.vimeo.com/"]');
+    expect(player()).not.toBeNull();
+    await waitFor(() => expect(screen.queryByTitle(FRAME_TITLE)).not.toBeNull());
+    comes(lastFrame());
+    await userEvent.click(screen.getByRole("button", { name: WAY_IN }));
+    expect(player()).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it("says so when the empty page does not come, and tries again", async () => {
     visit(html("<p>a</p>"));
     await framed();

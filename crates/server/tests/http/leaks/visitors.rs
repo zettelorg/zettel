@@ -10,7 +10,7 @@ use futures_util::future::try_join_all;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, PublicPageList, Thread};
+use zettel_api::{ApiErrorCode, PublicPageList, PublicRowList, RowGroup, Thread};
 use zettel_test_support::TestDb;
 
 use super::known::{Known, ids_in, marks, names_only};
@@ -101,6 +101,8 @@ struct Visitor<'a> {
     known: Known,
     /// The answer for a page or a file that does not exist.
     nothing: Answer,
+    /// The databases whose columns and values the link shows: none for most links.
+    databases: BTreeSet<Uuid>,
 }
 
 /// Returns with how many links it was seen that a visitor hears nothing of comments: whoever keeps a link has
@@ -247,7 +249,7 @@ impl Truth {
                 return false;
             }
             if at.id == link.page {
-                return page.id == link.page || link.shows == "page_and_below";
+                return page.id == link.page || link.shows != "page";
             }
             let own = self.lists.iter().find(|list| list.page == Some(at.id));
             let above = at.parent.and_then(|parent| self.page(parent));
@@ -292,6 +294,18 @@ impl<'a> Visitor<'a> {
                 known.marks.extend(file.marks());
             }
         }
+        let pages_shown: BTreeSet<Uuid> = shown.iter().map(|page| page.id).collect();
+        let shows_values = link.is_some_and(|link| link.shows == "page_below_and_values");
+        let databases = if shows_values {
+            truth.databases.among(&pages_shown)
+        } else {
+            BTreeSet::new()
+        };
+        known = known.and(truth.databases.for_visitors(&databases)).and(
+            truth
+                .properties
+                .for_visitors((truth, &databases), &pages_shown),
+        );
         let workspace = link.map(|link| link.workspace);
         let (mut pages, others): (Vec<_>, Vec<_>) =
             (truth.pages.iter()).partition(|page| Some(page.workspace) == workspace);
@@ -306,7 +320,8 @@ impl<'a> Visitor<'a> {
             truth,
             settled,
             pages,
-            shown: shown.iter().map(|page| page.id).collect(),
+            shown: pages_shown,
+            databases,
             previews,
             known,
         })
@@ -367,6 +382,7 @@ impl<'a> Visitor<'a> {
                     }
                 }
                 Some("{secret}/pages/{page_id}/below") => self.lists().await?,
+                Some("{secret}/pages/{page_id}/rows") => self.rows().await?,
                 Some("{secret}/pages/{page_id}/files/{file_id}") => self.files().await?,
                 Some(other) => bail!("teach this test what {other} is"),
             }
@@ -391,6 +407,83 @@ impl<'a> Visitor<'a> {
             let found: BTreeSet<_> = list.items.iter().map(|it| it.page_id.0).collect();
             ensure!(found == expected, "below {}: {found:?}", page.title);
         }
+        Ok(())
+    }
+
+    /// Every view that there is, of every page: only those of a database whose values the link shows have rows, and those are the ones
+    /// that it shows, each once, however small the parts are.
+    async fn rows(&self) -> Result<()> {
+        let views = &self.truth.databases.views;
+        let others = [(Uuid::nil(), Uuid::now_v7())];
+        for page in &self.pages {
+            for (database, view) in views.iter().chain(&others) {
+                let is_there = *database == page.id && self.databases.contains(database);
+                // Of other pages, one view of a database and one that is none.
+                let is_asked = is_there || *database == page.id || database.is_nil();
+                if is_asked {
+                    self.view(page, *view, is_there).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn view(&self, page: &Page, view: Uuid, is_there: bool) -> Result<()> {
+        let rest = format!("/pages/{}/rows?view_id={view}", page.id);
+        let uri = format!("{ROUTES}{}{rest}", self.secret);
+        let answer = self.app.call(Method::GET, &uri).send().await?;
+        if !is_there {
+            self.ask(&rest, &self.nothing, false).await?;
+            return Ok(());
+        }
+        let list: PublicRowList = answer.json().with_context(|| uri.clone())?;
+        // What stands for a person in a group says nothing of who it is: it is no id of anything.
+        let mut known = self.known.clone();
+        for group in &list.groups {
+            let RowGroup::Thing(id) = group.group.group() else {
+                continue;
+            };
+            ensure!(
+                !self.truth.accounts.contains(&id),
+                "{uri} has an account in it"
+            );
+            known.ids.insert(id);
+        }
+        names_only(&known, &answer).with_context(|| uri.clone())?;
+        let expected = self.truth.pages.iter();
+        let expected =
+            expected.filter(|it| it.parent == Some(page.id) && self.shown.contains(&it.id));
+        let expected: BTreeSet<Uuid> = expected.map(|it| it.id).collect();
+        ensure!(list.count as usize == expected.len(), "{uri}: {list:?}");
+        let mut found = BTreeSet::new();
+        let groups = list
+            .groups
+            .iter()
+            .map(|group| (Some(group.group), group.count));
+        let lists: Vec<_> = if list.groups.is_empty() {
+            vec![(None, list.count)]
+        } else {
+            groups.collect()
+        };
+        for (group, count) in lists {
+            let of_group = group.map_or(String::new(), |group| {
+                format!("&group={}", String::from(group))
+            });
+            let (mut after, mut rows) = (String::new(), Vec::new());
+            while rows.len() <= expected.len() {
+                let rest = format!("{rest}{of_group}&limit=1{after}");
+                let uri = format!("{ROUTES}{}{rest}", self.secret);
+                let part = self.app.call(Method::GET, &uri).send().await?;
+                names_only(&known, &part).with_context(|| uri.clone())?;
+                let part: PublicRowList = part.json()?;
+                rows.extend(part.items.iter().map(|row| row.page_id.0));
+                let Some(next) = part.next else { break };
+                after = format!("&after={}", next.0);
+            }
+            ensure!(rows.len() == count as usize, "{uri}: {rows:?}");
+            found.extend(rows);
+        }
+        ensure!(found == expected, "{uri}: {found:?}");
         Ok(())
     }
 
@@ -456,7 +549,7 @@ fn is_card(preview: &Preview, page: Uuid, text: &str) -> bool {
         let content = &block["content"];
         let link = &content["text"][0]["marks"];
         let leads_there = |mark: &Value| mark["href"] == preview.href.as_str();
-        content["type"] == "link_preview"
+        (content["type"] == "link_preview" || content["type"] == "embed")
             && link
                 .as_array()
                 .is_some_and(|marks| marks.iter().any(leads_there))

@@ -8,7 +8,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{
     ApiErrorCode, AuditAction, Block, BlockChange, BlockContent, BlockId, Inline, KeptVersion,
-    MarkdownLoss, PageId, RestoredVersion, TokenScope, VersionBody, VersionCause, VersionChange,
+    PageId, RestoreLoss, RestoredVersion, TokenScope, VersionBody, VersionCause, VersionChange,
     VersionChanges, VersionId, VersionList, VersionMarkdown,
 };
 use zettel_doc::engine::{Element, TextRun};
@@ -318,7 +318,7 @@ async fn what_cannot_come_back_is_told() -> Result<()> {
     let version = [Block::new(unknown), paragraph("Bread")];
     let version = stage.older(page, &version).await?;
     let restored = stage.restore(page, version).await?;
-    assert_eq!(restored.lost, [MarkdownLoss::UnknownBlock]);
+    assert_eq!(restored.lost, [RestoreLoss::UnknownBlock]);
     assert_eq!(stage.lines(page).await?, ["Soup or salad?", "Bread"]);
     stage.close().await
 }

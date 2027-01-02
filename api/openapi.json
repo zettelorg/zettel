@@ -262,6 +262,22 @@
         ],
         "type": "object"
       },
+      "AccountDeletion": {
+        "description": "What would become of the workspaces of an account if it were deleted now.",
+        "properties": {
+          "workspaces": {
+            "description": "By name.",
+            "items": {
+              "$ref": "#/components/schemas/LeftWorkspace"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "workspaces"
+        ],
+        "type": "object"
+      },
       "AccountRole": {
         "description": "What an account may do on the whole server, and who says so.",
         "enum": [
@@ -2767,6 +2783,7 @@
           "workspace_deleted",
           "user_disabled",
           "user_enabled",
+          "user_deleted",
           "user_made_admin",
           "user_admin_removed",
           "reset_link_created",
@@ -2801,6 +2818,7 @@
           "member_removed_by_group",
           "member_disconnected",
           "member_given_up",
+          "member_deleted",
           "member_left",
           "owner_recovered",
           "group_created",
@@ -2857,7 +2875,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` for the command line and for what happened by itself, or once the account is deleted."
+                "description": "`null` for the command line and for what happened by itself."
               },
               {
                 "type": "null"
@@ -2885,7 +2903,7 @@
             ]
           },
           "subject_name": {
-            "description": "What `subject` is called now, if it is an account, also one that has left the workspace, a group,\nor a space or page that the reader can open. `null` for everything else, and once it is deleted.",
+            "description": "What `subject` is called now, if it is an account, also one that has left the workspace, a group,\nor a space or page that the reader can open. A deleted account is called `Deleted person`. `null` for everything else,\nand once a group, a space or a page is deleted.",
             "type": [
               "string",
               "null"
@@ -4100,7 +4118,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -4115,7 +4133,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -4826,7 +4844,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -4841,7 +4859,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -5048,7 +5066,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -5070,7 +5088,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -5377,7 +5395,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -5392,7 +5410,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -5708,6 +5726,18 @@
           "alike"
         ],
         "type": "object"
+      },
+      "ExportEnd": {
+        "description": "Why an export ended before its end.\n\n- `not_taken`: the connection was closed from the other side, or took less than 16 KiB a second.\n- `took_too_long`: an export may take twelve hours.\n- `not_allowed`: who began it may not read any more what was left of it, or has another role now.\n- `not_enough_memory`: it had more files than there was memory for, beside the other exports.\n- `server_stopped`.\n- `server_fault`: something is wrong on the server, and its log says what.",
+        "enum": [
+          "not_taken",
+          "took_too_long",
+          "not_allowed",
+          "not_enough_memory",
+          "server_stopped",
+          "server_fault"
+        ],
+        "type": "string"
       },
       "ExportFormat": {
         "description": "What the pages of an export are written as. The archive has the files that Zettel reads back with either.\n\n- `markdown`: for other programs, and for people who edit.\n- `html`: to read in a browser, without any program.",
@@ -6250,7 +6280,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -6718,7 +6748,7 @@
             "type": "integer"
           },
           "record_mib": {
-            "description": "What the record of the import takes: every note as an export of Trilium describes it, without its content. It counts\nfor the workspace until somebody deletes it, and is 0 then. Rounded up.",
+            "description": "What the record of the import takes: every note as an export of Trilium describes it, without its content, and what the\nwarnings about a note are about. It counts\nfor the workspace until somebody deletes it, and is 0 then. Rounded up.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
@@ -7014,7 +7044,7 @@
         ]
       },
       "ImportWarning": {
-        "description": "Something that will differ from the original, or was wrong with it.\n\nThe page is empty after `damaged_content`, `missing_file` and `unusable_file`, and has only text, addresses\nand alternative texts after `markup_too_complex`. After `…_lost`, `unsupported_element`, `unknown_callout`,\n`custom_task_state`, `nesting_flattened` and `invalid_utf8` the text is there and looks different.\n`…_as_link` and `formula_as_text` say what something became. What `…_removed`, `missing_image` and\n`missing_attachment` are about is gone. `parent_not_imported` and `parent_unusable`: the page moves up to the\nnearest one that is imported. `nested_too_deep`: the note is more than 62 levels down, so its page is beside\nthose of the 62nd. `title_…`, `malformed_…`, `invalid_…` and `shared_file` are about what the\nexport says of a note. `truncated`: there were more kinds of warnings than are counted.\n\nThe others are about what a page here cannot hold or the export has no place for. `heading_level_lost`: a\nheading below the third level is one of that. `color_changed`: a colour is the nearest there is.\n`merged_cells`: the content is in the first of them. `cell_flattened`: a list or the like in a cell is lines\nof text, and its pictures follow the table. `remote_image_as_link`: a picture on the web is a link, because\nloading it would tell its server who reads. `address_as_text`: an address that no link can have here stands\nbehind the text. `diagram_as_code`: a Mermaid diagram is its source, and is not drawn. `script_as_code`: a script or a\nwidget of Trilium is its source, and does not run. `link_in_code`: code has no links, so what one led to stands after\nthe code. `search_as_text`: of a saved\nsearch there is what it asks for. `web_view_as_link` and `rendered_note_as_link`: what the note showed is behind a\nlink. `drawing_as_text`: of a drawing, a mind map or a spreadsheet there are the words that could be found, and the\noriginal as a file. `link_unresolved`: a link leads to a note that is not imported, and is text. On a page that was\nthere before it is still a link, to a page that never came or that the importer cannot open.\n`continued_on_subpages`: the note has more blocks than a page can have, and goes on in pages below its own;\nthe count is how many. `page_too_large`: the page has the original as a file, because its text\ndoes not fit, or takes more memory than the server has for it. `files_left_out`: a\npage has at most 2,000 files, none of them larger than this server takes, and the names of the others. `tags_left_out`: a page has at most 100 tags.\n`prefix_left_out`: the text that stood before a title in the tree. `attachment_without_content`,\n`unusable_entry` and `unknown_file`: files that the export does not have, that could not be read from it, or\nthat belong to no note. `damaged_file`: its content turned out to be damaged, and the page has its name.\n\nThe last ones are about an export of Zettel. `people_and_access_left_out`: who made and changed the pages, who could\nopen them, and their public links are never imported. `space_as_page`: a space is a page with its pages below\nit. `mention_as_text`: a mention of somebody is their name. `comment_by_another`: whoever imports a comment has written\nit here, and it begins with the name of who wrote it. `comment_as_own`: the file says that whoever imports it has written\nthat comment, so it has no name before it. `comments_left_out`: a comment that could not be read, or one of more than a\npage can have, or than there is memory for. An export says `damaged_content` also of a page whose text is there, if its\nfile is damaged after that.\n\nAnd these about a folder of Markdown or a vault of Obsidian. `hidden_files`: files that are hidden there, such as the settings\nand the trash of Obsidian, stay out. `properties_as_table`: what stands at the top of a note is a table at the top of its page,\nand `front_matter_as_code`: it cannot be read, and stands there as it was written. `footnote_as_text`, `html_as_text`: these\nstay as they are written. `callout_as_toggle`: a callout that was folded. `picture_moved`: one in a heading or a table comes\nafter that. `picture_as_link`: one inside of bold words or the like. `comment_removed`: a comment that Obsidian shows nobody.\n`comment_unclear`: two signs `%%` can be the beginning and the end of a comment or not, so they stay with all that is between them.\n`picture_version_left_out`: another file for the same picture, such as one for a dark screen.\n`anchor_lost`: a link to a heading leads to its page. `name_guessed`: the ZIP has the name of a file in the letters of an older\nsystem, and it can be another one.\n\nAnd about properties. `people_in_values_left_out`: a value or a filter names somebody, and no file can say who that is here.\nOnly whoever imports it stays, if the file says that it is them. `relations_left_out`: a relation leads to a page that is not\nin the export, or that whoever made it could not open. `property_taken`: the workspace has a property with this name and\nof another kind, so the value or the column stays out. `property_without_database`: the export does not have the database\nthat the property of a value belongs to, so it is a property of the workspace. `option_added`: an existing property has\none more option now. `properties_left_out`: a value, a column, a view or an option that could not be read, one of more\nthan there can be, or an option for a database that whoever imports it may not edit. `view_parts_left_out`: a filter, a sort or the like of a view that names something of these. A report that is ready\nsays `property_taken` and `option_added` as they are at that moment.",
+        "description": "Something that will differ from the original, or was wrong with it.\n\nThe page is empty after `damaged_content`, `missing_file` and `unusable_file`, and has only text, addresses\nand alternative texts after `markup_too_complex`. After `…_lost`, `unsupported_element`, `unknown_callout`,\n`custom_task_state`, `nesting_flattened` and `invalid_utf8` the text is there and looks different.\n`…_as_link` and `formula_as_text` say what something became. What `…_removed`, `missing_image` and\n`missing_attachment` are about is gone. `parent_not_imported` and `parent_unusable`: the page moves up to the\nnearest one that is imported. `nested_too_deep`: the note is more than 62 levels down, so its page is beside\nthose of the 62nd. `title_…`, `malformed_…`, `invalid_…` and `shared_file` are about what the\nexport says of a note. `truncated`: there were more kinds of warnings than are counted.\n\nThe others are about what a page here cannot hold or the export has no place for. `heading_level_lost`: a\nheading below the third level is one of that. `color_changed`: a colour is the nearest there is.\n`merged_cells`: the content is in the first of them. `cell_flattened`: a list or the like in a cell is lines\nof text, and its pictures follow the table. `remote_image_as_link`: a picture on the web is a link, because\nloading it would tell its server who reads. `address_as_text`: an address that no link can have here stands\nbehind the text. `diagram_as_code`: a Mermaid diagram is its source, and is not drawn. `script_as_code`: a script or a\nwidget of Trilium is its source, and does not run. `link_in_code`: code has no links, so what one led to stands after\nthe code. `search_as_text`: of a saved\nsearch there is what it asks for. `web_view_as_link` and `rendered_note_as_link`: what the note showed is behind a\nlink. `drawing_as_text`: of a drawing, a mind map or a spreadsheet there are the words that could be found, and the\noriginal as a file. `relation_map_redrawn`: of a relation map there is a diagram that is drawn anew, without the places of its\nnotes, and a list of links; only the list if there are too many. `relation_map_notes_gone`: notes on such a map that the\nexport does not have, which Trilium keeps there when somebody deletes them. `link_unresolved`: a link leads to a note that is not imported, and is text. On a page that was\nthere before it is still a link, to a page that never came or that the importer cannot open.\n`continued_on_subpages`: the note has more blocks than a page can have, and goes on in pages below its own;\nthe count is how many. `page_too_large`: the page has the original as a file, because its text\ndoes not fit, or takes more memory than the server has for it. `files_left_out`: a\npage has at most 2,000 files, none of them larger than this server takes, and the names of the others. `tags_left_out`: a page has at most 100 tags.\n`prefix_left_out`: the text that stood before a title in the tree. `attachment_without_content`,\n`unusable_entry` and `unknown_file`: files that the export does not have, that could not be read from it, or\nthat belong to no note. `damaged_file`: its content turned out to be damaged, and the page has its name.\n\nThe last ones are about an export of Zettel. `people_and_access_left_out`: who made and changed the pages, who could\nopen them, and their public links are never imported. `space_as_page`: a space is a page with its pages below\nit. `mention_as_text`: a mention of somebody is their name. `comment_by_another`: whoever imports a comment has written\nit here, and it begins with the name of who wrote it. `comment_as_own`: the file says that whoever imports it has written\nthat comment, so it has no name before it. `comments_left_out`: a comment that could not be read, or one of more than a\npage can have, or than there is memory for. An export says `damaged_content` also of a page whose text is there, if its\nfile is damaged after that.\n\nAnd these about a folder of Markdown or a vault of Obsidian. `hidden_files`: files that are hidden there, such as the settings\nand the trash of Obsidian, stay out. `properties_as_table`: what stands at the top of a note is a table at the top of its page,\nand `front_matter_as_code`: it cannot be read, and stands there as it was written. `footnote_as_text`, `html_as_text`: these\nstay as they are written. `callout_as_toggle`: a callout that was folded. `picture_moved`: one in a heading or a table comes\nafter that. `picture_as_link`: one inside of bold words or the like. `comment_removed`: a comment that Obsidian shows nobody.\n`comment_unclear`: two signs `%%` can be the beginning and the end of a comment or not, so they stay with all that is between them.\n`picture_version_left_out`: another file for the same picture, such as one for a dark screen.\n`anchor_lost`: a link to a heading leads to its page. `name_guessed`: the ZIP has the name of a file in the letters of an older\nsystem, and it can be another one.\n\nAnd about properties. `people_in_values_left_out`: a value or a filter names somebody, and no file can say who that is here.\nOnly whoever imports it stays, if the file says that it is them. `relations_left_out`: a relation leads to a page that is not\nin the export, or that whoever made it could not open. `property_taken`: the workspace has a property with this name and\nof another kind, so the value or the column stays out. `property_without_database`: the export does not have the database\nthat the property of a value belongs to, so it is a property of the workspace. `option_added`: an existing property has\none more option now. `properties_left_out`: a value, a column, a view or an option that could not be read, one of more\nthan there can be, or an option for a database that whoever imports it may not edit. `view_parts_left_out`: a filter, a sort or the like of a view that names something of these. A report that is ready\nsays `property_taken` and `option_added` as they are at that moment.",
         "enum": [
           "malformed_entry",
           "malformed_children",
@@ -7094,6 +7124,8 @@
           "name_guessed",
           "comment_unclear",
           "picture_version_left_out",
+          "relation_map_redrawn",
+          "relation_map_notes_gone",
           "people_in_values_left_out",
           "relations_left_out",
           "property_taken",
@@ -7116,6 +7148,13 @@
                   "null"
                 ]
               },
+              "details": {
+                "description": "What the warnings are about, as the analysis has found it. Empty once somebody has deleted the record of the import. Of\na very large import only the first few MiB are kept.",
+                "items": {
+                  "$ref": "#/components/schemas/WarningDetails"
+                },
+                "type": "array"
+              },
               "is": {
                 "enum": [
                   "shown"
@@ -7128,6 +7167,7 @@
             },
             "required": [
               "title",
+              "details",
               "is"
             ],
             "type": "object"
@@ -7605,7 +7645,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/Person",
-                    "description": "`null` once that account is deleted."
+                    "description": "`null` if nobody knows."
                   },
                   {
                     "type": "null"
@@ -7816,6 +7856,93 @@
         "maxItems": 20,
         "type": "array"
       },
+      "LastExport": {
+        "description": "What became of the last export that somebody began in a workspace, as far as the server knows: it forgets it when it\nstarts anew.",
+        "oneOf": [
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "never"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "began_at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "state": {
+                "enum": [
+                  "running"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "began_at",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "All of it was sent.",
+            "properties": {
+              "began_at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "ended_at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "state": {
+                "enum": [
+                  "whole"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "began_at",
+              "ended_at",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "What arrived is no archive, and no program opens it.",
+            "properties": {
+              "began_at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "ended_at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "state": {
+                "enum": [
+                  "broke_off"
+                ],
+                "type": "string"
+              },
+              "why": {
+                "$ref": "#/components/schemas/ExportEnd"
+              }
+            },
+            "required": [
+              "began_at",
+              "ended_at",
+              "why",
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "LastGoodBody": {
         "description": "The newest content of a damaged page that can still be read.",
         "properties": {
@@ -7836,6 +7963,30 @@
           "version",
           "at",
           "blocks"
+        ],
+        "type": "object"
+      },
+      "LeftWorkspace": {
+        "description": "A workspace that somebody leaves with their account.",
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/WorkspaceAfter"
+          },
+          "id": {
+            "$ref": "#/components/schemas/WorkspaceId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/WorkspaceName"
+          },
+          "slug": {
+            "$ref": "#/components/schemas/WorkspaceSlug"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "after"
         ],
         "type": "object"
       },
@@ -10027,7 +10178,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -10049,7 +10200,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -10192,7 +10343,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -10207,7 +10358,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -11448,7 +11599,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` when it is not known, or once that account is deleted."
+                "description": "`null` when it is not known."
               },
               {
                 "type": "null"
@@ -11508,7 +11659,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -11523,7 +11674,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -11713,7 +11864,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -12143,7 +12294,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/Person",
-                    "description": "`null` once that account is deleted."
+                    "description": "`null` if nobody knows."
                   },
                   {
                     "type": "null"
@@ -12503,7 +12654,7 @@
         "type": "object"
       },
       "Person": {
-        "description": "A name to show next to something. Never an email address.",
+        "description": "A name to show next to something. Never an email address. Whoever has deleted their account is called `Deleted person`.",
         "properties": {
           "display_name": {
             "$ref": "#/components/schemas/DisplayName"
@@ -13249,6 +13400,53 @@
         ],
         "type": "object"
       },
+      "PublicCell": {
+        "description": "A value in the line of a row.",
+        "properties": {
+          "property_id": {
+            "$ref": "#/components/schemas/PropertyId"
+          },
+          "value": {
+            "$ref": "#/components/schemas/PublicValue"
+          }
+        },
+        "required": [
+          "property_id",
+          "value"
+        ],
+        "type": "object"
+      },
+      "PublicColumn": {
+        "description": "What a column holds and what it is called.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PropertyKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/PropertyName"
+          },
+          "property_id": {
+            "$ref": "#/components/schemas/PropertyId"
+          },
+          "width": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Pixels",
+                "description": "`null` is the usual for its kind."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "property_id",
+          "name",
+          "kind"
+        ],
+        "type": "object"
+      },
       "PublicConsent": {
         "description": "What the caller says to a page that anybody could read afterwards, because of the public link of a page above it. `ask`,\nand nothing at all, refuses that with `would_be_public`. `accept` agrees, for a person: a program cannot.",
         "enum": [
@@ -13635,7 +13833,7 @@
             "type": "object"
           },
           {
-            "description": "A line that is one link to another site, as a card. Where the server has nothing to show on one, or\nshows no previews, such a block is a paragraph with its line, and so is one that shows a player: a visitor\ngets no player.",
+            "description": "A line that is one link to another site, as a card. Where the server has nothing to show on one, or\nshows no previews, such a block is a paragraph with its line.",
             "properties": {
               "href": {
                 "$ref": "#/components/schemas/WebLink"
@@ -13654,6 +13852,36 @@
             "required": [
               "href",
               "shown",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A line that is one link to a video, a map or music of another site, which is shown in a frame of that site once the\nvisitor asks for it, and not before. On a server that shows none, such a block is a paragraph with its line.",
+            "properties": {
+              "href": {
+                "$ref": "#/components/schemas/WebLink"
+              },
+              "picture": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileId",
+                    "description": "What stands there until then, to download like one of `files`. It is not in that list."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "enum": [
+                  "embed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "href",
               "type"
             ],
             "type": "object"
@@ -13699,6 +13927,38 @@
             "type": "object"
           }
         ]
+      },
+      "PublicDatabase": {
+        "description": "A database, for a visitor. Its rows are asked for by themselves, for one of its views.",
+        "properties": {
+          "views": {
+            "description": "In their order. There is one at least.",
+            "items": {
+              "$ref": "#/components/schemas/PublicView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "views"
+        ],
+        "type": "object"
+      },
+      "PublicGrouping": {
+        "description": "By what rows are in groups, which need be no column that the view shows.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PropertyKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/PropertyName"
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "type": "object"
       },
       "PublicInline": {
         "description": "A piece of a line of text, for a visitor.",
@@ -13822,7 +14082,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -13866,14 +14126,6 @@
         "format": "moment-or-never",
         "type": "string"
       },
-      "PublicLinkEnding": {
-        "description": "Whether the reader may end a public link.",
-        "enum": [
-          "allowed",
-          "takes_full_access"
-        ],
-        "type": "string"
-      },
       "PublicLinkId": {
         "description": "A public link (not its secret).",
         "format": "id",
@@ -13899,9 +14151,6 @@
         "oneOf": [
           {
             "properties": {
-              "ending": {
-                "$ref": "#/components/schemas/PublicLinkEnding"
-              },
               "icon": {
                 "oneOf": [
                   {
@@ -13928,7 +14177,6 @@
             "required": [
               "page_id",
               "title",
-              "ending",
               "kind"
             ],
             "type": "object"
@@ -14227,6 +14475,38 @@
           }
         ]
       },
+      "PublicNamedValue": {
+        "description": "A value with the name of its column.",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/PropertyName"
+          },
+          "value": {
+            "$ref": "#/components/schemas/PublicValue"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
+      "PublicOption": {
+        "description": "One of the options of a select, or a tag.",
+        "properties": {
+          "color": {
+            "$ref": "#/components/schemas/BlockColor"
+          },
+          "name": {
+            "$ref": "#/components/schemas/OptionName"
+          }
+        },
+        "required": [
+          "name",
+          "color"
+        ],
+        "type": "object"
+      },
       "PublicPage": {
         "description": "A page as a visitor reads it: the text as it was some seconds after the last edit.",
         "properties": {
@@ -14236,6 +14516,17 @@
               "$ref": "#/components/schemas/PublicBlock"
             },
             "type": "array"
+          },
+          "database": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PublicDatabase",
+                "description": "What a database is made of, for a link that shows that. `null` for any other page, and with any other link."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "files": {
             "description": "The pictures and files in the text, each once.",
@@ -14271,6 +14562,13 @@
           "shows": {
             "$ref": "#/components/schemas/PublicReach",
             "description": "Whether the link shows pages below. With `page` there is no use in asking for them."
+          },
+          "values": {
+            "description": "What a row has in the columns of its database, in their order. Empty unless the link shows values, and the database too.",
+            "items": {
+              "$ref": "#/components/schemas/PublicNamedValue"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -14280,7 +14578,8 @@
           "blocks",
           "linked",
           "people",
-          "files"
+          "files",
+          "values"
         ],
         "type": "object"
       },
@@ -14323,6 +14622,9 @@
               }
             ]
           },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
           "page_id": {
             "$ref": "#/components/schemas/PageId"
           },
@@ -14332,7 +14634,8 @@
         },
         "required": [
           "page_id",
-          "title"
+          "title",
+          "kind"
         ],
         "type": "object"
       },
@@ -14340,9 +14643,138 @@
         "description": "Which pages a public link shows. Of the pages below only those that are shared like the page, or with more\npeople. A restricted one is not shown, nor is anything below that.\n\nThey are in order: the later one shows more.",
         "enum": [
           "page",
-          "page_and_below"
+          "page_and_below",
+          "page_below_and_values"
         ],
         "type": "string"
+      },
+      "PublicRow": {
+        "description": "A row: its page, and its values in the columns that the view shows.",
+        "properties": {
+          "group": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GroupKey",
+                "description": "The group that it is under here. `null` if the rows are in no groups."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "page_id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          },
+          "values": {
+            "description": "Without those that have none.",
+            "items": {
+              "$ref": "#/components/schemas/PublicCell"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "page_id",
+          "title",
+          "kind",
+          "values"
+        ],
+        "type": "object"
+      },
+      "PublicRowList": {
+        "description": "Rows of a database that a public link shows, as one of its views has them. In groups, the first 10 of each of the first 20\ngroups, one group after the other.",
+        "properties": {
+          "count": {
+            "description": "How many rows the view has in all, of those that the link shows.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "groups": {
+            "description": "Every group with a row. Empty if the rows are in no groups, or if one group was asked for.",
+            "items": {
+              "$ref": "#/components/schemas/PublicRowsGroup"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicRow"
+            },
+            "type": "array"
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "count",
+          "groups",
+          "items"
+        ],
+        "type": "object"
+      },
+      "PublicRowsGroup": {
+        "description": "The rows of one option, of one person, or that are ticked.",
+        "properties": {
+          "count": {
+            "description": "How many rows it has that the link shows.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "group": {
+            "$ref": "#/components/schemas/GroupKey",
+            "description": "`none`, `true`, `false`, or what stands for an option or a person: good for asking this list and for nothing else."
+          },
+          "name": {
+            "description": "What the option or the person is called. `null` for a checkbox, for rows without a value, and for people who are not in\nthe workspace.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "Where the group goes on: send it as `after`, together with this `group`. `null` if all of its rows are here, and for a\ngroup of which none are: ask for that `group` alone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "group",
+          "count"
+        ],
+        "type": "object"
       },
       "PublicTableCell": {
         "properties": {
@@ -14381,6 +14813,274 @@
         },
         "required": [
           "cells"
+        ],
+        "type": "object"
+      },
+      "PublicValue": {
+        "description": "What a page has of a property, for a visitor.",
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "number"
+                ],
+                "type": "string"
+              },
+              "number": {
+                "$ref": "#/components/schemas/CellNumber"
+              }
+            },
+            "required": [
+              "number",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "checkbox"
+                ],
+                "type": "string"
+              },
+              "ticked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ticked",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "day": {
+                "$ref": "#/components/schemas/Day"
+              },
+              "kind": {
+                "enum": [
+                  "date"
+                ],
+                "type": "string"
+              },
+              "last_day": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Day"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "day",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "select"
+                ],
+                "type": "string"
+              },
+              "option": {
+                "$ref": "#/components/schemas/PublicOption"
+              }
+            },
+            "required": [
+              "option",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "multi_select"
+                ],
+                "type": "string"
+              },
+              "options": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicOption"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "options",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The tags of this page and no others: whoever made them a column wants them seen there.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tags"
+                ],
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicOption"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "tags",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The names of people, as the text of a page has them. `null` for somebody who is not in the workspace.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "person"
+                ],
+                "type": "string"
+              },
+              "people": {
+                "items": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DisplayName"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "people",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Those pages that the link shows. Nothing says whether there are others: with no such page there is no value.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "relation"
+                ],
+                "type": "string"
+              },
+              "pages": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicPageRef"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "pages",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Never an address on this server, which would lead a visitor nowhere.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "url"
+                ],
+                "type": "string"
+              },
+              "url": {
+                "$ref": "#/components/schemas/LinkHref"
+              }
+            },
+            "required": [
+              "url",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PublicView": {
+        "description": "A view that the people of the workspace have saved.",
+        "properties": {
+          "columns": {
+            "description": "Those that it shows, in its order.",
+            "items": {
+              "$ref": "#/components/schemas/PublicColumn"
+            },
+            "type": "array"
+          },
+          "group_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PublicGrouping",
+                "description": "The one by which its rows are in groups."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/ViewId"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/ViewLayout"
+          },
+          "name": {
+            "$ref": "#/components/schemas/ViewName"
+          },
+          "title_width": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Pixels",
+                "description": "How wide it shows the title. `null` is the usual."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "layout",
+          "columns"
         ],
         "type": "object"
       },
@@ -14609,6 +15309,10 @@
           "id": {
             "$ref": "#/components/schemas/PageId"
           },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind",
+            "description": "Whether it is a database."
+          },
           "state": {
             "$ref": "#/components/schemas/RelatedState"
           },
@@ -14619,6 +15323,7 @@
         "required": [
           "id",
           "title",
+          "kind",
           "state"
         ],
         "type": "object"
@@ -14728,6 +15433,14 @@
         "minLength": 64,
         "type": "string"
       },
+      "RestoreLoss": {
+        "description": "Something of an older version that the page cannot have again. The text that it was about is there.\n\n- `comment`: where a comment was whose thread is gone.\n- `unknown_block`: a block that this version of the server does not know, and that the page does not have any more. Its\n  text is a paragraph now.",
+        "enum": [
+          "comment",
+          "unknown_block"
+        ],
+        "type": "string"
+      },
       "RestorePlace": {
         "description": "What it takes to get a page out of the trash. `original`: it can go back to where it was. `choose`: the\npage above it is in the trash or gone, so it needs a new place. `not_allowed`: the reader may not\nchange the page.",
         "enum": [
@@ -14751,9 +15464,9 @@
             ]
           },
           "lost": {
-            "description": "What could not be brought back: `comment`, or `unknown_block`, whose text is a paragraph now.",
+            "description": "What could not be brought back.",
             "items": {
-              "$ref": "#/components/schemas/MarkdownLoss"
+              "$ref": "#/components/schemas/RestoreLoss"
             },
             "type": "array"
           },
@@ -14808,7 +15521,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -14993,7 +15706,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -15008,7 +15721,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -15401,7 +16114,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/DisplayName",
-                "description": "Who made the secret. `null` once that account is deleted."
+                "description": "Who made the secret. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -15698,7 +16411,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -17451,7 +18164,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/DisplayName",
-                "description": "`null` if the account is gone."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -18532,7 +19245,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -18552,6 +19265,9 @@
           "id": {
             "$ref": "#/components/schemas/PageId"
           },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
           "level": {
             "$ref": "#/components/schemas/AccessLevel"
           },
@@ -18565,6 +19281,7 @@
         "required": [
           "id",
           "title",
+          "kind",
           "at",
           "level",
           "restore"
@@ -19245,6 +19962,52 @@
         ],
         "type": "object"
       },
+      "WarningDetails": {
+        "description": "What the warnings of one kind about a note are about. It is there for `link_removed`, `missing_image`, `missing_attachment`,\n`comment_removed`, `link_unresolved` and `address_as_text`.",
+        "properties": {
+          "more": {
+            "description": "How many of those that `warnings` counts are not among the texts: there were too many, or nothing says what they are about.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "texts": {
+            "description": "At most 20, each of at most 200 characters. They come out of the file that was imported: show them as text, and never as\nsomething that can be followed.",
+            "items": {
+              "$ref": "#/components/schemas/WarningText"
+            },
+            "type": "array"
+          },
+          "warning": {
+            "$ref": "#/components/schemas/ImportWarning"
+          }
+        },
+        "required": [
+          "warning",
+          "texts",
+          "more"
+        ],
+        "type": "object"
+      },
+      "WarningText": {
+        "description": "An address, the name of a file or the beginning of a text.",
+        "properties": {
+          "count": {
+            "description": "How often there is a reason for the warning with this one.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "count"
+        ],
+        "type": "object"
+      },
       "WarningTotal": {
         "description": "The same for many notes.",
         "properties": {
@@ -19276,6 +20039,15 @@
         "format": "web-address",
         "maxLength": 2048,
         "minLength": 1,
+        "type": "string"
+      },
+      "WorkspaceAfter": {
+        "description": "What becomes of a workspace when somebody in it deletes their account.\n\n- `stays`: it goes on without them. Their private pages there go to the trash, and are gone for good after 30 days.\n- `goes`: nobody else is in it. Nobody can open it any more, and it is gone for good after 30 days.\n- `needs_owner`: others are in it, and nobody else owns it. The account cannot be deleted before somebody does.",
+        "enum": [
+          "stays",
+          "goes",
+          "needs_owner"
+        ],
         "type": "string"
       },
       "WorkspaceEvent": {
@@ -20975,6 +21747,68 @@
       }
     },
     "/api/admin/users/{user_id}": {
+      "delete": {
+        "description": "Nobody can take it back: `PATCH /api/admin/users/{user_id}` with `disable` can be undone. What becomes of their pages is\nsaid at `DELETE /api/me`.\n\n`conflict`: this is your own account. `last_owner`: they are the only owner of a workspace that others are in. Somebody\nthere has to be made an owner first. `last_admin`: this server would have no admin.",
+        "operationId": "delete_account",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The account is deleted"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes the account of somebody else, for good.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-effect": "destroy",
+        "x-token": "none"
+      },
       "patch": {
         "description": "Neither a role that ends nor a disabled account disconnects it from its\nsign-in provider: after a break-in, only a password reset does, or the person.\nDisabling signs it out everywhere and stops its API tokens. A change of the\nrole also takes back what the provider's group gave, until the next sign-in\nthere, or for a few minutes if the server asks the provider again. `last_admin`: no enabled admin would be left, not counting those who are\none only through the provider. `conflict`: nobody can disable themselves or\nmake themselves an admin.",
         "operationId": "change_account",
@@ -21055,6 +21889,64 @@
         ],
         "x-audience": "instance_admin",
         "x-effect": "share",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/users/{user_id}/deletion": {
+      "get": {
+        "description": "Workspaces that go on without the person are left out.",
+        "operationId": "get_account_deletion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDeletion"
+                }
+              }
+            },
+            "description": "The workspaces that would go or need another owner"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "What stands in the way of deleting an account, and what would go with it.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
         "x-token": "none"
       }
     },
@@ -22245,6 +23137,60 @@
       }
     },
     "/api/me": {
+      "delete": {
+        "description": "Every session, API token and public link of it ends at once, and so does its connection to a sign-in provider. Its email\naddress can have a new account. What you wrote in shared spaces stays, and is by a deleted person from then on. Your\nprivate pages go to the trash, but for those that you shared with somebody, and are gone for good after 30 days, as is a\nworkspace that nobody else is in.\n\n`reauthenticate`: this session is older than 15 minutes. `last_owner`: you are the only owner of a workspace that others\nare in. Make somebody else an owner there first. `last_admin`: this server would have no admin.",
+        "operationId": "delete_own_account",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The account is deleted"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes your account, for good.",
+        "tags": [
+          "me"
+        ],
+        "x-audience": "session",
+        "x-effect": "destroy",
+        "x-token": "none"
+      },
       "patch": {
         "operationId": "change_profile",
         "parameters": [
@@ -22316,6 +23262,53 @@
         ],
         "x-audience": "session",
         "x-effect": "change",
+        "x-token": "none"
+      }
+    },
+    "/api/me/deletion": {
+      "get": {
+        "operationId": "get_own_deletion",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDeletion"
+                }
+              }
+            },
+            "description": "Each workspace that you are in"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "What becomes of your workspaces if you delete your account now.",
+        "tags": [
+          "me"
+        ],
+        "x-audience": "session",
         "x-token": "none"
       }
     },
@@ -23125,6 +24118,121 @@
           }
         },
         "summary": "Downloads a file that is in the text of a page that a public link shows, or a part of it.",
+        "tags": [
+          "public"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/shared/{secret}/pages/{page_id}/rows": {
+      "get": {
+        "description": "For a link with `page_below_and_values`: the columns and the views come with the page. In groups, the answer has the first 10\nrows of each of the first 20 groups, and each goes on by itself. Nothing says whether there are rows, or groups, that the link\ndoes not show. `not_found` as for the page itself, for a page that is no database, for any other link, and for an `after` that is\nnot in the list any more. `link_invalid` as for the link itself.",
+        "operationId": "list_public_rows",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "secret",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkSecret"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "One of the views of the database",
+            "in": "query",
+            "name": "view_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ViewId"
+            }
+          },
+          {
+            "description": "Only the rows of this group, as an answer has named it",
+            "in": "query",
+            "name": "group",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/GroupKey"
+            }
+          },
+          {
+            "description": "The day that the filters of the view mean by `today`, for whoever asks. Left out, it is the day in UTC",
+            "in": "query",
+            "name": "today",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Day"
+            }
+          },
+          {
+            "description": "The `next` of the answer before",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "1 to 200 items; 100 by default",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 200,
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicRowList"
+                }
+              }
+            },
+            "description": "One part of the rows"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the rows of a database that a public link shows, as one of its views has them.",
         "tags": [
           "public"
         ],
@@ -25821,6 +26929,65 @@
         "x-token": "read"
       }
     },
+    "/api/workspaces/{workspace_id}/export/state": {
+      "get": {
+        "description": "A download that breaks off cannot say why, so ask here. `state` is `never`, `running`, `whole` or `broke_off`, and `why`\nsays it of the last: `not_taken` if the connection was closed from the other side, or took less than 16 KiB a second.\nA token is told of the exports that were begun with it, and nobody of those of others. The server forgets it when it\nstarts anew, and an export that ran then broke off.",
+        "operationId": "get_export_state",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LastExport"
+                }
+              }
+            },
+            "description": "What became of it"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Says what became of the last export that the caller began in this workspace, and why it broke off if it did.",
+        "tags": [
+          "exports"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-token": "read"
+      }
+    },
     "/api/workspaces/{workspace_id}/favorites": {
       "get": {
         "description": "A page that they cannot see any more, or that is in the trash, is left out.",
@@ -26669,7 +27836,7 @@
     },
     "/api/workspaces/{workspace_id}/imports/{import_id}/items": {
       "get": {
-        "description": "One of somebody else is `not_found`, unless the caller is an admin, who does not see which notes they are.",
+        "description": "One of somebody else is `not_found`, unless the caller is an admin, who does not see which notes they are.\nWith some warnings a note says what they are about, in `details`: the address of a link, the name of a picture, the\nbeginning of a comment. It is text from the export, and is gone with `delete_import_record`.",
         "operationId": "list_import_items",
         "parameters": [
           {
@@ -26840,7 +28007,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Deletes what is kept of the export with an import that is over: what Trilium says of each note, without its content.",
+        "summary": "Deletes what is kept of the export with an import that is over: what Trilium says of each note, without its content, and what\nthe warnings of the report are about.",
         "tags": [
           "imports"
         ],
@@ -31581,7 +32748,7 @@
         "x-token": "none"
       },
       "post": {
-        "description": "With `page_and_below` also the pages below it, but for restricted ones and what is below those. Visitors\ncan change nothing. The link works for as long as the caller has full access to the page. A page has 20\nlinks at most. `forbidden`: public links are turned off. `conflict`: the page has 20. `page_trashed`: the\npage is in the trash.",
+        "description": "With `page_and_below` also the pages below it, but for restricted ones and what is below those, and with\n`page_below_and_values` the columns and the values of the databases among them too. Visitors can change nothing. The link works for as long as the caller has full access to the page. A page has 20\nlinks at most. `forbidden`: public links are turned off. `conflict`: the page has 20. `page_trashed`: the\npage is in the trash.",
         "operationId": "create_public_link",
         "parameters": [
           {
@@ -35291,6 +36458,78 @@
           }
         },
         "summary": "Sets whether the workspace has public links at all.",
+        "tags": [
+          "workspaces"
+        ],
+        "x-audience": "workspace_admin",
+        "x-effect": "share",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/public-links/{link_id}": {
+      "delete": {
+        "description": "An admin needs no access to its page for that, and hears nothing about the page. It is done as well if there is no such link.\nThe other links of the page go on.",
+        "operationId": "end_public_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "There is no such link"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Ends one public link of the workspace, at once.",
         "tags": [
           "workspaces"
         ],

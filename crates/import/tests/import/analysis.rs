@@ -25,7 +25,7 @@ fn garden() -> Result<zettel_import::Export<crate::support::Reader>> {
     let mut drawing = note(
         "drawing",
         "Drawing",
-        "relationMap",
+        "noteMap",
         "application/json",
         "Drawing.json",
     );
@@ -47,7 +47,7 @@ fn garden() -> Result<zettel_import::Export<crate::support::Reader>> {
     board["children"] = json!([
         {"isClone": true, "noteId": "plants", "title": "Plants", "prefix": "see", "type": "text",
          "dataFileName": "Plants.clone.html"},
-        {"isClone": true, "noteId": "drawing", "title": "Drawing", "type": "relationMap",
+        {"isClone": true, "noteId": "drawing", "title": "Drawing", "type": "noteMap",
          "dataFileName": "Drawing.clone.html"}
     ]);
     let mut markdown = note("markdown", "Markdown", "text", "text/html", "Markdown.md");

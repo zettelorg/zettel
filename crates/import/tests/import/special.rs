@@ -12,7 +12,7 @@ fn special(kind: &str, content: &str, attributes: Value) -> Result<ConvertedNote
         {"noteId": "odd", "title": "Odd", "type": kind, "mime": "", "dataFileName": "odd.json",
          "attributes": attributes},
         {"noteId": "text", "title": "Text", "type": "text", "dataFileName": "text.html"},
-        {"noteId": "map", "title": "Map", "type": "relationMap", "dataFileName": "map.json"},
+        {"noteId": "map", "title": "Map", "type": "noteMap", "dataFileName": "map.json"},
     ]);
     let files: [(&str, &[u8]); 3] = [
         ("odd.json", content.as_bytes()),
@@ -223,14 +223,7 @@ fn drawings_have_their_words_and_the_original() -> Result<()> {
 
 #[test]
 fn what_has_nothing_to_read_is_still_skipped() -> Result<()> {
-    for kind in [
-        "relationMap",
-        "noteMap",
-        "launcher",
-        "doc",
-        "contentWidget",
-        "hologram",
-    ] {
+    for kind in ["noteMap", "launcher", "doc", "contentWidget", "hologram"] {
         let tree = json!([{"noteId": "a", "title": "A", "type": kind, "dataFileName": "a.json"}]);
         let outcomes = all(&mut export(&tree, &[("a.json", b"{}")])?)?;
         assert!(outcomes[0].1.is_err(), "{kind}");

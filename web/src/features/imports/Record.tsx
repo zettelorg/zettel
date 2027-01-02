@@ -29,9 +29,10 @@ export function Record({ shown, mib }: RecordProps) {
       ) : (
         <>
           <Prose>
-            An export of Trilium says more about a note than a page can show yet, such as labels
-            with a value and relations. Zettel keeps that, so that it can become properties of the
-            pages later. It takes up {many(mib, "MiB", "MiB")} of the workspace.
+            Zettel keeps the addresses and texts that the report names, for you alone. An export of
+            Trilium also says more about a note than a page can show yet, such as labels with a
+            value and relations: these are kept so that they can become properties of the pages
+            later. All of it takes up {many(mib, "MiB", "MiB")} of the workspace.
           </Prose>
           <div>
             <Button onClick={() => setAsking(true)}>Delete what is kept…</Button>
@@ -42,7 +43,7 @@ export function Record({ shown, mib }: RecordProps) {
         <Confirm
           tone="danger"
           title="Delete what is kept of this export?"
-          description="The pages stay as they are. Labels with a value and relations cannot become properties later any more, unless you upload the export again."
+          description="The pages stay as they are. The report does not name addresses and texts any more, and labels with a value and relations of Trilium cannot become properties later, unless you upload the export again."
           confirmLabel="Delete"
           change={drop}
           input={shown}

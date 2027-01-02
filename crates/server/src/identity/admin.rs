@@ -5,8 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    AdminUser, AdminUserList, AuditPage, CopyableLink, PartOf, ResetToken, SecretUrl, UpdateUser,
-    UserId,
+    AccountDeletion, AdminUser, AdminUserList, AuditPage, CopyableLink, PartOf, ResetToken,
+    SecretUrl, UpdateUser, UserId,
 };
 use zettel_db::{ResetIssuer, SecretHash};
 
@@ -76,6 +76,64 @@ pub(crate) async fn change_account(
     let policy = state.config().password_sign_in;
     let changed = state.db().change_user(&admin, user_id, change, policy);
     Ok(Json(changed.await?))
+}
+
+/// What stands in the way of deleting an account, and what would go with it.
+///
+/// Workspaces that go on without the person are left out.
+#[utoipa::path(
+    get,
+    path = "/api/admin/users/{user_id}/deletion",
+    tag = "admin",
+    extensions(("x-audience" = json!("instance_admin")), ("x-token" = json!("none"))),
+    params(
+        ("user_id" = UserId, Path),
+    ),
+    responses(
+        (status = 200, description = "The workspaces that would go or need another owner", body = AccountDeletion),
+        Refusals,
+    )
+)]
+pub(crate) async fn get_account_deletion(
+    State(state): State<AppState>,
+    AsInstanceAdmin(admin): AsInstanceAdmin,
+    PathParams(UserPath { user_id }): PathParams<UserPath>,
+) -> Result<Json<AccountDeletion>, AppError> {
+    Ok(Json(state.db().deletion_of(&admin, user_id).await?))
+}
+
+/// Deletes the account of somebody else, for good.
+///
+/// Nobody can take it back: `PATCH /api/admin/users/{user_id}` with `disable` can be undone. What becomes of their pages is
+/// said at `DELETE /api/me`.
+///
+/// `conflict`: this is your own account. `last_owner`: they are the only owner of a workspace that others are in. Somebody
+/// there has to be made an owner first. `last_admin`: this server would have no admin.
+#[utoipa::path(
+    delete,
+    path = "/api/admin/users/{user_id}",
+    tag = "admin",
+    extensions(
+        ("x-audience" = json!("instance_admin")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("destroy")),
+    ),
+    params(
+        ("user_id" = UserId, Path),
+    ),
+    responses(
+        (status = 204, description = "The account is deleted"),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn delete_account(
+    State(state): State<AppState>,
+    AsInstanceAdmin(admin): AsInstanceAdmin,
+    PathParams(UserPath { user_id }): PathParams<UserPath>,
+) -> Result<StatusCode, AppError> {
+    state.db().delete_user(&admin, user_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Makes a link with which its holder sets a new password for the account.

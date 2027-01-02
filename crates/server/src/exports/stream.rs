@@ -11,11 +11,12 @@ use axum::body::Body;
 use bytes::Bytes;
 use futures_util::stream::{self, BoxStream, StreamExt as _};
 use tokio::time::Instant;
-use zettel_api::{ApiErrorCode, WorkspaceRole};
+use zettel_api::{ApiErrorCode, ExportEnd, WorkspaceRole};
 use zettel_db::files::ByteRange;
 use zettel_db::{DbError, PageAccess, PagePlace, Refusal, Scope};
 use zettel_export::{Archive, Closing, FilePlace, Place};
 
+use super::last::Record;
 use super::page::{self, Read};
 use super::room::{Kept, Turn};
 use super::threads::{Threads, Whole};
@@ -59,6 +60,8 @@ pub(super) struct Export {
     ready: VecDeque<Bytes>,
     /// The memory for what was made of the page, until the last of it is taken.
     claim: Option<Claim>,
+    /// It says what became of this export before the next one of its account has the turn.
+    record: Record,
     /// Until all of it was given out, or nobody wants it any more.
     _turn: Turn,
 }
@@ -83,7 +86,38 @@ struct Files {
     open: Option<BoxStream<'static, Result<Bytes, DbError>>>,
 }
 
-/// Why an export ended before its end.
+/// An export that ends before its end.
+#[derive(Debug)]
+struct Early {
+    error: AppError,
+    /// What its reader is told, where that is known from more than the error.
+    why: Option<ExportEnd>,
+}
+
+impl From<AppError> for Early {
+    fn from(error: AppError) -> Self {
+        Self { error, why: None }
+    }
+}
+
+impl Early {
+    fn because(why: ExportEnd) -> impl FnOnce(AppError) -> Self {
+        let why = Some(why);
+        move |error| Self { error, why }
+    }
+}
+
+/// What an error says of itself. What is wrong here is for the log of the server, and not for its readers.
+fn why_of(code: ApiErrorCode) -> ExportEnd {
+    use ApiErrorCode::{Forbidden, NotFound, PageTrashed, Unauthenticated};
+    if matches!(code, Unauthenticated | Forbidden | NotFound | PageTrashed) {
+        ExportEnd::NotAllowed
+    } else {
+        ExportEnd::ServerFault
+    }
+}
+
+/// What the connection of an export that ended early is closed with.
 #[derive(Debug, thiserror::Error)]
 #[error("the export ended early: {0:?}")]
 struct Ended(ApiErrorCode);
@@ -97,6 +131,7 @@ impl Export {
         (kept, turn): (Kept, Turn),
     ) -> Self {
         Self {
+            record: state.exports().last().begin(&scope),
             state: state.clone(),
             began_as: scope.acting_role(),
             scope,
@@ -119,19 +154,24 @@ impl Export {
     pub(super) fn body(self) -> Body {
         Body::from_stream(stream::try_unfold(self, |mut export| async move {
             match export.next().await {
-                Ok(piece) => Ok(piece.map(|piece| (piece, export))),
-                Err(error) => {
-                    let why = error.to_string();
+                Ok(Some(piece)) => Ok(Some((piece, export))),
+                Ok(None) => {
+                    export.record.whole();
+                    Ok(None)
+                }
+                Err(Early { error, why }) => {
+                    let said = error.to_string();
                     // Whatever is wrong with the server is in the log by this.
                     let code = ApiError::from(error).code();
-                    tracing::warn!(?code, why, "an export ended early");
+                    export.record.broke_off(why.unwrap_or_else(|| why_of(code)));
+                    tracing::warn!(?code, why = said, "an export ended early");
                     Err(Ended(code))
                 }
             }
         }))
     }
 
-    async fn next(&mut self) -> Result<Option<Bytes>, AppError> {
+    async fn next(&mut self) -> Result<Option<Bytes>, Early> {
         loop {
             // First: a reader who paused gets nothing that was made for them before.
             self.look_again().await?;
@@ -146,24 +186,28 @@ impl Export {
                 Step::Closing => self.close().await?,
                 Step::Done => return Ok(None),
             }
-            self.gather().await?;
+            let held = self.gather()?;
+            let kept = self.kept.grow_to(held).await;
+            kept.map_err(Early::because(ExportEnd::NotEnoughMemory))?;
         }
     }
 
     /// Fails if the server stops or the export has taken too long, and now and then asks who reads, as
     /// [`Export::look`] does.
-    async fn look_again(&mut self) -> Result<(), AppError> {
+    async fn look_again(&mut self) -> Result<(), Early> {
         if self.state.shutdown().is_cancelled() {
             let message = "the server is stopping";
-            return Err(AppError::refused(ApiErrorCode::Unavailable, message));
+            let error = AppError::refused(ApiErrorCode::Unavailable, message);
+            return Err(Early::because(ExportEnd::ServerStopped)(error));
         }
         if self.began.elapsed() >= self.longest {
-            return Err(AppError::refused(ApiErrorCode::RateLimited, TOOK_TOO_LONG));
+            let error = AppError::refused(ApiErrorCode::RateLimited, TOOK_TOO_LONG);
+            return Err(Early::because(ExportEnd::TookTooLong)(error));
         }
         if self.looked.elapsed() < self.look_again {
             return Ok(());
         }
-        self.look().await
+        Ok(self.look().await?)
     }
 
     /// Fails if what they came in with is not good any more, if they are no member any more or less of one,
@@ -323,8 +367,8 @@ impl Export {
         Ok(())
     }
 
-    /// Takes what the archive has made, in pieces, and counts what it keeps.
-    async fn gather(&mut self) -> Result<(), AppError> {
+    /// Takes what the archive has made, in pieces, and says how much it keeps.
+    fn gather(&mut self) -> Result<usize, AppError> {
         let archive = self.archive.as_mut().ok_or_else(lost)?;
         loop {
             let mut made = Bytes::from(archive.take());
@@ -337,8 +381,7 @@ impl Export {
             self.ready.push_back(made);
         }
         // The directory grows with every file as well, which the plan knew nothing of.
-        let held = archive.held();
-        self.kept.grow_to(held).await
+        Ok(archive.held())
     }
 }
 

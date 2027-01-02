@@ -2,18 +2,15 @@ import { Link } from "@tanstack/react-router";
 import { useRef } from "react";
 
 import { errorMessage } from "@/api/errors";
-import type { ImportId, ImportItem, PageId, SkipCount } from "@/api/types";
+import type { ImportId, ImportItem, ImportWarning, PageId, SkipCount } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { pageRef, UNTITLED } from "@/features/tree";
 import { showMore } from "@/lib/more-rows";
 import { Button, FormError, Skeleton } from "@/ui";
 
 import { counted, many } from "./numbers";
-import { useItems } from "./use-import";
+import { useItems, type WhichItems } from "./use-import";
 import { skipWords, typeName } from "./note-words";
-
-/** The states of a note that the screens list one by one. */
-export type Listed = "skipped" | "failed";
 
 /** An admin sees that somebody imports a note, and not which. */
 const titleOf = ({ note }: ImportItem): string | null => (note.is === "shown" ? note.title : null);
@@ -37,20 +34,51 @@ function PageLink({ page, item }: { page: PageId; item: ImportItem }) {
   );
 }
 
+/**
+ * What a warning about this note is about: addresses, names of files and pieces of its text. They
+ * come out of a file that anybody can have made, so they are text, and nothing that one can press.
+ */
+function Details({ item, warning }: { item: ImportItem; warning: ImportWarning }) {
+  const all = item.note.is === "shown" ? item.note.details : [];
+  const about = all.find((details) => details.warning === warning);
+  if (about === undefined || about.texts.length === 0) return null;
+  return (
+    <ul className="mt-1 flex flex-col gap-0.5 text-sm text-ink-muted">
+      {about.texts.map(({ text, count }) => (
+        <li key={text}>
+          <bdi className="wrap-anywhere">{text}</bdi>
+          {count > 1 && <span className="tabular-nums"> ({counted(count)}×)</span>}
+        </li>
+      ))}
+      {about.more > 0 && <li>and {counted(about.more)} more</li>}
+    </ul>
+  );
+}
+
 /** One note, with what the list is there to say about it. */
-function Row({ item }: { item: ImportItem }) {
-  const { state } = item;
+function Row({ item, which }: { item: ImportItem; which: WhichItems }) {
+  const { state, note } = item;
+  const warning = "warning" in which ? which.warning : null;
+  const times = item.warnings.find((told) => told.warning === warning)?.count ?? 0;
+  const page = "page_id" in state ? state.page_id : null;
   return (
     // It takes the focus when it is the first of a part that was asked for.
     <li tabIndex={-1} className="py-2 text-base outline-offset-2">
       <span className="flex flex-wrap items-baseline gap-x-2">
-        {state.is === "failed" && titleOf(item) !== null ? (
-          <PageLink page={state.page_id} item={item} />
+        {page !== null && titleOf(item) !== null ? (
+          <PageLink page={page} item={item} />
         ) : (
           <Title item={item} />
         )}
         <span className="text-sm text-ink-muted">{typeName(item.note_type)}</span>
+        {warning !== null && note.is === "shown" && note.above !== null && (
+          <span className="text-sm text-ink-muted">
+            below <bdi className="wrap-anywhere">{note.above === "" ? UNTITLED : note.above}</bdi>
+          </span>
+        )}
+        {times > 1 && <span className="ms-auto text-sm tabular-nums">{counted(times)}×</span>}
       </span>
+      {warning !== null && <Details item={item} warning={warning} />}
       {state.is === "skipped" && (
         <span className="block text-sm text-pretty text-ink-muted">{skipWords[state.reason]}</span>
       )}
@@ -83,18 +111,19 @@ export function Reasons({ counts }: { counts: readonly SkipCount[] }) {
 
 export interface ItemsProps {
   of: ImportId;
-  state: Listed;
+  /** Those in one state, or those that a line of the report is about. */
+  which: WhichItems;
   /** What the list holds, for whoever cannot see it: "Notes that are left out". */
   label: string;
 }
 
 /**
- * The notes of an import that are in one state, in the order of the export, each with its title
+ * Some notes of an import, in the order of the export, each with its title
  * and its type. They come five hundred at a time, and the rest on request.
  */
-export function Items({ of, state, label }: ItemsProps) {
+export function Items({ of, which, label }: ItemsProps) {
   const list = useRef<HTMLUListElement>(null);
-  const items = useItems(of, state, true);
+  const items = useItems(of, which);
   if (items.data === undefined) {
     if (items.error !== null) {
       return (
@@ -128,7 +157,7 @@ export function Items({ of, state, label }: ItemsProps) {
         className="max-w-[36rem] divide-y divide-line border-y border-line"
       >
         {all.map((item) => (
-          <Row key={item.ordinal} item={item} />
+          <Row key={item.ordinal} item={item} which={which} />
         ))}
       </ul>
       {failed !== null && (

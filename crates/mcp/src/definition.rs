@@ -21,9 +21,10 @@ pub(crate) fn listed(tools: &Tools, caller: &Caller, options: Options) -> Vec<De
 
 /// What the tools are about that no list has, by the group of their routes: few conversations need them, and every
 /// other tool is easier to choose without them. `find_tools` knows them, and the tools that run others run them.
-const ONLY_FOUND: [&str; 7] = [
+const ONLY_FOUND: [&str; 8] = [
     "audit",
     "databases",
+    "exports",
     "invites",
     "previews",
     "properties",

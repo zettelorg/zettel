@@ -7,13 +7,12 @@
 //! No id in such a text is one of ours. An address `zettel:page/…` in it is an odd address, and leads nowhere.
 
 mod callout;
+mod changes;
 mod comments;
 mod decorate;
 mod events;
 mod glance;
 mod html;
-
-use std::collections::BTreeMap;
 
 use pulldown_cmark::{Options, Parser, TextMergeWithOffset};
 use zettel_api::{Block, BlockContent, FileId, ImageWidth, Inline, PageId};
@@ -22,6 +21,7 @@ use self::events::Reader;
 use super::inline::State;
 use super::parse::{Builder, ParseError, Parsed, definitions};
 use super::{Losses, Names, Reading};
+pub use changes::{Changes, Told};
 pub use glance::{Glance, glance};
 
 /// How wide the text of a page is in the programs that say the width of a picture in pixels, about.
@@ -126,16 +126,7 @@ pub struct Foreign {
     /// None of them has an id.
     pub blocks: Vec<Block>,
     pub lost: Losses,
-    /// How often each change was made.
     pub changed: Changes,
-}
-
-pub(super) type Changes = BTreeMap<Changed, usize>;
-
-fn count(changed: &mut Changes, what: Changed, times: usize) {
-    if times > 0 {
-        *changed.entry(what).or_default() += times;
-    }
 }
 
 /// The nearest width of a page to one in pixels.
@@ -175,15 +166,10 @@ pub fn read_foreign(
     around: &mut dyn Surroundings,
     max_blocks: usize,
 ) -> Result<Foreign, ParseError> {
-    let mut changed = Changes::new();
+    let mut changed = Changes::default();
     let markdown = match dialect {
         Dialect::Markdown => markdown.into(),
-        Dialect::Obsidian => {
-            let shown = comments::without(markdown);
-            count(&mut changed, Changed::CommentRemoved, shown.comments);
-            count(&mut changed, Changed::CommentUnclear, shown.unclear);
-            shown.text
-        }
+        Dialect::Obsidian => comments::without(markdown, &mut changed),
     };
     let parser = Parser::new_ext(&markdown, dialect.options());
     let definitions = definitions(&parser);
@@ -200,7 +186,7 @@ pub fn read_foreign(
     } = builder.without_ids().read(steps)?;
     if dialect == Dialect::Obsidian {
         let anchors = decorate::all(&mut blocks);
-        count(&mut changed, Changed::Anchor, anchors);
+        changed.count(Changed::Anchor, anchors);
     }
     Ok(Foreign {
         blocks,
@@ -282,7 +268,7 @@ pub fn read_foreign_line(
     let marks = marks.map(|href| zettel_api::Mark::Link { href });
     let mut text = crate::blocks::Line::default();
     text.push_text(line, &marks.into_iter().collect::<Vec<_>>());
-    (text.finish(), Changes::new())
+    (text.finish(), Changes::default())
 }
 
 #[cfg(test)]

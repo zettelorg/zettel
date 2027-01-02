@@ -133,3 +133,8 @@ pub const ANCHOR: (&str, &str, (&str, f64)) = (
 
 /// What the owner wrote below `Notes for Gus`, before a mention of the guest, who was told of it.
 pub const ASKED_FOR: &str = "The boat is ready for";
+
+// From here on: what no data file up to 0.3.2 has.
+
+/// The connection to the model that the admin of the server has chosen for search by meaning. It has no key.
+pub const AT_HOME: &str = "At home";

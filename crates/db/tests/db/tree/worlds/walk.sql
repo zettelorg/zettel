@@ -72,7 +72,7 @@ BEGIN
             RETURN FALSE;
         END IF;
         IF EXISTS (SELECT 1 FROM public_links l WHERE l.page_id = here.id AND (l.ends_at IS NULL OR l.ends_at > now())
-                      AND (here.id = page OR l.shows = 'page_and_below')) THEN
+                      AND (here.id = page OR l.shows <> 'page')) THEN
             RETURN TRUE;
         END IF;
         IF here.parent_id IS NULL

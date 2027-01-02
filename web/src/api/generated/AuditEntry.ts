@@ -7,7 +7,7 @@ import type { Timestamp } from "./Timestamp";
 
 export type AuditEntry = { id: AuditEntryId, at: Timestamp, 
 /**
- * `null` for the command line and for what happened by itself, or once the account is deleted.
+ * `null` for the command line and for what happened by itself.
  */
 actor: Person | null, via: AuditVia, action: AuditAction, 
 /**
@@ -18,7 +18,8 @@ actor: Person | null, via: AuditVia, action: AuditAction,
 subject: string | null, 
 /**
  * What `subject` is called now, if it is an account, also one that has left the workspace, a group,
- * or a space or page that the reader can open. `null` for everything else, and once it is deleted.
+ * or a space or page that the reader can open. A deleted account is called `Deleted person`. `null` for everything else,
+ * and once a group, a space or a page is deleted.
  */
 subject_name: string | null, 
 /**

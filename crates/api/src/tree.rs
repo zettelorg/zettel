@@ -145,7 +145,7 @@ macro_rules! page_line {
             pub level: $crate::AccessLevel,
             /// When the title or the text was last edited. Moving or sharing the page does not change it.
             pub updated_at: $crate::Timestamp,
-            /// Who did that. `null` if nobody knows, or that account is gone.
+            /// Who did that. `null` if nobody knows.
             pub edited_by: Option<$crate::Editor>,
             /// Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,
             /// without an account.
