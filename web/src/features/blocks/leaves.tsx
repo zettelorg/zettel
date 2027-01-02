@@ -1,8 +1,6 @@
-import { File as FileIcon, ImageOff } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import type { FileId } from "@/api/types";
-import { Icon } from "@/ui";
 
 import { InlineText, PageName } from "./inline";
 import { ScrollStop } from "./scroll-stop";
@@ -41,10 +39,22 @@ export function CodeLeaf({ content, code = content.text }: CodeLeafProps) {
 const NO_PICTURE = "This picture is not here";
 const NO_FILE = "This file is not here";
 
-function Missing({ icon, words }: { icon: typeof FileIcon; words: string }) {
+const useFiles = fetchedLater(() => import("./files"));
+
+/** The sign of a file, in its room from the start. */
+function Sign({ of }: { of: "file" | "picture" }) {
+  const files = useFiles(true);
+  return (
+    <span className="size-4 shrink-0 text-ink-muted">
+      {typeof files === "string" ? null : <files.Sign of={of} />}
+    </span>
+  );
+}
+
+function Missing({ of, words }: { of: "file" | "picture"; words: string }) {
   return (
     <div className="rb-file" data-missing="">
-      <Icon icon={icon} />
+      <Sign of={of} />
       {words}
     </div>
   );
@@ -65,7 +75,7 @@ function addressOfFile(
 export function ImageLeaf({ content, sources }: LeafProps<"image">) {
   const [failed, setFailed] = useState(false);
   const address = addressOfFile(content.file_id, sources, "inline");
-  if (address === null || failed) return <Missing icon={ImageOff} words={NO_PICTURE} />;
+  if (address === null || failed) return <Missing of="picture" words={NO_PICTURE} />;
   const { width } = content;
   return (
     <figure
@@ -86,31 +96,18 @@ export function ImageLeaf({ content, sources }: LeafProps<"image">) {
   );
 }
 
-const usePlayer = fetchedLater(() => import("@/ui/media/Player"));
-
-/** What plays a film or a sound. Without it there is the link that saves the file. */
-function Played(props: { kind: "audio" | "video"; src: string; name: string }) {
-  const here = usePlayer(true);
-  return typeof here === "string" ? null : <here.Player {...props} />;
-}
-
 /** A file, as a link that saves it, and above it what plays it if it is a film or a sound. */
 export function FileLeaf({ content, sources }: LeafProps<"file">) {
+  const files = useFiles(true);
   const address = addressOfFile(content.file_id, sources, "attachment");
-  if (address === null) return <Missing icon={FileIcon} words={NO_FILE} />;
-  const link = (
-    <a href={address} download={content.name} className="rb-file">
-      <Icon icon={FileIcon} className="text-ink-muted" />
-      <bdi className="min-w-0 truncate font-medium">{content.name}</bdi>
-    </a>
-  );
-  const kind = content.file_id && sources.kind(content.file_id);
-  const playable = addressOfFile(content.file_id, sources, "inline");
-  if (playable === null || (kind !== "audio" && kind !== "video")) return link;
+  if (address === null) return <Missing of="file" words={NO_FILE} />;
   return (
     <div className="min-w-0 flex-1">
-      <Played kind={kind} src={playable} name={content.name} />
-      {link}
+      {typeof files !== "string" && <files.Played content={content} sources={sources} />}
+      <a href={address} download={content.name} className="rb-file">
+        <Sign of="file" />
+        <bdi className="min-w-0 truncate font-medium">{content.name}</bdi>
+      </a>
     </div>
   );
 }
