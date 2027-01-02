@@ -14,8 +14,10 @@ export interface Left {
   head: number;
 }
 
-export function leftAt(editor: Editor): Left {
+/** Nothing where a block is selected that has no text, such as a picture. */
+export function leftAt(editor: Editor): Left | null {
   const { $anchor, $head } = editor.state.selection;
+  if ($head.depth === 0) return null;
   const start = $head.start(1);
   // What was marked beyond the block is not kept: the caret is where its moving end was.
   const anchor = $anchor.index(0) === $head.index(0) ? $anchor.pos - start : $head.pos - start;

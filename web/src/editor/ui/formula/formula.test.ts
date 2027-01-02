@@ -1,6 +1,7 @@
 import { act, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
+import { focusText } from "../../focusText";
 import { storedPage } from "../../fuzz/seed";
 import {
   caretAt,
@@ -108,7 +109,14 @@ it("is not opened on the way by a press that puts the caret elsewhere", async ()
   await waitFor(() => expect(drawn(page)).toEqual(["x2"]));
   const seen: string[][] = [];
   page.editor.on("transaction", () => void seen.push(sources(page)));
-  act(() => void page.editor.view.dom.dispatchEvent(new FocusEvent("focus")));
+  const { view } = page.editor;
+  const { dom } = view;
+  // The browser says where that was a moment later.
+  vi.spyOn(view, "posAtCoords").mockReturnValue(null);
+  act(() => {
+    dom.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    dom.dispatchEvent(new FocusEvent("focus"));
+  });
   caretAt(page, [1, 0]);
   await new Promise(requestAnimationFrame);
   expect(seen.flat()).toEqual([]);
@@ -142,4 +150,11 @@ it("is a block behind two signs and a space", () => {
   typeText(page, "$$ ");
   expect(page.editor.state.doc.child(0).attrs["language"]).toBe("math");
   expect(press(page, "Mod-z")).toBe(true);
+});
+
+it("shows its source at once to whoever comes into it with the keyboard, before the first letter", async () => {
+  const page = openStored(FIRST);
+  await waitFor(() => expect(drawn(page)).toEqual(["x2"]));
+  act(() => focusText(page.editor));
+  expect(sources(page)).toEqual(["x^2"]);
 });
