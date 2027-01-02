@@ -49,6 +49,6 @@ describe("the blocks with more in them, to read", () => {
     await waitFor(() => expect(container.querySelectorAll("math")).toHaveLength(2));
     expect(container.querySelector("strong msup")).not.toBeNull();
     expect(container.querySelector("mfrac")).not.toBeNull();
-    expect(screen.getByText(/end of input/)).toBeVisible();
+    expect(await screen.findByText(/end of input/)).toBeVisible();
   });
 });
