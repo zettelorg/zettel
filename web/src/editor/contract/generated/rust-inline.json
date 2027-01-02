@@ -51,6 +51,15 @@
           {
             "marks": [
               {
+                "type": "math"
+              }
+            ],
+            "text": "x^2",
+            "type": "text"
+          },
+          {
+            "marks": [
+              {
                 "href": "https://example.org",
                 "type": "link"
               }
@@ -88,5 +97,5 @@
       "indent": 0
     }
   ],
-  "update": "AR4CAAcBB2RlZmF1bHQDCXRleHRCbG9jawcAAgAGBgACAQRib2xkAnt9hAICBGJvbGSGAgYEYm9sZARudWxshgIHBml0YWxpYwJ7fYQCCAZpdGFsaWOGAg4GaXRhbGljBG51bGyGAg8JdW5kZXJsaW5lAnt9hAIQCXVuZGVybGluZYYCGQl1bmRlcmxpbmUEbnVsbIYCGgZzdHJpa2UCe32EAhsGc3RyaWtlhgIhBnN0cmlrZQRudWxshgIiBGNvZGUCe32EAiMEY29kZYYCJwRjb2RlBG51bGyGAigEbGluax57ImhyZWYiOiJodHRwczovL2V4YW1wbGUub3JnIn2EAikEbGlua4YCLQRsaW5rBG51bGyGAi4FY29sb3IjeyJiYWNrZ3JvdW5kIjoiYmx1ZSIsInRleHQiOiJyb3NlIn2EAi8FY29sb3KGAjQFY29sb3IEbnVsbIcCAQMJaGFyZEJyZWFrhwI2AwdtZW50aW9uKAACNwJpZAF3Am0xKAACNwZ1c2VySWQBdyQwMTkwYjJmMC03YzNhLTdlNGItOWE1MS0wMjQyYWMxMjAwMDGHAjcDCHBhZ2VMaW5rKAACOgZwYWdlSWQBdyQwMTkwYjJmMC03YzNhLTdlNGItOWE1MS0wMjQyYWMxMjAwMDIoAAIAAmlkAXcCaTEA"
+  "update": "ASECAAcBB2RlZmF1bHQDCXRleHRCbG9jawcAAgAGBgACAQRib2xkAnt9hAICBGJvbGSGAgYEYm9sZARudWxshgIHBml0YWxpYwJ7fYQCCAZpdGFsaWOGAg4GaXRhbGljBG51bGyGAg8JdW5kZXJsaW5lAnt9hAIQCXVuZGVybGluZYYCGQl1bmRlcmxpbmUEbnVsbIYCGgZzdHJpa2UCe32EAhsGc3RyaWtlhgIhBnN0cmlrZQRudWxshgIiBGNvZGUCe32EAiMEY29kZYYCJwRjb2RlBG51bGyGAigEbWF0aAJ7fYQCKQN4XjKGAiwEbWF0aARudWxshgItBGxpbmseeyJocmVmIjoiaHR0cHM6Ly9leGFtcGxlLm9yZyJ9hAIuBGxpbmuGAjIEbGluawRudWxshgIzBWNvbG9yI3siYmFja2dyb3VuZCI6ImJsdWUiLCJ0ZXh0Ijoicm9zZSJ9hAI0BWNvbG9yhgI5BWNvbG9yBG51bGyHAgEDCWhhcmRCcmVha4cCOwMHbWVudGlvbigAAjwCaWQBdwJtMSgAAjwGdXNlcklkAXckMDE5MGIyZjAtN2MzYS03ZTRiLTlhNTEtMDI0MmFjMTIwMDAxhwI8AwhwYWdlTGluaygAAj8GcGFnZUlkAXckMDE5MGIyZjAtN2MzYS03ZTRiLTlhNTEtMDI0MmFjMTIwMDAyKAACAAJpZAF3AmkxAA=="
 }
