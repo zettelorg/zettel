@@ -1,50 +1,29 @@
 import { type Editor, Extension } from "@tiptap/core";
-import type { Node } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
-
-import { idOf } from "../../../flat/model";
-
-/**
- * Whose frame of another site each page shows now, for what has to know of it before the code of the players is there.
- * `Players` says it here whenever that changes, and nothing else does.
- */
-const playing = new WeakMap<Editor, string>();
-
-export function setPlaying(editor: Editor, block: string | null): void {
-  if (block === null) playing.delete(editor);
-  else playing.set(editor, block);
-}
-
-/** Moving more blocks than this across a player draws the player anew, as anything did before. */
-const MOST_MOVED = 50;
-
-interface Place {
-  node: Node;
-  pos: number;
-}
-
-/** The blocks that stood below the player and stand above it now. */
-function movedAcross({ before, doc }: Transaction, player: string): Place[] {
-  const from = before.children.findIndex((node) => idOf(node) === player);
-  if (from < 0) return [];
-  const below = new Set(before.children.slice(from + 1).map(idOf));
-  const moved: Place[] = [];
-  let pos = 0;
-  for (const node of doc.children) {
-    const id = idOf(node);
-    if (id === player) return moved.length > MOST_MOVED ? [] : moved;
-    if (id !== null && below.has(id)) moved.push({ node, pos });
-    pos += node.nodeSize;
-  }
-  return [];
-}
+import { DecorationSet } from "@tiptap/pm/view";
 
 interface Moves {
   decorations: DecorationSet;
   /** How many changes have moved something across a player. */
   count: number;
 }
+
+export type Crossing = (tr: Transaction, was: Moves) => Moves;
+
+/** What each page does with a change while it shows a player. The code of the players brings it (`across.ts`). */
+const crossing = new WeakMap<Editor, Crossing>();
+
+/** `Players` says it here whenever a player is shown, or none is any more, and nothing else does. */
+export function setPlaying(editor: Editor, moves: Crossing | null): void {
+  if (moves === null) crossing.delete(editor);
+  else crossing.set(editor, moves);
+}
+
+/** What was moved before, where it is now. */
+export const followed: Crossing = (tr, was) => ({
+  ...was,
+  decorations: was.decorations.map(tr.mapping, tr.doc),
+});
 
 const key = new PluginKey<Moves>("playing");
 
@@ -66,19 +45,7 @@ export const KeepPlaying = Extension.create({
         key,
         state: {
           init: () => ({ decorations: DecorationSet.empty, count: 0 }),
-          apply: (tr, was) => {
-            if (!tr.docChanged) return was;
-            const player = playing.get(editor);
-            const moved = player === undefined ? [] : movedAcross(tr, player);
-            const mapped = was.decorations.map(tr.mapping, tr.doc);
-            if (moved.length === 0) return { ...was, decorations: mapped };
-            const count = was.count + 1;
-            const old = moved.flatMap(({ node, pos }) => mapped.find(pos, pos + node.nodeSize));
-            const now = moved.map(({ node, pos }) =>
-              Decoration.node(pos, pos + node.nodeSize, { "data-moved": String(count) }),
-            );
-            return { count, decorations: mapped.remove(old).add(tr.doc, now) };
-          },
+          apply: (tr, was) => (tr.docChanged ? (crossing.get(editor) ?? followed)(tr, was) : was),
         },
         props: { decorations: (state) => key.getState(state)?.decorations },
       }),

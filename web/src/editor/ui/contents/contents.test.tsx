@@ -4,9 +4,13 @@ import { expect, it, vi } from "vitest";
 
 import { closedToggles } from "../../flat/outlinePlugin";
 import { storedPage } from "../../fuzz/seed";
+import { fetched } from "../lazy";
+import { sharedContents } from "./contentsView";
 import { NO_HEADINGS } from "./HeadingList";
 import { closePagesAfterEach, openStored } from "../testing";
 
+// As a page has it a moment after it has opened.
+await fetched(sharedContents);
 closePagesAfterEach();
 
 const listed = () => {

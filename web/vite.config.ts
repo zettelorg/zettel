@@ -173,8 +173,28 @@ const formsShare = [
   "/@tanstack/react-query/build/modern/useMutation.js",
 ];
 
+/**
+ * What the page of a visitor has in common with the screens of whoever is signed in: each is a few lines or one icon, and
+ * was a file and a request of its own for somebody who reads one page.
+ */
+const pagesShare = [
+  "/src/api/href.ts",
+  "/src/ui/Skeleton.tsx",
+  "/lucide-react/dist/esm/icons/chevron-down.mjs",
+  "/lucide-react/dist/esm/icons/external-link.mjs",
+  "/lucide-react/dist/esm/icons/file-text.mjs",
+  "/lucide-react/dist/esm/icons/globe.mjs",
+  "/lucide-react/dist/esm/icons/table-2.mjs",
+];
+
 /** The ones that no module of the build was. A file that is renamed, here or in a library, leaves one. */
-const nobodys = new Set([...inFirstToo, ...readersShare, ...screensShare, ...formsShare]);
+const nobodys = new Set([
+  ...inFirstToo,
+  ...readersShare,
+  ...screensShare,
+  ...formsShare,
+  ...pagesShare,
+]);
 
 /** Whether a module is one of `files`, which are then known to be somebody's. */
 function isOneOf(files: readonly string[], id: string): boolean {
@@ -312,7 +332,7 @@ export default defineConfig({
       // The entry and all that it imports are one file, `inFirstToo` with them. Left to itself the
       // bundler cuts them into as many as there are sets of screens that share a part of them, and
       // cuts anew with every screen that is added: each cut is another request, and bytes that
-      // compress worse apart. The three lists above are a file each for the same reason.
+      // compress worse apart. The lists above are a file each for the same reason.
       output: {
         codeSplitting: {
           groups: [
@@ -320,6 +340,7 @@ export default defineConfig({
             fileOf("blocks", readersShare),
             fileOf("small", screensShare),
             fileOf("forms", formsShare),
+            fileOf("signs", pagesShare),
           ],
         },
       },

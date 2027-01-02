@@ -22,7 +22,7 @@ describe("the blocks with more in them, to read", () => {
       heading("two", "Costs"),
       heading("one", "Later"),
     ]);
-    const list = screen.getByRole("navigation", { name: "Headings of this page" });
+    const list = await screen.findByRole("navigation", { name: "Headings of this page" });
     expect(
       within(list)
         .getAllByRole("button")

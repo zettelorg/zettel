@@ -4,11 +4,11 @@ import type { CSSProperties, ReactNode } from "react";
 import type { TextKind } from "@/api/types";
 import { Icon, IconButton } from "@/ui";
 
-import { ContentsLeaf, LEVELS } from "./contents";
+import { ContentsLeaf } from "./contents";
 import { InlineText } from "./inline";
 import { FileLeaf, ImageLeaf, PageLeaf, TableLeaf, UnknownLeaf } from "./leaves";
 import { type Card, LinkLeaf, type Playable } from "./link-leaves";
-import type { Look } from "./looks";
+import { LEVELS, type Look } from "./looks";
 import { type First, Shown } from "./shown";
 import type { BlockSources, ReadBlock, ReadContent } from "./sources";
 
