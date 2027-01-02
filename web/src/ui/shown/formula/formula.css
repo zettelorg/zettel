@@ -1,0 +1,67 @@
+/* More than the rule for `math` that the library's own stylesheet has. */
+.formula math {
+  font-family: "STIX Two Math", "Cambria Math", math;
+}
+
+@layer components {
+  /* What a formula draws stays in here, whatever lengths and places it asks for. `reach.ts` measures the room that it needs
+     for that, and says when it is wider than its line. */
+  .formula {
+    position: relative;
+    display: inline-block;
+    max-inline-size: 100%;
+    padding: var(--beyond-top, 0) calc(0.1em + var(--beyond-right, 0px)) var(--beyond-bottom, 0)
+      calc(0.1em + var(--beyond-left, 0px));
+    contain: paint;
+    vertical-align: baseline;
+    direction: ltr;
+    white-space: normal;
+  }
+
+  .formula[data-wide] {
+    overflow: auto;
+    vertical-align: middle;
+  }
+
+  .formula[data-display] {
+    display: block;
+    flex: 1;
+    min-inline-size: 0;
+    max-block-size: 40rem;
+    padding: calc(0.5rem + var(--beyond-top, 0px)) var(--beyond-right, 0)
+      calc(0.5rem + var(--beyond-bottom, 0px)) var(--beyond-left, 0);
+    overflow: auto;
+    vertical-align: baseline;
+    font-size: 1.125em;
+    text-align: center;
+  }
+
+  .formula-own {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  /* As wide as what is in it: centred in less than that, its beginning would be out of reach. */
+  .formula[data-display] > math {
+    inline-size: max-content;
+    min-inline-size: 100%;
+  }
+
+  .formula > code {
+    overflow-wrap: anywhere;
+    color: var(--ink-muted);
+  }
+
+  .formula[data-mistaken] > code {
+    color: var(--danger);
+    text-decoration: underline wavy;
+  }
+
+  .formula-note {
+    margin: 0;
+    color: var(--danger);
+    font-family: var(--font-ui);
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+}

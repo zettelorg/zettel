@@ -49,7 +49,7 @@ fn of_block(block: &Block) -> usize {
             things += ATTRIBUTES;
             letters += text.len();
         }
-        BlockContent::Paragraph { .. } | BlockContent::Divider => {}
+        BlockContent::Paragraph { .. } | BlockContent::Divider | BlockContent::Contents => {}
         BlockContent::Heading { .. }
         | BlockContent::Bulleted { .. }
         | BlockContent::Numbered { .. }
@@ -59,7 +59,8 @@ fn of_block(block: &Block) -> usize {
         | BlockContent::LinkPreview { .. }
         | BlockContent::Embed { .. }
         | BlockContent::Callout { .. }
-        | BlockContent::PageLink { .. } => things += ATTRIBUTES,
+        | BlockContent::PageLink { .. }
+        | BlockContent::Database { .. } => things += ATTRIBUTES,
     }
     for inline in lines(&block.content).into_iter().flatten() {
         match inline {

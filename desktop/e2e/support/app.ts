@@ -84,6 +84,18 @@ const argumentsFor = (data: string, more: readonly string[]): string[] => [
   ...more,
 ];
 
+/**
+ * Has the program load this part of Node before the app begins. `evaluate` of the test's tool runs in the
+ * middle of whatever the main process does at that moment, and reads `performance` there. If Node was just
+ * loading that, for the first page that the app serves, Node keeps the half of it that it had: `performance`
+ * is undefined until the program ends, and no page of the app's own can be served any more. Nobody else runs
+ * code in the middle of other code, so the app without the tool cannot get there.
+ *
+ * Its name is without `node:`, because that looks like the scheme of an address: on Windows, Electron ends
+ * at once if anything follows an argument with one (`CheckCommandLineArguments` in its source).
+ */
+const LOADED_FIRST = ["--require", "perf_hooks"];
+
 /** How a start of the program ended that is not driven: its code and what it wrote. */
 export interface Ended {
   readonly code: number | null;
@@ -138,7 +150,8 @@ export class World {
   async start(data: string, more: readonly string[] = []): Promise<ElectronApplication> {
     // Playwright starts Electron on Linux without Chromium's sandbox unless it is told otherwise, and
     // the app refuses to start like that.
-    const app = await _electron.launch({ args: argumentsFor(data, more), chromiumSandbox: true });
+    const args = [...LOADED_FIRST, ...argumentsFor(data, more)];
+    const app = await _electron.launch({ args, chromiumSandbox: true });
     this.#apps.push(app);
     app.process().stderr?.on("data", (part: Buffer) => {
       const lines = part

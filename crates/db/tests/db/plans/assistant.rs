@@ -21,7 +21,10 @@ pub(super) async fn asks(round: &mut Round, filled: &Filled, member: &Scope) -> 
         question: &question,
         instead_of: None,
     };
-    let mut turn = match db.begin_ai_turn(member, asked).await? {
+    let mut turn = match db
+        .begin_ai_turn(member, asked, crate::assistant::asked::answered_here())
+        .await?
+    {
         Ok(turn) => turn,
         Err(why) => bail!("not begun: {why:?}"),
     };

@@ -4,6 +4,7 @@ import { panel } from "./support/comments.ts";
 import { cellOf, makeDatabase, rowOf, table } from "./support/databases.ts";
 import { pageAddress, teamSpace } from "./support/pages.ts";
 import { closeComments, type Deed, DEEDS } from "./view-stays-deeds.ts";
+import { rowsInText } from "./view-stays-rows.ts";
 import {
   arrive,
   block,
@@ -137,6 +138,23 @@ export const PRESSES: Press[] = [
     after: closeComments,
   },
   { on: "a quote", at: quote, then: hasFocus },
+  {
+    on: "the list of the headings",
+    at: (page) => block(page, "contents"),
+    then: selects("contents"),
+  },
+  {
+    on: "a formula in a line",
+    // For whoever may write, its source takes the place of what it says.
+    reflows: true,
+    at: (page) => text(page).locator(".blk-text .formula"),
+    then: hasFocus,
+  },
+  {
+    on: "a formula of its own",
+    at: (page) => block(page, "codeBlock").nth(3).locator("math"),
+    then: onlyThat,
+  },
 ];
 
 /** What counts of the moves: every part of a pixel, but where a browser has to scroll along with its lines. */
@@ -285,8 +303,14 @@ export function viewStays(): void {
       ];
       return place && around && place.y - around.y;
     };
-    await page.evaluate(TWO_FRAMES);
+    // Safari goes on with the last turn of the wheel for a few pictures more.
     let before = await at();
+    await expect(async () => {
+      const was = before;
+      await page.evaluate(TWO_FRAMES);
+      before = await at();
+      expect(before).toBe(was);
+    }).toPass();
     const stays = async (what: string) => {
       await page.evaluate(TWO_FRAMES);
       expect(await at(), what).toBe(before);
@@ -318,6 +342,11 @@ export function viewStays(): void {
     await expect(page.getByText("Row 40. is row 60 of 60 now.")).toBeAttached();
     await page.evaluate(TWO_FRAMES);
     expect(await above.boundingBox(), "a row is sent to the bottom").toEqual(was);
+  });
+
+  test("a database in the text, which arrives late", async ({ page }) => {
+    await arrive(page);
+    await rowsInText(page);
   });
 
   test("any of it, in any order", async ({ page }) => {

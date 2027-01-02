@@ -16,9 +16,9 @@ export const MOST_PIECES = 4_000;
 export function answer({ grammar, code }: Wanted): Answer {
   try {
     const pieces = tokenize(grammar, code);
-    return pieces.length > MOST_PIECES ? null : pieces;
+    return pieces.length > MOST_PIECES ? "many" : pieces;
   } catch {
     // Code that a grammar cannot read is shown as it was typed.
-    return null;
+    return "unread";
   }
 }

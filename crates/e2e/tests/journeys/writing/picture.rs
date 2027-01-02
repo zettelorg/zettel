@@ -75,4 +75,14 @@ pub(super) const PICTURE: &str = "
     SELECT 'effort ' || v.number_value::int || ' on ' || p.title || ' of ' || home.title
       FROM property_values v JOIN properties t ON t.id = v.property_id AND t.name = 'Effort'
       JOIN pages p ON p.id = v.page_id JOIN pages home ON home.id = t.database_id
-     WHERE p.space_id = $1::uuid AND home.space_id = $1::uuid";
+     WHERE p.space_id = $1::uuid AND home.space_id = $1::uuid
+    UNION ALL
+    -- A document names a view of a database nowhere but where it shows the rows, and a view belongs to one database.
+    SELECT 'rows of ' || home.title || ' on ' || p.title
+      FROM database_views v JOIN pages home ON home.id = v.database_id
+      JOIN pages p ON p.workspace_id = v.workspace_id JOIN page_doc d ON d.page_id = p.id
+     WHERE p.space_id = $1::uuid
+       AND (position(v.id::text IN encode(d.snapshot, 'escape')) > 0 OR EXISTS (
+            SELECT FROM page_doc_update u
+             WHERE u.page_id = d.page_id AND u.generation = d.generation AND u.seq > d.snapshot_seq
+               AND position(v.id::text IN encode(u.data, 'escape')) > 0))";

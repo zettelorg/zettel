@@ -9,7 +9,9 @@ use super::escape::{Position, longest_run, push_address, push_text};
 use super::names::Book;
 use super::spans::{Place, line, page_link, titled};
 use super::table::{MAX_FILLERS, table};
-use super::{HTML_BLOCK, ICON, Losses, Names, NamesFingerprint, Places, SEPARATOR, shown, toggle};
+use super::{
+    CONTENTS, HTML_BLOCK, ICON, Losses, Names, NamesFingerprint, Places, SEPARATOR, shown, toggle,
+};
 use crate::blocks::{Line, ListNumber, ListNumbers, ListPlace, OneLink, canonical};
 
 /// The largest number that a list item can have in Markdown.
@@ -168,8 +170,10 @@ fn lost_look(content: &BlockContent) -> [Option<MarkdownLoss>; 2] {
         | BlockContent::Quote { .. }
         | BlockContent::Callout { .. }
         | BlockContent::Divider
+        | BlockContent::Contents
         | BlockContent::File { .. }
         | BlockContent::PageLink { .. }
+        | BlockContent::Database { .. }
         | BlockContent::LinkPreview { .. }
         | BlockContent::Embed { .. }
         | BlockContent::Table { .. }
@@ -253,6 +257,7 @@ impl Writer<'_> {
                 self.code(HTML_BLOCK, text)?;
             }
             BlockContent::Divider => self.add("---"),
+            BlockContent::Contents => self.add(CONTENTS),
             BlockContent::Image { file_id, alt, .. } => {
                 let address = file_id.map(|file| self.book.places.file(file));
                 self.add(&format!("!{}", file_link(alt, address.as_deref())));
@@ -261,7 +266,11 @@ impl Writer<'_> {
                 let address = file_id.map(|file| self.book.places.file(file));
                 self.add(&file_link(name, address.as_deref()));
             }
-            BlockContent::PageLink { page_id } => self.add(&page_link(*page_id, self.book)),
+            BlockContent::PageLink { page_id } => self.add(&page_link(*page_id, None, self.book)),
+            BlockContent::Database { page_id, view_id } => {
+                let word = shown::database(*view_id);
+                self.add(&page_link(*page_id, Some(&word), self.book));
+            }
             BlockContent::LinkPreview { text } | BlockContent::Embed { text } => {
                 match OneLink::shown(&block.content) {
                     Some((shown, link)) => {
@@ -510,6 +519,7 @@ fn is_lone_link(text: &[Inline]) -> bool {
             | Mark::Underline
             | Mark::Strike
             | Mark::Code
+            | Mark::Math
             | Mark::Color { .. }
             | Mark::Comment { .. } => None,
         }),

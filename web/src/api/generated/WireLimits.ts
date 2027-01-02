@@ -16,10 +16,11 @@ export type WireLimits = {
   comment_range_units: 5000;
   database_columns: 100;
   database_views: 50;
-  doc_schema_version: 5;
+  doc_schema_version: 7;
   document_bytes: 16777216;
   file_name_chars: 255;
   filter_tests: 50;
+  formula_chars: 5000;
   help_before_chars: 4000;
   help_text_chars: 20000;
   id_alphabet: "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";

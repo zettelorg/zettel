@@ -35,3 +35,28 @@ for (const wall of [
     expect(server.asked).toEqual([]);
   });
 }
+
+test("what the test's tool reads in the main process is there before the app begins", async () => {
+  const app = await world.start(await dataWith([]));
+  const loaded = await app.evaluate(() => {
+    const names: unknown = Reflect.get(process, "moduleLoadList");
+    return Array.isArray(names) ? names.map(String) : [];
+  });
+  // In the order in which Node was done with them. The second one is a module that the app asks for.
+  const [read, asked] = ["NativeModule perf_hooks", "NativeModule fs/promises"];
+  expect(loaded).toEqual(expect.arrayContaining([read, asked]));
+  expect(loaded.indexOf(read)).toBeLessThan(loaded.indexOf(asked));
+});
+
+test("nothing follows an argument of a start that looks like an address", async () => {
+  const app = await world.start(await dataWith([]));
+  // As Electron tells it, which ends at once for such a start, but on Windows alone. There the program is
+  // started through a shell, whose arguments these are, and that it has started is the proof.
+  const address = /^[a-z][^\s:]+:/i;
+  expect(
+    app
+      .process()
+      .spawnargs.slice(0, -1)
+      .filter((argument) => address.test(argument)),
+  ).toEqual([]);
+});

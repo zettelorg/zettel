@@ -4,6 +4,7 @@ use anyhow::{Result, ensure};
 use zettel_api::{CommentSaid, MarkdownBody, ThreadAnchor, ThreadList};
 use zettel_e2e::shipped;
 
+use super::Shipped;
 use super::there::There;
 
 impl There<'_> {
@@ -13,10 +14,12 @@ impl There<'_> {
     }
 
     /// What is sealed is sealed still and opens, and what is stored as it is stays so and opens too.
-    pub(super) async fn addresses(&self) -> Result<()> {
+    pub(super) async fn addresses(&self, small: Shipped) -> Result<()> {
         let verified = self.server.settings().run(&["verify"]).await?;
+        // The one to the garden is sealed as well.
+        let sealed = if small < Shipped::Next { 1 } else { 2 };
         for line in [
-            "Addresses of public links, sealed: 1. All of them open.",
+            &format!("Addresses of public links, sealed: {sealed}. All of them open."),
             "Addresses of public links, stored as they are: 1. All of them open.",
         ] {
             ensure!(verified.out.contains(line), "{line}: {verified:?}");

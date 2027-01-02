@@ -258,7 +258,7 @@ impl Asked {
     }
 
     /// Stores the end of it, however often that takes. If the database is gone for longer, the question is
-    /// `running` there until the server starts again, or its person stops it.
+    /// `running` there until its person looks at it or asks the next one, or the server starts again.
     async fn store(&self, end: TurnEnd, text: &AnswerText, used: Tokens) {
         let db = self.state.db();
         for _ in 0..TRIES {

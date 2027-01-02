@@ -64,7 +64,7 @@ filter = "package(zettel-e2e)"
 setup = "programs"
 
 [[profile.default.scripts]]
-filter = "package(zettel-embed)"
+filter = "package(zettel-embed) or (package(zettel-search-eval) and binary(meaning))"
 setup = "model"
 
 [[profile.default.overrides]]
@@ -94,6 +94,12 @@ slow-timeout = { period = "60s", terminate-after = 4 }
 # It fills a database twice, and asks everything that this crate asks for a reader: 14 seconds with a machine to itself.
 [[profile.default.overrides]]
 filter = "package(zettel-db) and test(/^plans::/)"
+slow-timeout = { period = "60s", terminate-after = 4 }
+
+# It has the model read 764 pages, on four threads.
+[[profile.default.overrides]]
+filter = "package(zettel-search-eval) and binary(meaning)"
+threads-required = 4
 slow-timeout = { period = "60s", terminate-after = 4 }
 
 # For `mise run test:rust:e2e` and `mise run test:leaks`, where ZETTEL_E2E_ROUNDS and ZETTEL_LEAK_WORLDS may make a
@@ -126,7 +132,7 @@ filter = "package(zettel-e2e)"
 setup = "programs"
 
 [[profile.ci.scripts]]
-filter = "package(zettel-embed)"
+filter = "package(zettel-embed) or (package(zettel-search-eval) and binary(meaning))"
 setup = "model"
 
 # The overrides of the default profile hold here too, and what they allow is less than what a runner needs.

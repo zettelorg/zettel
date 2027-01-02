@@ -200,6 +200,47 @@ async fn a_new_row_comes_to_the_database_that_is_there() -> Result<()> {
     stage.end().await
 }
 
+/// A page that shows the rows of a database shows the same view of the new one, whichever of the two comes first, also where the
+/// file names two views alike. One that is not in the file is said to be missing.
+#[tokio::test]
+async fn a_text_shows_the_same_view_of_the_new_database() -> Result<()> {
+    let stage = Stage::new().await?;
+    let both = &stage.world.both;
+    let rows = |block: &str, database, view: Option<u32>| {
+        json!({ "id": block, "indent": 0, "content": {
+            "type": "database", "page_id": archive::id(database), "view_id": view.map(archive::id),
+        } })
+    };
+    let shows = [
+        rows("a", 2, Some(61)),
+        rows("b", 2, None),
+        rows("c", 9, Some(61)),
+    ];
+    let views = [
+        archive::view(60, "All"),
+        archive::view(61, "Board"),
+        archive::view(61, "Another"),
+    ];
+    let pages = vec![
+        archive::page(1, None, "Notes").says(&shows),
+        archive::page(2, None, "Garden").database(&[], &views),
+    ];
+    let import = upload(&stage, both, archive::zip(pages)?).await?;
+    run(&stage, both, &import, somewhere(&stage).await?).await?;
+    let shown = "SELECT b ->> 'id' || ': ' || (b -> 'content' ->> 'type') || ' ' || coalesce(d.title, '') || ' ' || coalesce(v.name, '')
+                   FROM pages p JOIN page_projection t ON t.page_id = p.id, jsonb_array_elements(t.blocks) b
+                   LEFT JOIN pages d ON d.id::text = b -> 'content' ->> 'page_id'
+                   LEFT JOIN database_views v ON v.database_id = d.id AND v.id::text = b -> 'content' ->> 'view_id'
+                  WHERE p.title = 'Notes' ORDER BY 1";
+    let expected = [
+        "a: database Garden Board",
+        "b: database Garden ",
+        "c: paragraph  ",
+    ];
+    assert_eq!(stage.texts(shown).await?, expected);
+    stage.end().await
+}
+
 /// The export says what a tag is called that only a filter names, so it comes along if whoever imports it wants that.
 #[tokio::test]
 async fn a_tag_that_only_a_filter_names_comes_along() -> Result<()> {

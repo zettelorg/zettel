@@ -35,6 +35,7 @@ export function useSources(named: readonly NamedInComments[]): BlockSources {
       person: (id) => names.get(id) ?? null,
       mentioned: () => null,
       file: () => null,
+      kind: () => null,
       leaving: () => "plain",
     }),
     [tree, slug, names],

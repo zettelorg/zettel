@@ -138,3 +138,34 @@ pub const ASKED_FOR: &str = "The boat is ready for";
 
 /// The connection to the model that the admin of the server has chosen for search by meaning. It has no key.
 pub const AT_HOME: &str = "At home";
+
+// From here on: what no data file up to 0.3.3 has.
+
+/// The page with each kind of block that is new since: its title, and its two headings, which a list of them names.
+pub const LOGBOOK: (&str, [&str; 2]) = ("Logbook", ["Speed", "On the way"]);
+
+/// The formula in a line of it, and the one that stands on its own.
+pub const FORMULAS: [&str; 2] = ["v = \\frac{s}{t}", "s = \\int_0^t v \\, dt"];
+
+/// The video on it, as much of one as says what it is, and the sound.
+pub const VIDEO: (&str, &[u8]) = ("harbour.mp4", b"\0\0\0\x18ftypmp42\0\0\0\0mp42isom");
+pub const SOUND: (&str, &[u8]) = ("foghorn.mp3", b"ID3\x04\0\0\0\0\0\0");
+
+/// The name of the public link to [`GARDEN`] that shows what its rows have.
+pub const VALUES_LINK: &str = "For the allotment";
+
+/// Who was a member of the first workspace, and deleted their account.
+pub const LEFT: &str = "ines@example.org";
+
+/// The page that they left in the space of the team, and the private one, which is in the trash.
+pub const LEFT_BEHIND: [&str; 2] = ["Harbour map", "Thoughts at sea"];
+
+/// The workspace that had nobody else in it.
+pub const LEFT_ALONE: &str = "Alone at sea";
+
+/// What the owner imported from Notion: a page, and a database with a row, its column and the number in it.
+pub const PANTRY: &str = "Pantry";
+pub const SPICES: (&str, &str, (&str, f64)) = ("Spices", "Saffron", ("Jars", 3.0));
+
+/// A file that the page links to, and that the export does not have. The report of the import names it.
+pub const NOT_THERE: &str = "Cellar";

@@ -114,3 +114,25 @@ fn a_comment_is_told_by_its_words() {
         assert_eq!(told, [(removed, "one", 1), (removed, "three", 1)]);
     }
 }
+
+/// As GitHub, GitLab and this server write one.
+#[test]
+fn a_formula_can_be_code_between_two_signs() {
+    for dialect in [Dialect::Markdown, Dialect::Obsidian, Dialect::Notion] {
+        let is = |text: &str, expected: &str| is(text, dialect, expected, &[]);
+        is("a $`x^2`$ b", "paragraph: a [x^2|math] b");
+        is("a $`` `x` ``$ b", "paragraph: a [`x`|math] b");
+        is("a $x`y$ b", "paragraph: a [x`y|math] b");
+        is("a $`z$ b", "paragraph: a [`z|math] b");
+        // As one they would be another formula, or none that can be drawn.
+        is("$\\alpha$$x$y", "paragraph: [\\alpha|math] [x|math]y");
+        is(
+            "$a$**$b$** $c$",
+            "paragraph: [a|math][ |bold][b|bold,math] [c|math]",
+        );
+        is(
+            "[$`x`$](https://a.org)",
+            "paragraph: [x|math,https://a.org]",
+        );
+    }
+}

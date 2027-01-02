@@ -81,9 +81,12 @@ fn list(blocks: &[Block]) -> Vec<(String, Option<String>)> {
             }
             _ => None,
         },
-        Block::Code(_) | Block::Divider | Block::Table(_) | Block::Image(_) | Block::File(_) => {
-            None
-        }
+        Block::Code(_)
+        | Block::Divider
+        | Block::Table(_)
+        | Block::Image(_)
+        | Block::File(_)
+        | Block::Database { .. } => None,
     });
     lines.collect()
 }

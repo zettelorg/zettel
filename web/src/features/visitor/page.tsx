@@ -1,10 +1,10 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, FileText, Globe, Table2 } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronLeft, Globe } from "lucide-react";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 
 import { errorCode } from "@/api/errors";
 import type { PageId, PublicLinkSecret, PublicPage, PublicPageRef } from "@/api/types";
-import { Blocks, UNTITLED } from "@/features/blocks";
+import { Blocks, fetchedLater } from "@/features/blocks";
 import { AppIcon } from "@/lib/app-icon/AppIcon";
 import { headingLook } from "@/lib/page-heading";
 import { Button, Icon, Skeleton } from "@/ui";
@@ -12,8 +12,9 @@ import { Button, Icon, Skeleton } from "@/ui";
 import { focusStill } from "@/lib/focus";
 import { hrefOf } from "./address";
 import { Gone, NoPage, Trouble, useWindowTitle } from "./notices";
+import type { BelowProps } from "./below";
 import { useDatabaseParts } from "./database-parts";
-import { belowQuery, pageQuery } from "./queries";
+import { nameOf, pageQuery } from "./queries";
 import { sourcesOf } from "./sources";
 
 /** The column of a page: as wide as a line of text reads well, as in the app. */
@@ -26,19 +27,6 @@ const column = "mx-auto w-full max-w-[calc(var(--measure)+2*var(--page-gutter))]
 const belowBar: CSSProperties & { "--shown-head-top": string } = {
   "--shown-head-top": "calc(var(--topbar-h) + var(--safe-top) + 1px)",
 };
-
-const nameOf = ({ title }: Pick<PublicPageRef, "title">): string => title || UNTITLED;
-
-function Glyph({ icon, kind }: Pick<PublicPageRef, "icon" | "kind">) {
-  if (icon === null) {
-    return <Icon icon={kind === "database" ? Table2 : FileText} className="text-ink-faint" />;
-  }
-  return (
-    <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center leading-none">
-      {icon}
-    </span>
-  );
-}
 
 const step = "flex h-control min-w-0 items-center rounded-sm px-1.5 hover:bg-hover hover:text-ink";
 
@@ -111,70 +99,20 @@ function Bar({ secret, path, page }: WhereProps) {
   );
 }
 
-/** A page without a text. A database has none as a rule, and is not empty: what is in it is listed below. */
-function Blank({ secret, page, shows }: BelowProps & Pick<PublicPage, "shows">) {
-  const isWhole = shows !== "page";
-  const below = useInfiniteQuery({ ...belowQuery(secret, page), enabled: isWhole });
-  const isEmpty = !isWhole || below.data?.length === 0;
-  return isEmpty ? (
-    <p className="text-base text-ink-muted">Nothing is written on this page.</p>
-  ) : null;
-}
+/** Said of a page without a text, once it is known that nothing else is on it. */
+const nothing = <p className="text-base text-ink-muted">Nothing is written on this page.</p>;
 
-interface BelowProps {
-  secret: PublicLinkSecret;
-  page: PageId;
-}
+const useBelow = fetchedLater(() => import("./below"));
 
-/** The pages directly below, as a way to go on. Nothing is drawn where there are none. */
-function Below({ secret, page }: BelowProps) {
-  const below = useInfiniteQuery(belowQuery(secret, page));
-  const pages = below.data ?? [];
-  if (below.isLoadingError) {
-    return (
-      <div role="alert" className="mt-8 text-sm">
-        <p className="mb-3">The pages inside could not be loaded.</p>
-        <Button loading={below.isFetching} onClick={() => void below.refetch()}>
-          Try again
-        </Button>
-      </div>
-    );
-  }
-  if (pages.length === 0) return null;
-  return (
-    <nav aria-labelledby="pages-inside" className="mt-8 border-t border-line pt-5">
-      <h2 id="pages-inside" className="mb-1.5 text-xs font-semibold text-ink-faint">
-        Pages inside
-      </h2>
-      <ul>
-        {pages.map((one) => (
-          <li key={one.page_id}>
-            <a
-              href={hrefOf(secret, one.page_id)}
-              className="-mx-1.5 flex min-h-row items-center gap-2 rounded-sm px-1.5 py-1 text-base hover:bg-hover"
-            >
-              <Glyph {...one} />
-              <span
-                dir="auto"
-                className={`min-w-0 flex-1 truncate ${one.title === "" ? "text-ink-faint" : ""}`}
-              >
-                {nameOf(one)}
-              </span>
-            </a>
-          </li>
-        ))}
-      </ul>
-      {below.hasNextPage && (
-        <Button
-          size="sm"
-          className="mt-3"
-          loading={below.isFetchingNextPage}
-          onClick={() => void below.fetchNextPage()}
-        >
-          Show more pages
-        </Button>
-      )}
-    </nav>
+/** The pages inside, once what lists them is here. It is a file of its own, for a link that shows more than its page. */
+function Inside(part: BelowProps) {
+  const list = useBelow(true);
+  if (typeof list === "object") return <list.Below {...part} />;
+  return list === "coming" ? null : (
+    <div role="alert" className="mt-8 text-sm">
+      <p className="mb-3">The pages inside could not be loaded.</p>
+      <Button onClick={() => window.location.reload()}>Try again</Button>
+    </div>
   );
 }
 
@@ -205,6 +143,36 @@ function Foot() {
   );
 }
 
+interface HeadProps {
+  page: PublicPageRef;
+  arrived: boolean;
+}
+
+/** The icon and the title. Somebody who followed a link to this page is told where they are, and Tab goes on from there. */
+function Head({ page, arrived }: HeadProps) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (arrived) focusStill(heading.current);
+  }, [arrived]);
+  return (
+    <header className="mb-6">
+      {page.icon !== null && (
+        <div
+          aria-hidden="true"
+          className="mb-3 -ml-1.5 grid size-11 place-items-center text-[2rem] leading-none"
+        >
+          {page.icon}
+        </div>
+      )}
+      <h1 ref={heading} tabIndex={-1} className={headingLook("page")}>
+        <span dir="auto" className="wrap-anywhere">
+          {nameOf(page)}
+        </span>
+      </h1>
+    </header>
+  );
+}
+
 interface ShownProps {
   secret: PublicLinkSecret;
   shown: PublicPage;
@@ -220,46 +188,29 @@ function Shown({ secret, shown, arrived }: ShownProps) {
   const sources = useMemo(() => sourcesOf(secret, shown, playing), [secret, shown, playing]);
   const fetched = useDatabaseParts(database !== null || values.length > 0);
   const parts = typeof fetched === "object" ? fetched : null;
-  // Somebody who followed a link to this page is told where they are, and Tab goes on from there.
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (arrived) focusStill(heading.current);
-  }, [arrived]);
+  // A database has no text as a rule, and is not empty: what is in it is listed below.
+  const isEmpty = blocks.length === 0 && database === null;
   return (
     <>
       <Bar secret={secret} path={path} page={page} />
       <main className={`${column} pt-6 pb-16 shell:pt-10`} style={belowBar}>
         <Whose />
         <article>
-          <header className="mb-6">
-            {page.icon !== null && (
-              <div
-                aria-hidden="true"
-                className="mb-3 -ml-1.5 grid size-11 place-items-center text-[2rem] leading-none"
-              >
-                {page.icon}
-              </div>
-            )}
-            <h1 ref={heading} tabIndex={-1} className={headingLook("page")}>
-              <span dir="auto" className="wrap-anywhere">
-                {nameOf(page)}
-              </span>
-            </h1>
-          </header>
+          <Head page={page} arrived={arrived} />
           {parts !== null && values.length > 0 && (
             <parts.RowValues secret={secret} values={values} />
           )}
           {blocks.length > 0 && <Blocks blocks={blocks} sources={sources} />}
-          {blocks.length === 0 && database === null && (
-            <Blank secret={secret} page={page.page_id} shows={shows} />
-          )}
+          {isEmpty && shows === "page" && nothing}
         </article>
         {database !== null && parts !== null ? (
           <parts.ShownDatabase secret={secret} page={page.page_id} database={database} />
         ) : (
           // The list does not stand in for a table that is still on its way.
           shows !== "page" &&
-          (database === null || fetched === "none") && <Below secret={secret} page={page.page_id} />
+          (database === null || fetched === "none") && (
+            <Inside secret={secret} page={page.page_id} orElse={isEmpty ? nothing : null} />
+          )
         )}
       </main>
       <Foot />

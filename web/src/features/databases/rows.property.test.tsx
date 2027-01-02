@@ -10,7 +10,7 @@ import { drag } from "@/test/drag";
 import { random } from "@/test/random";
 
 import { openTasks } from "./testing/open";
-import { amount, aRow, aView, done, inOption, points, status, todo } from "./testing/things";
+import { amount, aRow, aView, done, inOption, points, status, todo } from "@/test/databases/things";
 
 vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", async () => {
   const { fakeAdapter } = await import("@/test/drag");

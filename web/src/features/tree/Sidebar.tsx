@@ -1,9 +1,10 @@
 import { Plus, Table2 } from "lucide-react";
-import { lazy } from "react";
 
 import { useWorkspace } from "@/app/session";
 import { SidebarSlot } from "@/app/sidebar-slot";
-import { Icon, IconButton, sidebarRow, Tooltip } from "@/ui";
+import { later } from "@/lib/later";
+import { Icon, IconButton, NoDialog, sidebarRow, Tooltip } from "@/ui";
+import type { PageId } from "@/api/types";
 
 import { parentKey } from "./model";
 import { MoveConsent } from "./MoveConsent";
@@ -15,9 +16,13 @@ import { useTreeUi, type TreeUi } from "./use-tree-ui";
 
 // The dialog is another feature's, and that feature reads the spaces from this one: it is fetched
 // when somebody first asks who a page is shared with.
-const SharingDialog = lazy(async () => ({
-  default: (await import("@/features/sharing")).SharingDialog,
-}));
+const useSharing = later(() => import("@/features/sharing"));
+
+function SharingDialog(props: { page: PageId; onClose: () => void }) {
+  const code = useSharing();
+  if (code.is === "here") return <code.parts.SharingDialog {...props} />;
+  return code.is === "lost" ? <NoDialog what="Sharing" onClose={props.onClose} /> : null;
+}
 
 /** "New page", above the tree. It is not there for a reader who may write nowhere. */
 function NewPage() {

@@ -5,7 +5,8 @@
 //!
 //! [`Archive`], which vets the ZIP, and the [`Limits`] are the same for all of them. Then each program has a reader of its
 //! own. That of Zettel is [`ZettelExport`]: its pages are blocks already, by the types that wrote them. A folder of Markdown,
-//! also one of Obsidian, is a [`Vault`]: it says where each link leads, and `zettel-doc` reads the texts. All else here is
+//! also one of Obsidian, is a [`Vault`]: it says where each link leads, and `zettel-doc` reads the texts. That of Notion is
+//! [`NotionExport`]: as HTML it goes the way of Trilium, and as Markdown that of a folder. All else here is
 //! about Trilium, whose exports are HTML, in format version 2:
 //!
 //! 1. [`Export::open`] vets the archive against the caller's [`Limits`] and reads the note tree.
@@ -29,6 +30,7 @@ mod limits;
 mod links;
 mod listed;
 mod map;
+mod notion;
 mod plan;
 mod program;
 mod report;
@@ -52,9 +54,14 @@ pub use document::{
 pub use error::ImportError;
 pub use export::Export;
 pub use foreign::Foreign;
+pub use html::notion_css as notion_color;
 pub use language::CodeLanguage;
 pub use limits::{Limits, RATIO_FLOOR_BYTES};
 pub use listed::Listed;
+pub use notion::{
+    CellValue, Choice, Column, ColumnKind, NotionExport, NotionKind, NotionLead, NotionSheet,
+    NotionText, RowSays, Table as NotionTable, TableDamage as NotionTableDamage,
+};
 pub use program::Program;
 pub use report::{SkipReason, UnresolvedLink, UnresolvedReason};
 pub use tree::{

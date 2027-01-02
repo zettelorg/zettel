@@ -51,7 +51,8 @@ impl<'a> Converter<'a> {
                     | Block::Divider
                     | Block::Table(_)
                     | Block::Image(_)
-                    | Block::File(_),
+                    | Block::File(_)
+                    | Block::Database { .. },
                 )
                 | None => flow.append(self.finish(stray)),
             }

@@ -9,7 +9,7 @@ import { setMediaQuery } from "@/test/dom";
 import { drag } from "@/test/drag";
 
 import { openTasks } from "./testing/open";
-import { aRow, aView, due } from "./testing/things";
+import { aRow, aView, due } from "@/test/databases/things";
 
 vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", async () => {
   const { fakeAdapter } = await import("@/test/drag");

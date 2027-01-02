@@ -176,3 +176,20 @@ fn of_several_at_the_same_moment_one_goes_on() {
         assert_eq!(going.count(), 1);
     }
 }
+
+/// There is no moment in between at which nobody would say that it is answered.
+#[test]
+fn a_question_is_here_from_before_it_is_stored_until_its_end_is() {
+    let all = Arc::new(LiveTurns::default());
+    let (id, other) = (AiTurnId::generate(), AiTurnId::generate());
+    let beginning = all.begins(id);
+    assert!(all.is_here(id) && !all.is_here(other));
+    let seat = all.put(id, live());
+    drop(beginning);
+    assert!(all.is_here(id));
+    drop(seat);
+    assert!(!all.is_here(id));
+    // Nobody knows whether this one was stored.
+    drop(all.begins(other));
+    assert!(!all.is_here(other));
+}

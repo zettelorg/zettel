@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { testId } from "@/test/ids";
 
-import { aRow } from "../testing/things";
+import { aRow } from "@/test/databases/things";
 import { ALL, type Rows } from "./model";
+import { togetherAt } from "./place";
 import { type Fixed, isLonger, placeAmong, shownSets, type ShownSet } from "./shown";
 
 const id = (n: number) => testId("PageId", 100 + n);
@@ -112,4 +113,33 @@ it("a list got longer when more of it was read, and not when something in it has
   expect(isLonger(was, lists([2, 1, 3], 2))).toBe(false);
   expect(isLonger(was, lists([1, 3], 2))).toBe(false);
   expect(isLonger(was, lists([1, 2, 3], 3))).toBe(false);
+});
+
+describe("rows that are put at the end of a list of which only a part is read", () => {
+  const both = [fixed(1, { spot: "end" }), fixed(2, { spot: { after: id(1) } })];
+
+  it("stand below what is not read, one behind the other, and there once it is", () => {
+    const [long] = shownSets(rowsOf([1, 2, 3, 4], 50), both, first([1, 2, 3, 4]), id(2));
+    expect(long).toMatchObject({ ids: ids(3, 4), missing: 50, tail: ids(1, 2) });
+    const whole = shownSets(rowsOf([1, 2, 3, 4, 5]), both, long === undefined ? [] : [long]);
+    expect(only(whole)).toEqual(ids(3, 4, 5, 1, 2));
+  });
+
+  it("are the last rows, and no number is said of them", () => {
+    const lists = shownSets(rowsOf([1, 2, 3, 4], 50), [], []);
+    expect(togetherAt(lists, ALL, ids(1, 2), "end")).toEqual({ isMoved: true, above: null });
+    // The last ones that are read are not the last ones.
+    expect(togetherAt(lists, ALL, ids(3, 4), "end")).toEqual({ isMoved: true, above: null });
+    expect(togetherAt(first([1, 2, 3, 4]), ALL, ids(3, 4), "end").isMoved).toBe(false);
+    expect(togetherAt(lists, ALL, ids(1, 2), { after: id(3) })).toEqual({
+      isMoved: true,
+      above: 1,
+    });
+    expect(togetherAt(lists, ALL, ids(1, 2), "start").isMoved).toBe(false);
+  });
+});
+
+it("a row that was put behind one that is gone by now stands where the server has it", () => {
+  const put = fixed(3, { spot: { after: id(9) } });
+  expect(only(shownSets(rowsOf([1, 2, 3, 4]), [put], []))).toEqual(ids(1, 2, 3, 4));
 });

@@ -8,6 +8,7 @@ import {
   Link,
   type LucideIcon,
   MessageSquarePlus,
+  Sigma,
   Sparkles,
   Strikethrough,
   Underline,
@@ -50,6 +51,7 @@ const ICONS: Record<SimpleMark, LucideIcon> = {
   underline: Underline,
   strike: Strikethrough,
   code: Code,
+  math: Sigma,
 };
 
 /** The name of the kind of the block the marked text begins in. */

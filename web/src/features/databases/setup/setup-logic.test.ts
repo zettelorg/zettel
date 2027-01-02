@@ -15,7 +15,7 @@ import {
   status,
   todo,
   who,
-} from "../testing/things";
+} from "@/test/databases/things";
 import { fromStart } from "./from-filters";
 import { aboutIn, besideText, firstTest, isWhole, testBy, wayOf, waysFor } from "./tests";
 

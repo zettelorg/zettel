@@ -5,20 +5,17 @@ import { type RefObject, useEffect } from "react";
 import { parseId } from "@/api/boundary";
 
 import { type PageDirectory, shownTitle } from "../pages/directory";
-import { SOMEBODY } from "../people/directory";
+import { nameOf } from "../people/directory";
 
 /** What stands for a node that is no text, as whoever reads it sees it: the suggestion has ids alone. */
-function nameOf({ type, attrs }: Node, names: PageDirectory | null): string {
+function wordsFor({ type, attrs }: Node, names: PageDirectory | null): string {
   switch (type.name) {
-    case "mention": {
-      const id = parseId("UserId", String(attrs["userId"]));
-      return `@${(id && names?.people?.find(id)) ?? SOMEBODY}`;
-    }
+    case "mention":
+      return `@${nameOf(attrs["userId"], names?.people)}`;
     case "pageLink":
-    case "pageBlock": {
-      const id = parseId("PageId", String(attrs["pageId"]));
-      return shownTitle(id === null ? null : (names?.find(id) ?? null));
-    }
+    case "pageBlock":
+    case "databaseBlock":
+      return titleOf(attrs["pageId"], names);
     case "image":
       return String(attrs["alt"] ?? "");
     case "file":
@@ -28,11 +25,16 @@ function nameOf({ type, attrs }: Node, names: PageDirectory | null): string {
   }
 }
 
+function titleOf(pageId: unknown, names: PageDirectory | null): string {
+  const id = parseId("PageId", String(pageId));
+  return shownTitle(id === null ? null : (names?.find(id) ?? null));
+}
+
 /** The words of a block, for the clipboard. */
 export const wordsOf = (node: Node, names: PageDirectory | null): string =>
   node.isLeaf
-    ? nameOf(node, names)
-    : node.textBetween(0, node.content.size, "\n", (leaf) => nameOf(leaf, names));
+    ? wordsFor(node, names)
+    : node.textBetween(0, node.content.size, "\n", (leaf) => wordsFor(leaf, names));
 
 /** The nodes as the page writes them, and nothing of them alive: no field, no menu, and no link that is followed by a slip. */
 export function domOf(
@@ -52,8 +54,8 @@ export function domOf(
   for (const node of nodes) {
     const add = (one: Node) => {
       const isNamed =
-        one.isLeaf && !one.isText && !["hardBreak", "divider"].includes(one.type.name);
-      if (isNamed) named.push(nameOf(one, names));
+        one.isLeaf && !one.isText && !["hardBreak", "divider", "contents"].includes(one.type.name);
+      if (isNamed) named.push(wordsFor(one, names));
     };
     add(node);
     node.descendants(add);

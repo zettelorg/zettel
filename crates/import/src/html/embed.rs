@@ -1,9 +1,12 @@
 //! Other things shown inside a note: included notes, link previews, video, audio and web pages.
 //! Each becomes a link.
 
+use std::sync::Arc;
+
 use super::Converter;
 use super::dom::NodeId;
 use super::line::{Flow, Style};
+use crate::document::{Block, LinkTarget};
 use crate::links::Address;
 use crate::report::UnresolvedReason;
 use crate::text::shorten;
@@ -85,6 +88,10 @@ impl Converter<'_> {
     ) {
         let target = self.target(id, address);
         self.report(&target, id, address);
+        // A video or a sound of the export plays where it stands, and any other file is there as one.
+        if let Some(LinkTarget::File(file)) = target.link.as_deref() {
+            return flow.block(Block::File(Arc::clone(file)));
+        }
         self.warn(Warning::EmbedAsLink {
             address: shorten(address),
         });

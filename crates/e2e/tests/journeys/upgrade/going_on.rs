@@ -7,8 +7,8 @@ use zettel_api::{
     Import, ImportList, ImportStatus, NotificationAbout, NotificationList, StartImport,
     UnlinkedChoice, WrittenMarkdown,
 };
-use zettel_e2e::{Settings, shipped, until};
-use zettel_test_support::{TestDb, until_some};
+use zettel_e2e::until;
+use zettel_test_support::until_some;
 
 use super::Shipped;
 use super::there::There;
@@ -18,7 +18,7 @@ use super::there::There;
 const fn of_the_guest(small: Shipped) -> &'static str {
     match small {
         Shipped::Tree | Shipped::V0_1 | Shipped::V0_3 | Shipped::V0_3_1 => "quiet t",
-        Shipped::V0_3_2 | Shipped::V0_3_3 => "waiting t",
+        Shipped::V0_3_2 | Shipped::V0_3_3 | Shipped::Next => "waiting t",
     }
 }
 
@@ -124,37 +124,23 @@ impl There<'_> {
         ensure!(outcome.failed == 0, "{outcome:?}");
         Ok(())
     }
-}
 
-/// People go on where they were: whoever is mentioned from now on is told, an import that waited is made, and nothing old
-/// is told on the way.
-#[tokio::test]
-async fn people_go_on_after_an_upgrade_and_hear_of_nothing_old() -> Result<()> {
-    for small in [
-        Shipped::V0_1,
-        Shipped::V0_3,
-        Shipped::V0_3_1,
-        Shipped::V0_3_2,
-        Shipped::V0_3_3,
-    ] {
-        let db = TestDb::left_at(Some(small.last())).await?;
-        db.load(small.data()).await?;
-        let settings = Settings::new(&db.url())?.set("ZETTEL_SECRET_KEY", shipped::SECRET_KEY);
-        let server = settings.start().await?;
-        let there = There::new(&server, &db).await?;
-        let gone_on: Result<()> = async {
-            there.old_mentions(small).await?;
-            there.waiting_import().await?;
-            there.new_mention(small).await?;
-            if small >= Shipped::V0_3_2 {
-                there.bring_back().await?;
-            }
-            Ok(())
+    /// People go on where they were: whoever is mentioned from now on is told, an import that waited is made, and nothing old
+    /// is told on the way.
+    pub(super) async fn go_on(&self, small: Shipped) -> Result<()> {
+        if small == Shipped::Tree {
+            // Its pages have no text yet, and nothing waits there.
+            return Ok(());
         }
-        .await;
-        gone_on.with_context(|| format!("from {small:?}"))?;
-        server.stop().await?;
-        db.close().await?;
+        self.old_mentions(small).await?;
+        self.waiting_import().await?;
+        self.new_mention(small).await?;
+        if small >= Shipped::V0_3_2 {
+            self.bring_back().await?;
+        }
+        if small >= Shipped::Next {
+            self.take_over().await?;
+        }
+        Ok(())
     }
-    Ok(())
 }

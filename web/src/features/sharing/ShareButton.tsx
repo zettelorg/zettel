@@ -1,15 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Globe, UsersRound } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 
 import type { PageId, WorkspaceRole } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { Button, Icon } from "@/ui";
+import { later } from "@/lib/later";
+import { Button, Icon, NoDialog } from "@/ui";
 
 import { groupsQuery, membersQuery, pageAccessQuery, pageQuery } from "./queries";
 
 const dialog = () => import("./share-dialog");
-const ShareDialog = lazy(async () => ({ default: (await dialog()).ShareDialog }));
+const useDialog = later(dialog);
 
 interface Sharing {
   page: PageId;
@@ -36,11 +37,9 @@ export const offersSharing = (role: WorkspaceRole): boolean => role !== "guest";
  * guest.
  */
 export function SharingDialog({ page, onClose }: SharingDialogProps) {
-  return (
-    <Suspense>
-      <ShareDialog page={page} onClose={onClose} />
-    </Suspense>
-  );
+  const code = useDialog();
+  if (code.is === "here") return <code.parts.ShareDialog page={page} onClose={onClose} />;
+  return code.is === "lost" ? <NoDialog what="Sharing" onClose={onClose} /> : null;
 }
 
 /**

@@ -13,6 +13,16 @@
     overscroll-behavior-x: contain;
   }
 
+  /* In a text only the first rows are there, all of them at once. */
+  .db-table[data-few] {
+    max-block-size: none;
+    overflow-block: hidden;
+  }
+
+  .blk-rows .db-board {
+    max-block-size: 26rem;
+  }
+
   .db-names {
     z-index: 20;
   }

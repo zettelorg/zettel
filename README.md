@@ -46,7 +46,7 @@ opens quick capture from anywhere.
 ## How far it is
 
 **It is young.** What is above works today, and so does [bringing your notes over](docs/import.md) from Trilium, another
-Zettel, Obsidian or a folder of Markdown, with their tree, pictures, files, links and labels. Every page has a history: who wrote what, what changed, and the way back to an older version.
+Zettel, Notion, Obsidian or a folder of Markdown, with their tree, pictures, files, links and labels. Every page has a history: who wrote what, what changed, and the way back to an older version.
 And everything that you can open comes out again, as Markdown or HTML in one ZIP, with its pictures and files.
 You can [comment](docs/comments.md) on a page or on some words of it, mention people, and be told of answers. An [assistant](docs/assistant.md)
 answers questions from the pages that you can open, once an admin has connected a language model. A page can be a
@@ -90,7 +90,8 @@ in [docs/install.md](docs/install.md) first.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
 - [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, how much people with a public link can take, and how many pages one export has.
 - [docs/export.md](docs/export.md): take your notes out as Markdown or HTML, and what is in the archive.
-- [docs/import.md](docs/import.md): bring notes in from Obsidian, a folder of Markdown or Trilium, or pages from another workspace or server, and importing the same file again.
+- [docs/import.md](docs/import.md): bring notes in from Notion, Obsidian, a folder of Markdown or Trilium, or pages from another workspace or server, and importing the same file again.
+- [docs/blocks.md](docs/blocks.md): videos and sound, the list of headings, folding and formulas.
 - [docs/html-blocks.md](docs/html-blocks.md): blocks that show HTML, in which nothing runs.
 - [docs/tables.md](docs/tables.md): databases in the app: tables, boards, calendars and the properties of a page.
 - [docs/databases.md](docs/databases.md): the same for programs and AI assistants.

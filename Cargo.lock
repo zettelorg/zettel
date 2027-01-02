@@ -6106,6 +6106,7 @@ dependencies = [
  "flate2",
  "granit-parser",
  "html5ever",
+ "miniz_oxide",
  "percent-encoding",
  "proptest",
  "serde",
@@ -6246,8 +6247,10 @@ dependencies = [
  "uuid",
  "zettel-api",
  "zettel-doc",
+ "zettel-embed",
  "zettel-find",
  "zettel-index",
+ "zettel-meaning",
  "zettel-text",
 ]
 

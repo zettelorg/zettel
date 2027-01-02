@@ -131,6 +131,7 @@ fn example_pages() -> [(&'static str, Value); 2] {
     const PAGE: &str = "0190b2f0-7c3a-7e4b-9a51-0242ac120002";
     const FILE: &str = "0190b2f0-7c3a-7e4b-9a51-0242ac120003";
     const PERSON: &str = "0190b2f0-7c3a-7e4b-9a51-0242ac120001";
+    const VIEW: &str = "0190b2f0-7c3a-7e4b-9a51-0242ac120005";
     let words = |text: &str| json!([{ "type": "text", "text": text, "marks": [] }]);
     let with = |text: &str, mark: Value| json!({ "type": "text", "text": text, "marks": [mark] });
     let cell = |kind: &str, columns: u8, text: Value| json!({ "kind": kind, "columns": columns, "rows": 1, "text": text });
@@ -192,6 +193,19 @@ fn example_pages() -> [(&'static str, Value); 2] {
             json!({ "type": "file", "file_id": FILE, "name": "report.pdf" }),
         ),
         (0, json!({ "type": "page_link", "page_id": PAGE })),
+        (0, json!({ "type": "contents" })),
+        (
+            0,
+            json!({ "type": "database", "page_id": PAGE, "view_id": VIEW }),
+        ),
+        (
+            0,
+            json!({ "type": "database", "page_id": PAGE, "view_id": null }),
+        ),
+        (
+            0,
+            json!({ "type": "code", "language": "math", "text": "x^2" }),
+        ),
         (
             0,
             json!({ "type": "link_preview", "text": [{
@@ -223,6 +237,7 @@ fn example_pages() -> [(&'static str, Value); 2] {
         with("underline", json!({ "type": "underline" })),
         with("strike", json!({ "type": "strike" })),
         with("code", json!({ "type": "code" })),
+        with("x^2", json!({ "type": "math" })),
         with("link", json!({ "type": "link", "href": "https://example.org" })),
         with("color", json!({ "type": "color", "text": "rose", "background": "blue" })),
         { "type": "line_break" },

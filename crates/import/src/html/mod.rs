@@ -4,6 +4,7 @@
 
 mod code;
 mod dom;
+mod edit;
 mod embed;
 mod foreign;
 mod hoist;
@@ -13,6 +14,8 @@ mod line;
 mod link;
 mod list;
 mod media;
+mod notion;
+mod notion_head;
 mod parse;
 mod srcset;
 mod strip;
@@ -37,6 +40,9 @@ use crate::warning::{Warning, Warnings};
 use dom::{DOCUMENT, Dom, NodeData, NodeId};
 use hoist::Hoisted;
 use line::{Flow, Style};
+pub use notion::color as notion_css;
+pub(crate) use notion::{Pages, ShownDatabase, ShownRows};
+pub(crate) use notion_head::{HeadTable, NoHead, PageHead, page_head};
 use parse::{BYTES_PER_NODE, NoDom};
 
 /// Most unresolved links listed for one note.
@@ -66,6 +72,28 @@ pub(crate) fn convert(
     let hoisted = Hoisted::new(&html);
     let converted = match parse::parse(&hoisted, room) {
         Ok(dom) => Converter::new(&dom, note, links).run(),
+        Err(NoDom::TooComplex) => None,
+        Err(NoDom::NoRoom) => return None,
+    };
+    converted.or_else(|| text_only(&hoisted, note, room))
+}
+
+/// Converts a page of Notion, as [`convert`] does a note. `pages` knows what is around it.
+pub(crate) fn convert_notion(
+    html: &str,
+    note: &Note,
+    (links, pages): (&Links<'_>, &dyn Pages),
+    room: usize,
+) -> Option<ConvertedNote> {
+    let (html, room) = instructions::keep_words(html, room)?;
+    let hoisted = Hoisted::new(&html);
+    let converted = match parse::parse(&hoisted, room) {
+        Ok(mut dom) => {
+            let lost = notion::translate(&mut dom, pages);
+            let mut converter = Converter::new(&dom, note, links);
+            lost.into_iter().for_each(|warning| converter.warn(warning));
+            converter.run()
+        }
         Err(NoDom::TooComplex) => None,
         Err(NoDom::NoRoom) => return None,
     };

@@ -1,5 +1,8 @@
 //! The data files of a small server that releases have left, and what is known of each.
 
+use anyhow::{Context as _, Result};
+use zettel_test_support::TestDb;
+
 /// A data file of a small server, in the order in which they were made. A later one has what the earlier ones have
 /// and more, and none of them ever gets more: whatever is looked for names the first file that has it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -19,40 +22,56 @@ pub(super) enum Shipped {
     V0_3_2,
     /// Release 0.3.3: a model of an admin's own, which has read the pages in the place of the one of the server.
     V0_3_3,
+    /// The release after 0.3.3: the rows of a database in a page, formulas, the list of the headings, videos and sound, a public link
+    /// with values, a deleted account, and an import from Notion whose report says what it is about. `shipped-data` writes all of it
+    /// already, and **no release has left it yet**. Once one has, this gets its name, its file in `file`, and its line in `from_each!`.
+    Next,
 }
 
 impl Shipped {
-    /// Every file. The one of the last migration that has shipped is among them: the first test says so.
-    pub(super) const ALL: [Self; 6] = [
-        Self::Tree,
-        Self::V0_1,
-        Self::V0_3,
-        Self::V0_3_1,
-        Self::V0_3_2,
-        Self::V0_3_3,
-    ];
-
-    /// The last migration that its server had.
-    pub(super) const fn last(self) -> i64 {
-        match self {
-            Self::Tree => 20_261_226_000_400,
-            Self::V0_1 => 20_261_228_008_000,
-            Self::V0_3 => 20_261_231_121_000,
-            Self::V0_3_1 => 20_270_101_004_000,
-            Self::V0_3_2 => 20_270_101_020_000,
-            Self::V0_3_3 => 20_270_101_030_000,
-        }
+    /// The last migration that its server had, and what it left. `None` for what no release has left yet.
+    const fn file(self) -> Option<(i64, &'static str)> {
+        Some(match self {
+            Self::Tree => (
+                20_261_226_000_400,
+                include_str!("../../../shipped/20261226000400.sql"),
+            ),
+            Self::V0_1 => (
+                20_261_228_008_000,
+                include_str!("../../../shipped/20261228008000.sql"),
+            ),
+            Self::V0_3 => (
+                20_261_231_121_000,
+                include_str!("../../../shipped/20261231121000.sql"),
+            ),
+            Self::V0_3_1 => (
+                20_270_101_004_000,
+                include_str!("../../../shipped/20270101004000.sql"),
+            ),
+            Self::V0_3_2 => (
+                20_270_101_020_000,
+                include_str!("../../../shipped/20270101020000.sql"),
+            ),
+            Self::V0_3_3 => (
+                20_270_101_030_000,
+                include_str!("../../../shipped/20270101030000.sql"),
+            ),
+            Self::Next => return None,
+        })
     }
 
-    pub(super) const fn data(self) -> &'static str {
-        match self {
-            Self::Tree => include_str!("../../../shipped/20261226000400.sql"),
-            Self::V0_1 => include_str!("../../../shipped/20261228008000.sql"),
-            Self::V0_3 => include_str!("../../../shipped/20261231121000.sql"),
-            Self::V0_3_1 => include_str!("../../../shipped/20270101004000.sql"),
-            Self::V0_3_2 => include_str!("../../../shipped/20270101020000.sql"),
-            Self::V0_3_3 => include_str!("../../../shipped/20270101030000.sql"),
-        }
+    /// The last migration that its server had.
+    pub(super) fn last(self) -> Option<i64> {
+        self.file().map(|(last, _)| last)
+    }
+
+    /// A database as its server left it.
+    pub(super) async fn left(self) -> Result<TestDb> {
+        let file = self.file();
+        let (last, data) = file.with_context(|| format!("no release has left {self:?}"))?;
+        let db = TestDb::left_at(Some(last)).await?;
+        db.load(data).await?;
+        Ok(db)
     }
 
     /// The titles of the pages that the member of the first workspace sees, sorted.
@@ -70,16 +89,21 @@ const TITLES: &[(Shipped, &str)] = &[
     (Shipped::Tree, "Diary"),
     (Shipped::V0_3_2, "Dropping the anchor"),
     (Shipped::V0_3_2, "Garden"),
+    (Shipped::Next, "Harbour map"),
     (Shipped::V0_3_2, "Imported from Markdown"),
+    (Shipped::Next, "Imported from Notion"),
     (Shipped::V0_1, "Imported from Trilium"),
     (Shipped::V0_3_1, "Imported from Zettel"),
+    (Shipped::Next, "Logbook"),
     (Shipped::Tree, "Minutes"),
     (Shipped::Tree, "Notes for Gus"),
     (Shipped::V0_1, "Packing list"),
     (Shipped::V0_1, "Pancakes"),
+    (Shipped::Next, "Pantry"),
     (Shipped::Tree, "Plan"),
     (Shipped::V0_1, "Recipes"),
     (Shipped::Tree, "Salaries"),
+    (Shipped::Next, "Spices"),
 ];
 
 /// Tables of a data file that have no rows, each with why no server of that version can have one there. Every other

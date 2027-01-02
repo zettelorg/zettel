@@ -20,17 +20,20 @@ import { CodeKeys } from "./keys";
 
 const open: OpenPage[] = [];
 
+/** For a test that opens very many. */
+export function closeCodePages(): void {
+  act(() => {
+    for (const { editor, doc } of open.splice(0)) {
+      editor.destroy();
+      doc.destroy();
+    }
+  });
+  document.body.replaceChildren();
+}
+
 /** Closes the pages of each test of the file that calls it. */
 export function closeCodePagesAfterEach(): void {
-  afterEach(() => {
-    act(() => {
-      for (const { editor, doc } of open.splice(0)) {
-        editor.destroy();
-        doc.destroy();
-      }
-    });
-    document.body.replaceChildren();
-  });
+  afterEach(closeCodePages);
 }
 
 interface CodePageOptions {
@@ -55,7 +58,7 @@ function openStored(page: Uint8Array, { clientId = 100, load }: CodePageOptions)
       BlockViews.configure({
         more: { codeBlock: codeBlockView(portals, { format: sharedFormat }) },
       }),
-      load ? codeHighlight(async () => codeColours(await load())) : codeHighlight(),
+      load ? codeHighlight(async (editor) => codeColours(editor, await load())) : codeHighlight(),
       CodeKeys,
       SelectText,
       Layer.configure({

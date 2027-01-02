@@ -24,6 +24,22 @@ function forgetFocus(view: EditorView): void {
 }
 
 /**
+ * While something is selected that the browser cannot show as selected, such as a whole block, ProseMirror listens to the
+ * document for another selection. It compares with a copy of the one that there was, which never changes, so it listens for
+ * good: a page that was closed stayed in memory with its whole text, one for each page on which a block was selected.
+ *
+ * `hideSelectionGuard` is not part of the public interface of prosemirror-view.
+ */
+function stopListening(view: EditorView): void {
+  const input: unknown = Reflect.get(view, "input");
+  if (typeof input !== "object" || input === null) return;
+  const { ownerDocument } = view.dom;
+  const listener: unknown = Reflect.get(input, "hideSelectionGuard");
+  const stop: unknown = Reflect.get(ownerDocument, "removeEventListener");
+  if (typeof stop === "function") Reflect.apply(stop, ownerDocument, ["selectionchange", listener]);
+}
+
+/**
  * Whether it only draws something: the caret of somebody else, or colours for code. It carries the caret
  * that ProseMirror knew when it was made. When the page gets the focus, ProseMirror is the one that knows
  * where the caret belongs, and the browser has it at the start.
@@ -36,7 +52,10 @@ function onlyDraws(tr: Transaction): boolean {
 export const NativeCaret = Extension.create({
   name: "nativeCaret",
   addProseMirrorPlugins: () => [
-    new Plugin({ props: { handleDOMEvents: { keydown: (view) => forgetFocus(view) } } }),
+    new Plugin({
+      props: { handleDOMEvents: { keydown: (view) => forgetFocus(view) } },
+      view: (view) => ({ destroy: () => stopListening(view) }),
+    }),
   ],
   dispatchTransaction({ transaction, next }) {
     const { view } = this.editor;

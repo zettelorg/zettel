@@ -8,8 +8,18 @@ import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
 
 import { cellOf, openTasks, reload } from "./testing/open";
-import type { DatabaseServer } from "./testing/server";
-import { amount, aRow, aView, due, inOption, notes, points, status, tasks } from "./testing/things";
+import type { DatabaseServer } from "@/test/databases/server";
+import {
+  amount,
+  aRow,
+  aView,
+  due,
+  inOption,
+  notes,
+  points,
+  status,
+  tasks,
+} from "@/test/databases/things";
 
 /** What becomes of what somebody writes when the server is slow, and when others change the table meanwhile. */
 

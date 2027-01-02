@@ -5,7 +5,8 @@ use std::sync::Arc;
 use super::Converter;
 use super::dom::NodeId;
 use super::line::{Flow, Style};
-use crate::document::{LinkTarget, NoteLinkText};
+use super::notion;
+use crate::document::{Block, LinkTarget, NoteLinkText};
 use crate::links::{Address, Anchor, data_header, is_data};
 use crate::report::UnresolvedReason;
 use crate::text::shorten;
@@ -95,6 +96,11 @@ impl Converter<'_> {
         };
         let target = self.target(id, address);
         self.report(&target, id, address);
+        if let Some(LinkTarget::File(file)) = target.link.as_deref()
+            && self.dom.has_class(id, notion::FILE)
+        {
+            return flow.block(Block::File(Arc::clone(file)));
+        }
         let before = flow.position();
         self.children(id, &style.linked(target.link.clone()), flow);
         let is_empty = flow.position() == before;

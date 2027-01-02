@@ -331,6 +331,32 @@ fn an_image_stands_on_the_side_that_was_chosen_for_it() -> Result<()> {
     Ok(())
 }
 
+/// As one they would be another formula, or none that can be drawn.
+#[test]
+fn two_formulas_side_by_side_are_two() -> Result<()> {
+    let formula = |source: &str| format!("<span class=\"math-tex\">\\({source}\\)</span>");
+    let two = formula("\\alpha") + &formula("x");
+    for (html, expected) in [
+        (format!("<p>{two}</p>"), "\\(\\alpha\\) \\(x\\)"),
+        (
+            format!("<p>{}<strong>{}</strong>y</p>", formula("a"), formula("b")),
+            "\\(a\\) \\(b\\)y",
+        ),
+    ] {
+        let note = convert(&html)?;
+        assert_eq!(note.document.plain_text(), expected);
+        let [Block::Text(text)] = note.document.blocks.as_slice() else {
+            anyhow::bail!("{html}");
+        };
+        let formulas = text
+            .line
+            .iter()
+            .filter(|it| matches!(it, Inline::Text(run) if run.marks.contains(Mark::Math)));
+        assert_eq!(formulas.count(), 2, "{html}");
+    }
+    Ok(())
+}
+
 #[test]
 fn unknown_markup_keeps_its_text_and_warns() -> Result<()> {
     let note = convert(
@@ -352,7 +378,6 @@ fn unknown_markup_keeps_its_text_and_warns() -> Result<()> {
         Warning::UnsupportedElement {
             element: "blink".to_owned(),
         },
-        Warning::FormulaAsText,
         Warning::UnknownCallout {
             class: "admonition odd".to_owned(),
         },

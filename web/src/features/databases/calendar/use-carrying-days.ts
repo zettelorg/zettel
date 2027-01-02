@@ -4,7 +4,7 @@ import {
   dropTargetForElements,
   monitorForElements,
 } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import { parseId } from "@/api/boundary";
 import { daysBetween, readDay } from "@/api/days";
@@ -12,6 +12,8 @@ import type { Day, PageId } from "@/api/types";
 
 import { useShown } from "../context";
 
+/** The name of the calendar that an entry is carried in: there can be several on the screen. */
+const CALENDAR = "zettel:calendar";
 const ENTRY = "zettel:entry";
 const DAY = "zettel:day";
 
@@ -28,6 +30,7 @@ export interface CarriedDays {
 /** Entries that are dragged to another day. While one is, nothing else in the calendar moves. */
 export function useCarryingDays(onMoved: (id: PageId, by: number) => void) {
   const { sheet } = useShown();
+  const calendar = useId();
   const [now, setNow] = useState<CarriedDays | null>(null);
   const begin = useCallback(
     (id: PageId, how: CarriedDays["how"]) => {
@@ -68,12 +71,12 @@ export function useCarryingDays(onMoved: (id: PageId, by: number) => void) {
   useEffect(
     () =>
       monitorForElements({
-        canMonitor: ({ source }) => ENTRY in source.data,
+        canMonitor: ({ source }) => source.data[CALENDAR] === calendar,
         onDragStart: ({ source }) => onStart(source.data[ENTRY], source.data[DAY]),
         onDrag: ({ location }) => onDrag(location.current.dropTargets[0]?.data),
         onDrop: ({ location }) => onDrop(location.current.dropTargets[0]?.data),
       }),
-    [],
+    [calendar],
   );
   useEffect(() => () => sheet.freeze(false), [sheet]);
 
@@ -86,21 +89,21 @@ export function useCarryingDays(onMoved: (id: PageId, by: number) => void) {
           const box = element.getBoundingClientRect();
           const part = (input.clientX - box.left) / Math.max(1, box.width);
           const at = Math.min(days.length - 1, Math.max(0, Math.floor(part * days.length)));
-          return { [ENTRY]: id, [DAY]: days[at] };
+          return { [CALENDAR]: calendar, [ENTRY]: id, [DAY]: days[at] };
         },
       }),
-    [],
+    [calendar],
   );
   const attachDay = useCallback(
     (element: HTMLElement, day: Day) =>
       combine(
         dropTargetForElements({
           element,
-          canDrop: ({ source }) => ENTRY in source.data,
+          canDrop: ({ source }) => source.data[CALENDAR] === calendar,
           getData: () => ({ [DAY]: day }),
         }),
       ),
-    [],
+    [calendar],
   );
   const carry = (next: CarriedDays | null) => setNow(next);
   return { now, setNow: carry, begin, end, attachEntry, attachDay };

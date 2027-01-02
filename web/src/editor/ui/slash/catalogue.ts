@@ -8,12 +8,14 @@ export type Make =
   /** A line of text of that kind, or code. */
   | { is: "text"; target: Target; color: BlockColor | null }
   | { is: "divider" }
+  | { is: "contents" }
   | { is: "table" }
   | { is: "image" }
   | { is: "file" }
   | { is: "pageLink" }
   | { is: "subpage" }
   | { is: "database" }
+  | { is: "databaseView" }
   /** Help of a language model: it goes on writing, or writes what the person says. */
   | { is: "goOn" }
   | { is: "write" };
@@ -32,16 +34,19 @@ export type BlockLook =
   | "callout"
   | "code"
   | "divider"
+  | "contents"
   | "image"
   | "file"
   | "html"
   | "mermaid"
+  | "math"
   | "linkPreview"
   | "embed"
   | "table"
   | "pageLink"
   | "subpage"
   | "database"
+  | "databaseView"
   | "goOn"
   | "write"
   | "colouredCallout";
@@ -76,6 +81,7 @@ const BASIC: Row[] = [
   ["callout", "Callout", null, "note info warning tip box", text({ kind: "callout" })],
   ["code", "Code block", "```", "snippet pre source", text({ kind: "code" })],
   ["divider", "Divider", "---", "hr rule line separator", { is: "divider" }],
+  ["contents", "Contents", null, "toc outline index", { is: "contents" }],
 ];
 
 const MEDIA: Row[] = [
@@ -83,6 +89,7 @@ const MEDIA: Row[] = [
   ["file", "File", null, "attachment upload pdf", { is: "file" }],
   ["html", "HTML", null, "web script css javascript embed", text({ kind: "html" })],
   ["mermaid", "Diagram", null, "mermaid flowchart chart graph sequence", text({ kind: "mermaid" })],
+  ["math", "Formula", "$$", "math latex tex equation", text({ kind: "math" })],
   [
     "linkPreview",
     "Link preview",
@@ -100,7 +107,14 @@ const MEDIA: Row[] = [
   ["table", "Table", null, "grid cells", { is: "table" }],
   ["pageLink", "Link to page", "[[", "mention reference", { is: "pageLink" }],
   ["subpage", "Sub-page", null, "child new page", { is: "subpage" }],
-  ["database", "Database", null, "rows", { is: "database" }],
+  ["database", "New database", null, "rows table board calendar", { is: "database" }],
+  [
+    "databaseView",
+    "Existing database",
+    null,
+    "rows table board calendar view linked",
+    { is: "databaseView" },
+  ],
 ];
 
 const HELP: Row[] = [

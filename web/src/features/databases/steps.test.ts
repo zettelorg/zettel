@@ -65,3 +65,16 @@ it("keeps what could not be asked, and takes only that back the next time", asyn
   expect(await history.undo()).toEqual({ is: "done", what: "a paste" });
   expect(changeMany.mock.calls.map(([{ rows }]) => rows[0]?.page_id)).toEqual([one]);
 });
+
+it("takes rows back to their places, and has nothing to do once more if that answer got lost", async () => {
+  const moveBack = vi.fn(() => Promise.resolve({ now: [], went_along: [], readers: [], was: [] }));
+  const hears = { landed: vi.fn(), changed: vi.fn(), placed: vi.fn() };
+  const all = new Steps({ ...requestsOf(workspace, one), moveBack }, hears);
+  expect(all.places([], "the place of 2 rows")).toBeNull();
+  const back = all.places([{ page_ids: [one, two], parent_page_id: three }], "the place of 2 rows");
+  const history = new History();
+  if (back !== null) history.add(back);
+  expect(await history.undo()).toEqual({ is: "done", what: "the place of 2 rows" });
+  expect(hears.placed).toHaveBeenCalledTimes(2);
+  expect(await history.redo()).toEqual({ is: "nothing" });
+});

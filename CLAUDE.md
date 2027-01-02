@@ -28,7 +28,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/index` (`zettel-index`): the search index of a workspace, and finding pages in it as one person may see it. The titles
   above a page answer for it as far up as this person can read (`tree.rs`). A page with comments is stored twice, with them and without (`edition.rs`), and
   whoever is not told what people say has a view of the second, so nothing else has to leave a comment out. The loop of a search is `ranked`, for the server and the evaluation alike. `crates/search-eval` measures whether it finds the right
-  page, kind by kind and at every entrance: tests only. Half of its queries are held out: fit nothing to them (its `README.md`).
+  page, kind by kind and at every entrance: tests only. Half of its queries are held out, and all of `birdhouse-meaning.json`, which `tests/meaning/` asks with the real model in `test:meaning`: fit nothing to them (its `README.md`).
 - `crates/meaning` (`zettel-meaning`): search by meaning without the model: a page in pieces, and the numbers that stand for what each says. Pure
   as well. A change to how a page is cut is a new `CUT_VERSION`, which `tests/meaning/golden.rs` holds. A piece of a comment is never one of the text: they are two types up to
   the column of the database. Only `ReadableView::nearest` in `crates/index` compares a question with a passage, for the pages of its view alone. Every vector has what made it (`MadeBy`), and there is no cosine
@@ -40,16 +40,20 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   files, behind the same trait `Embed`, for the tests of others, and never a dependency of an app crate but for those.
 - `crates/collab` (`zettel-collab`): an open page as a state machine (`Room`), the frames of its socket and what
   is saved together. `crates/{text,find,doc,collab,meaning}` are pure: no I/O, no async and no clock of their own.
-- `crates/import` (`zettel-import`): reads the exports of Trilium and of Zettel itself, and folders of notes, which are untrusted, and says what is in them.
+- `crates/import` (`zettel-import`): reads the exports of Trilium, of Notion and of Zettel itself, and folders of notes, which are untrusted, and says what is in them.
   `Program::of` tells whose an archive is, `Archive` and `Limits` are the same for all, and each program has a reader of its own. That of Trilium
   knows no blocks. That of Zettel (`zettel/`) reads the sidecar types of `zettel-export`, a page in pieces (`read_back.rs` there), each as a `Metered`: whoever wants one says how much memory it may take, and there is no other way to its bytes
   (`zettel/records.rs`).
   `crates/server/src/imports/` makes pages of what they find: one engine, which asks a `Source` (`source.rs`) and knows no program. A further program is one
-  more `Source` with a folder beside `trilium/` and `zettel/`. An id in a file names something in that file and never becomes an id in the database: it is a `Foreign`, and
+  more `Source` with a folder beside `trilium/`, `notion/` and `zettel/`. An id in a file names something in that file and never becomes an id in the database: it is a `Foreign`, and
   a test has the list of who may open one. A time from a file is a `PastTime`.
   What a warning is about (`WarningDetails`) is a piece of somebody's note: `Tally` alone cuts and keeps it, with a limit for each note, `store_read_notes` holds
   the limit for the import, and only whoever has made the import reads it. A title in the source of a diagram goes through `label` (`map.rs`). **Whatever Zettel exports it imports**: a
   new limit of either side gets its case in `crates/export/tests/export/reliable.rs`, and no entry is packed tighter than `MOST_RATIO`.
+  **Notion** is `notion/`: a reader that makes the same `NoteTree` of it that Trilium has (`tree/made.rs`), so its HTML goes through the one conversion, in the words
+  that `html/notion.rs` puts it into. What is a column of which kind is said in `notion/cells.rs` alone: HTML says it, and for a CSV all cells have to agree, or it is text. A ZIP that has
+  nothing but ZIPs in it is the parts of one archive (`archive/part.rs`), of every program. The made-up workspace in both forms is in `crates/test-support/src/notion.rs`, and what becomes of it
+  in `crates/server/tests/http/imports/notion-*.txt`.
   **A folder of Markdown**, also a vault of Obsidian, is `vault/`: it says what each note is and where each link leads, by paths. What its texts say is read by
   `read_foreign` in `crates/doc/src/markdown/foreign/`, which goes through the one parser and gives [`Changed`] for whatever a page says in another way. Such a note
   is known by its path: `existing_cte!` in `crates/db/src/imports/existing.rs` says when two imports are of one folder. What becomes of properties is
@@ -558,13 +562,18 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   a time, and a worker that takes too long is ended. Of its own pages the app
   frames that one and no other. Where blocks are only read (`features/blocks`: an older version, a visitor's page) both are
   shown by that same code (`ui/shown`), which only a text with such a block fetches. `docs/html-blocks.md` says it for people.
+- **A formula** is read by a worker (`ui/shown/formula/worker.ts`), and the page gets elements of MathML as data: `allowed.ts` has the list of what one may be drawn with, and
+  `library.test.ts` beside it draws every command of the library: whatever is left out is in `test/refused-in-formulas.ts`, with its reason.
+  In a line it is the mark `math` on its source, which `editor/ui/formula/drawing.ts` stands in for while nobody is in it; on its own it is code in the language `math`.
+- **What a person has folded** is never in the document: `flat/outlinePlugin.ts` hides what is below a closed toggle or heading, opens it for a caret, and `ui/pageFolds.ts` keeps
+  both in this browser.
 - **A frame of another site** is made in one place, `PlayerRoom` in `ui/shown/embed/Player.tsx`, after a press of its reader, and
   only at the address that `embedOf` (`api/embed-of.ts`) makes of a link: the browser's copy of `zettel_doc::embeds`, held to the server's
   examples (`embeds.json`). The editor (`EmbedBlock`) and a visitor's page (`features/blocks/cards.tsx`) both use that one. No address of a frame is typed or
   stored, a press is kept nowhere, and an older version has the link. A preview is a textBlock of the kind `link_preview`, an embed one of the kind `embed`: the line is
   the link, and `shownLink` (`OneLink::of` on the server) says when it is one. The picture of a preview is a file of this
   server. A page shows one such frame at a time (`Players` in `embed/players.ts`), for as long as its block is on the page
-  (`onPage`): one that comes back is a card. Whatever gives the keyboard to a frame of ours calls `makeWay` first: a frame
+  (`onPage`): one that comes back is a card. A block that is moved across it does not move it (`embed/playing.ts`), because a frame that leaves the document for a moment starts over. Whatever gives the keyboard to a frame of ours calls `makeWay` first: a frame
   that takes the keyboard from another frame tells the page nothing. `docs/embeds.md` says it for people, with what the
   three engines do with such a frame.
 - **Bodies:** where the app has its own idea of what a request says, one function in `web/src/api/` writes the body: `sayPlace`,
@@ -618,7 +627,7 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   `format/formatParts.ts`. Tables and the simple marks are our own (`schema/table.ts`, `schema/simpleMarks.ts`), because Tiptap's bring
   Markdown and column widths along.
 - **The first load** has a cap as well (`web/scripts/bundle-size.ts`), and it lists by name every file that a screen needs. A small
-  module or an icon that most screens load goes in `screensShare` or `formsShare` of `web/vite.config.ts`, or it is a file and a request of its own.
+  module or an icon that most screens load goes in `screensShare`, `formsShare` or `pagesShare` of `web/vite.config.ts`, or it is a file and a request of its own.
   The router's memory of scrolling is not in the build: `web/src/app/scroll-to-top.ts` stands in for it.
 - **Help with a text** is in the editor (`editor/ui/help`, a file of its own that the first help fetches), which knows only `TextHelp`: `features/text-help` asks the server.
   A suggestion is on the page only after a press, as the step `help`. **After Replace the page is what was before the marked letters, exactly the suggestion, and what was
@@ -641,7 +650,13 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   What the app writes as text it reads back as the same value: a number only by `numbers.ts`, which is tried in many languages.
   What a request says is in `web/src/api/{values,rows,views}.ts`.
   Filters and order are the person's own (`OwnSetup`) until they are saved. What only a database looks like is in `databases.css`, which comes with its code: a class of
-  Tailwind that nothing else has is in what every first page loads. Tests play `DatabaseServer` (`testing/server.ts`).
+  Tailwind that nothing else has is in what every first page loads. Tests play `DatabaseServer` (`web/src/test/databases/server.ts`).
+- **A database in the text of a page** is the block `databaseBlock`, which has the id of a page and perhaps of a view, and never a row or a name. The editor makes a place for it
+  (`editor/ui/rows/places.ts`) and nothing else; `features/page/text-databases.tsx` draws the one `DatabaseView` there, by portals, so the session, the tree and the panel are
+  those of the page. `InText` (`features/databases/context.ts`) is all that differs there: the first rows alone (`table/few.ts`), a view for each place, and a way to all of them. A second one on the
+  page is usual: no fixed `id`, every drag says whose it is, and a `Desk` that is on the screen is held (`Living.hold`), or opening one would end the writes of another.
+  What is pressed in such a block is no step of the text (`OWN_KEYS`). All of its code is in one file that the first database fetches (`features/page/database-parts.ts`).
+  A view that is copied or imported is called by `view_in` (`crates/doc/src/blocks/copy.rs`), for the database and for each text that shows it: so neither has to ask the other.
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.

@@ -6,7 +6,7 @@ import { showToast } from "@/ui";
 
 import { useShown } from "./context";
 import { nameOfGroup } from "./group-name";
-import { standsAt } from "./rows/place";
+import { standsAt, togetherAt } from "./rows/place";
 import type { SheetView } from "./rows/sheet";
 import type { ShownSet, Spot } from "./rows/shown";
 import { aboutIn } from "./setup/tests";
@@ -112,7 +112,45 @@ export function usePut() {
     tell(id, from, set);
     return true;
   };
-  return { put, nameOf, titleOf, isOrdered, sortedBy, unsort, refuse };
+  /** The same for rows that stand one below the other and stay in their list. */
+  const putMany = (
+    ids: readonly PageId[],
+    { set, spot, sets }: Pick<PutRow, "set" | "spot" | "sets">,
+  ) => {
+    if (!isOrdered) {
+      refuse();
+      return false;
+    }
+    const { isMoved, above } = togetherAt(sets, set, ids, spot);
+    if (!isMoved) return false;
+    // All of them go, or none: what says that they have moved has to be so for each.
+    if (ids.some((id) => sheet.view().rowOf(id) === undefined)) {
+      say("One of these rows is not here any more.");
+      return false;
+    }
+    const unmade = ids.find((id) => desk.pageOf(id) === null);
+    if (unmade !== undefined) {
+      showToast({
+        title: `“${titleOf(unmade)}” is not stored yet`,
+        description: "Move the rows once it is.",
+      });
+      return false;
+    }
+    desk.moveMany(sheet, ids, set, spot).catch((error: unknown) =>
+      showToast({
+        title: `${ids.length} rows were not moved`,
+        description: errorMessage(error),
+        tone: "danger",
+      }),
+    );
+    say(
+      above === null
+        ? `${ids.length} rows are the last rows now.`
+        : `${ids.length} rows are rows ${above + 1} to ${above + ids.length} now.`,
+    );
+    return true;
+  };
+  return { put, putMany, nameOf, titleOf, isOrdered, sortedBy, unsort, refuse };
 }
 
 export type Put = ReturnType<typeof usePut>;

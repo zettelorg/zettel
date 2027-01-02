@@ -9,6 +9,7 @@ use zettel_api::{
 use zettel_doc::blocks::{ListNumber, ListNumbers};
 
 use crate::html::Html;
+use crate::html_contents::Headings;
 use crate::html_line::{anchor, line};
 use crate::names::UNTITLED;
 use crate::page::{PageDoc, Target};
@@ -39,6 +40,7 @@ pub fn page(doc: &PageDoc<'_>) -> Html {
                 out: &mut out,
                 doc,
                 numbers: ListNumbers::default(),
+                headings: Headings::of(blocks, doc),
             };
             writer.level(blocks);
         }
@@ -120,6 +122,7 @@ struct Writer<'a, 'b> {
     out: &'a mut Html,
     doc: &'a PageDoc<'b>,
     numbers: ListNumbers,
+    headings: Headings,
 }
 
 impl Writer<'_, '_> {
@@ -171,7 +174,12 @@ impl Writer<'_, '_> {
                     HeadingLevel::Two => "h3",
                     HeadingLevel::Three => "h4",
                 };
-                self.plain(tag, text, below);
+                let name = self.headings.name();
+                let name: Vec<_> = name.iter().map(|name| ("id", name.as_str())).collect();
+                self.out.open(tag, &name);
+                line(self.out, self.doc, text);
+                self.out.close(tag);
+                self.below(below);
             }
             BlockContent::Bulleted { text } => self.item(&[], text, below),
             BlockContent::Numbered { text, .. } => {
@@ -217,6 +225,10 @@ impl Writer<'_, '_> {
                 self.out.void("hr", &[]);
                 self.below(below);
             }
+            BlockContent::Contents => {
+                self.headings.write(self.out);
+                self.below(below);
+            }
             BlockContent::Image {
                 file_id,
                 alt,
@@ -236,6 +248,12 @@ impl Writer<'_, '_> {
             BlockContent::PageLink { page_id } => {
                 let title = self.doc.names.page(*page_id);
                 self.link("page", self.doc.page(*page_id), title);
+                self.below(below);
+            }
+            // A link to its page: what a table of rows would show is in the files of those.
+            BlockContent::Database { page_id, .. } => {
+                let title = self.doc.names.page(*page_id);
+                self.link("database", self.doc.page(*page_id), title);
                 self.below(below);
             }
             // Its line as somebody wrote it, and nothing that the other site has: no picture of it, and no frame.

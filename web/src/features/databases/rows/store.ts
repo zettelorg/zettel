@@ -52,7 +52,8 @@ export class RowsStore {
   #state: RowsState = { status: "loading" };
   #todo: Todo = { ...nothing(), all: true };
   #isAsking = false;
-  #isClosed = false;
+  /** Nobody looks at it: it asks nothing, and nobody waits for it. */
+  #isClosed = true;
   /** The server has said no to the last question, and nothing has asked another one since. */
   #isRefused = false;
   #rounds = 0;
@@ -84,6 +85,8 @@ export class RowsStore {
       this.#isClosed = true;
       clearTimeout(this.#timer);
       this.#letGo();
+      // Whoever waits for a row hears that none comes any more.
+      this.#tell();
     };
   }
 
@@ -113,9 +116,13 @@ export class RowsStore {
     this.#set({ ...this.#state, rows: withRow(this.#state.rows, id, change) });
   }
 
-  /** Settles once nothing that has changed is left to ask about. */
+  isClosed(): boolean {
+    return this.#isClosed;
+  }
+
+  /** Settles once nothing that has changed is left to ask about, or nobody asks any more. */
   settled(): Promise<void> {
-    if (!this.#isBusy()) return Promise.resolve();
+    if (this.#isClosed || !this.#isBusy()) return Promise.resolve();
     return new Promise((resolve) => this.#waiting.push(resolve));
   }
 
@@ -137,6 +144,10 @@ export class RowsStore {
 
   #set(state: RowsState): void {
     this.#state = state;
+    this.#tell();
+  }
+
+  #tell(): void {
     for (const listener of [...this.#listeners]) listener();
   }
 
@@ -169,7 +180,11 @@ export class RowsStore {
 
   #failed(error: unknown): void {
     this.#isAsking = false;
-    if (this.#isClosed) return;
+    if (this.#isClosed) {
+      // For whoever opens it again: what was asked for is not there.
+      this.#todo.all = true;
+      return;
+    }
     // The server has no turn for it now, and did not look at it.
     const isEarly = errorCode(error) === "rate_limited";
     const isLost = isEarly || behaviourOf(error) === "toast";

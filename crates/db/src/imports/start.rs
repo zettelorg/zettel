@@ -27,6 +27,7 @@ fn root_title(source: ImportSource) -> PageTitle {
         ImportSource::Zettel => "Imported from Zettel",
         ImportSource::Markdown => "Imported from Markdown",
         ImportSource::Obsidian => "Imported from Obsidian",
+        ImportSource::Notion => "Imported from Notion",
     })
 }
 

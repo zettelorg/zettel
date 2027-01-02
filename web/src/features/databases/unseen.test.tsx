@@ -14,7 +14,7 @@ import { listOf } from "@/test/lists";
 import { aNode } from "@/test/pages";
 
 import { cellOf, openTasks } from "./testing/open";
-import { people, type DatabaseServer } from "./testing/server";
+import { people, type DatabaseServer } from "@/test/databases/server";
 import {
   amount,
   aRow,
@@ -28,7 +28,7 @@ import {
   tasks,
   todo,
   who,
-} from "./testing/things";
+} from "@/test/databases/things";
 
 vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", async () => {
   const { fakeAdapter } = await import("@/test/drag");

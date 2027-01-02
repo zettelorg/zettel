@@ -22,7 +22,7 @@ A new push to a pull request ends the run of the one before it. Each push to `ma
 | `lint`           | linters, the Helm chart, ratchets, parity, the lockfile, cargo-deny, the script of a desktop release                                       | 1:00           | 0:40         |
 | `clippy`         | `lint:rust`                                                                                                                                | 2:10           | 1:00         |
 | `docs`           | `check:gen` and `check:docs`                                                                                                               | 4:20           | 1:00         |
-| `meaning`        | `test:meaning`: the model behind search by meaning, which it gets from Hugging Face                                                        | not measured   | not measured |
+| `meaning`        | `test:meaning`: the model behind search by meaning, which it gets from Hugging Face, and what searches find with it                        | not measured   | not measured |
 | `web`            | formatting, eslint, tsc, the UI build and its size, the Renovate file                                                                      | 2:10           | 1:40         |
 | `web-test`       | `test:ui`, shared by three jobs                                                                                                            | 3:10 to 3:45   | 2:45 to 3:00 |
 | `build`          | compiles the Rust tests once                                                                                                               | 10:10          | 2:10         |

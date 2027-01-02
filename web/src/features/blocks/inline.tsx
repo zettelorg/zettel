@@ -2,9 +2,11 @@ import { ExternalLink, FileText } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { PageId } from "@/api/types";
+import { together } from "@/lib/together";
 import { Icon } from "@/ui";
 
 import { addressOf, fileAddress, pageAddress } from "./address";
+import { FormulaText } from "./formula";
 import type { BlockSources, ReadInline, ReadMark } from "./sources";
 
 export const UNTITLED = "Untitled";
@@ -14,6 +16,13 @@ export const UNREADABLE = "Page";
 export const NOT_SHARED = "a page that is not shared here";
 /** What stands for a person whose name this reader may not know. */
 const SOMEBODY = "somebody";
+
+/** What a page is called for this reader. `null` is one of which a visitor is told nothing. */
+export function pageName(page: PageId | null, sources: BlockSources): string {
+  if (page === null) return NOT_SHARED;
+  const found = sources.page(page);
+  return found === null ? UNREADABLE : found.title || UNTITLED;
+}
 
 interface PageNameProps {
   /** `null` for a page of which a visitor is told nothing. */
@@ -34,14 +43,14 @@ export function PageName({ page, sources, className }: PageNameProps) {
     return (
       <span data-unreadable="" className={className}>
         {icon}
-        {page === null ? NOT_SHARED : UNREADABLE}
+        {pageName(page, sources)}
       </span>
     );
   }
   return (
     <a href={found.href} className={className}>
       {icon}
-      <bdi>{found.title || UNTITLED}</bdi>
+      <bdi>{pageName(page, sources)}</bdi>
     </a>
   );
 }
@@ -90,6 +99,9 @@ function marked(mark: ReadMark, inner: ReactNode, sources: BlockSources): ReactN
       return <s>{inner}</s>;
     case "code":
       return <code>{inner}</code>;
+    // The words themselves are drawn as what they say.
+    case "math":
+      return inner;
     case "link":
       return linked(mark.href, inner, sources);
     // For a visitor a link to a page or a file is no address: the server has looked it up.
@@ -110,23 +122,55 @@ function marked(mark: ReadMark, inner: ReactNode, sources: BlockSources): ReactN
 }
 
 /** Whom a mention names: by account for a member, by the place of the name for a visitor. */
-function mentioned(piece: Extract<ReadInline, { type: "mention" }>, sources: BlockSources) {
-  if ("user_id" in piece) return sources.person(piece.user_id);
-  return piece.person === null ? null : sources.mentioned(piece.person);
+export function mentioned(
+  piece: Extract<ReadInline, { type: "mention" }>,
+  sources: BlockSources,
+): string {
+  if ("user_id" in piece) return sources.person(piece.user_id) ?? SOMEBODY;
+  return (piece.person === null ? null : sources.mentioned(piece.person)) ?? SOMEBODY;
+}
+
+const marksOf = (piece: ReadInline): readonly ReadMark[] =>
+  piece.type === "text" ? piece.marks : [];
+const isFormula = (piece: ReadInline): boolean =>
+  marksOf(piece).some(({ type }) => type === "math");
+
+/**
+ * The pieces of one formula, with the marks that all of them have: one that is bold in the middle is stored as three,
+ * which are no formulas by themselves.
+ */
+function WholeFormula({
+  pieces,
+  sources,
+}: {
+  pieces: readonly ReadInline[];
+  sources: BlockSources;
+}) {
+  const source = pieces.map((piece) => (piece.type === "text" ? piece.text : "")).join("");
+  const [first = [], ...others] = pieces.map((piece) => marksOf(piece));
+  const isIn = (mark: ReadMark, marks: readonly ReadMark[]) =>
+    marks.some((one) => JSON.stringify(one) === JSON.stringify(mark));
+  return first
+    .filter((mark) => others.every((marks) => isIn(mark, marks)))
+    .reduce<ReactNode>(
+      (inner, mark) => marked(mark, inner, sources),
+      <FormulaText source={source} />,
+    );
 }
 
 function Piece({ piece, sources }: { piece: ReadInline; sources: BlockSources }) {
   switch (piece.type) {
-    case "text": {
-      const marks: readonly ReadMark[] = piece.marks;
-      return marks.reduce<ReactNode>((inner, mark) => marked(mark, inner, sources), piece.text);
-    }
+    case "text":
+      return marksOf(piece).reduce<ReactNode>(
+        (inner, mark) => marked(mark, inner, sources),
+        piece.text,
+      );
     case "line_break":
       return <br />;
     case "mention":
       return (
         <span className="rb-mention">
-          @<bdi>{mentioned(piece, sources) ?? SOMEBODY}</bdi>
+          @<bdi>{mentioned(piece, sources)}</bdi>
         </span>
       );
     case "page_link":
@@ -143,5 +187,13 @@ export function InlineText({
   sources: BlockSources;
 }) {
   // The pieces of a stored text have no names, and their order never changes while it is shown.
-  return text.map((piece, at) => <Piece key={at} piece={piece} sources={sources} />);
+  return together(text, isFormula).map((pieces, at) => {
+    const [piece] = pieces;
+    if (piece === undefined) return null;
+    return isFormula(piece) ? (
+      <WholeFormula key={at} pieces={pieces} sources={sources} />
+    ) : (
+      <Piece key={at} piece={piece} sources={sources} />
+    );
+  });
 }

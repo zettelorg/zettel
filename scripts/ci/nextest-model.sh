@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The setup script `model` of nextest (.config/nextest.toml), for the tests of crates/embed: says where the model behind
+# The setup script `model` of nextest (.config/nextest.toml), for the tests of crates/embed and for
+# `tests/meaning/` in crates/search-eval: says where the model behind
 # search by meaning is, or that there is none and that the tests of the real one test nothing. It gets nothing: that is
 # `mise run fetch:model`.
 set -euo pipefail
@@ -16,5 +17,5 @@ folder=$PWD/models/bekko-embedding-v1-a25m
 if [[ -f "$folder/tokenizer.json" && -f "$folder/onnx/model.onnx" ]]; then
   echo "ZETTEL_MEANING_MODEL=$folder" >>"$NEXTEST_ENV"
 else
-  echo "SKIPPED: the tests of the real model in crates/embed. \`mise run fetch:model\` gets it (230 MB)." >&2
+  echo "SKIPPED: the tests of the real model in crates/embed and crates/search-eval. \`mise run fetch:model\` gets it (230 MB)." >&2
 fi

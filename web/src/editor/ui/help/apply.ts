@@ -38,7 +38,7 @@ const isSpace = (node: Node): boolean =>
 const saysSomething = (line: Fragment): boolean => line.content.some((node) => !isSpace(node));
 
 /** What is something without a word: not a line across the page, nor a file that is none. */
-const IS_THERE = ["image", "file", "pageBlock"];
+const IS_THERE = ["image", "file", "pageBlock", "databaseBlock"];
 
 /**
  * Whether a suggestion says anything. One that does not would only take the text away: nobody has asked for that. In a
@@ -84,14 +84,17 @@ function textAttrs(old: Node, now: Node): Record<string, unknown> {
 }
 
 /** What a suggestion says of a block without a line: which file, which name. What it leaves out stays. */
-const SAID = ["fileId", "pageId", "alt", "name", "language", "view", "height"];
+const SAID = ["fileId", "pageId", "viewId", "alt", "name", "language", "view", "height"];
 
-const leafAttrs = (old: Node, now: Node): Record<string, unknown> =>
-  Object.fromEntries(
+const leafAttrs = (old: Node, now: Node): Record<string, unknown> => ({
+  // A view is one of its database.
+  ...("viewId" in now.attrs && now.attrs["pageId"] !== old.attrs["pageId"] && { viewId: null }),
+  ...Object.fromEntries(
     SAID.filter(
       (name) => (now.attrs[name] ?? "") !== "" && now.attrs[name] !== old.attrs[name],
     ).map((name) => [name, now.attrs[name]]),
-  );
+  ),
+});
 
 const changedAttrs = (old: Node, now: Node): Record<string, unknown> =>
   isTextBlock(old) ? textAttrs(old, now) : leafAttrs(old, now);

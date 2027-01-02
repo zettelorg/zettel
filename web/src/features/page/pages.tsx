@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useParams, useRouter } from "@tanstack/react-router";
-import { Suspense, useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 import type { Page, PageId, PageNode, PageState, UserId } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
@@ -26,9 +26,9 @@ import { Skeleton, VisuallyHidden } from "@/ui";
 
 import { focusStill } from "@/lib/focus";
 import { usePageDirectory } from "./directory";
-import { DatabasePage } from "./database-page";
 import { Edited } from "./edited";
 import { PageHeader } from "./header";
+import { DatabasePage, TextDatabases } from "./later-databases";
 import { usePageLinks } from "./links";
 import { PagePresence, SaveIndicator } from "./live";
 import { Missing } from "./missing";
@@ -169,6 +169,11 @@ function LivePage({ node, maker }: LivePageProps) {
   const comments = usePageComments(node, false);
   const talk = <PageComments node={node} pages={pages} trashed={false} comments={comments} />;
   const help = useTextHelp(node.id);
+  // The panel beside the page has room for one thing.
+  const beside = {
+    isTaken: comments.panel.is !== "closed",
+    onBeside: () => comments.show({ is: "closed" }),
+  };
   const mention = mentionIn(useLocation({ select: ({ hash }) => hash }));
   return (
     <>
@@ -193,12 +198,7 @@ function LivePage({ node, maker }: LivePageProps) {
         {node.kind === "database" && (
           <>
             <div className="mt-6 mb-8">
-              <DatabasePage
-                node={node}
-                editable={editable}
-                isTaken={comments.panel.is !== "closed"}
-                onBeside={() => comments.show({ is: "closed" })}
-              />
+              <DatabasePage node={node} editable={editable} {...beside} />
             </div>
             {/* The rows come first: they are what a database is opened for. */}
             {talk}
@@ -206,24 +206,23 @@ function LivePage({ node, maker }: LivePageProps) {
         )}
         {/* The code of the editor is fetched when a page is first asked for. Until it is there,
             nothing stands in its place: its own skeleton follows at once. */}
-        <Suspense>
-          <PageBody
-            workspace={workspace.id}
-            page={node.id}
-            level={node.level}
-            pages={pages}
-            links={links}
-            comments={comments.text}
-            help={help}
-            maker={maker}
-            mention={mention}
-          />
-        </Suspense>
+        <PageBody
+          workspace={workspace.id}
+          page={node.id}
+          level={node.level}
+          pages={pages}
+          links={links}
+          comments={comments.text}
+          help={help}
+          databases={(places) => (
+            <TextDatabases places={places} page={node.id} editable={editable} beside={beside} />
+          )}
+          maker={maker}
+          mention={mention}
+        />
         {/* The editor says that the text cannot be read. What can be done about it follows. */}
         {save.is === "stopped" && save.why === "unreadable" && (
-          <Suspense>
-            <Recovery page={node.id} level={node.level} unsent={save.unsent} />
-          </Suspense>
+          <Recovery page={node.id} level={node.level} unsent={save.unsent} />
         )}
         {/* What is in a database is one of its rows, and is up there. */}
         {node.kind === "page" && <Subpages node={node} editable={editable} />}

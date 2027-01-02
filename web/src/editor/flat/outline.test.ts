@@ -3,7 +3,7 @@ import * as Y from "yjs";
 
 import { bodyOf } from "../collab/body";
 import { type Client, run, select } from "../fuzz/client";
-import { closeClientsAfterEach, openBlocks } from "../fuzz/pair";
+import { closeClientsAfterEach, openBlocks, Pair } from "../fuzz/pair";
 import { pageOf } from "../fuzz/page";
 import { block, type SeedBlock } from "../fuzz/seed";
 import { moveDown } from "./moving";
@@ -112,5 +112,84 @@ describe("a closed toggle", () => {
     select(client, 0, 0);
     run(client, moveDown);
     expect(shown(client)).toEqual(["0", "0", "hidden", "hidden"]);
+  });
+});
+
+describe("a closed heading", () => {
+  /** "A" with a line and the smaller "B" below it, then "C". */
+  function openWithHeadings(): Client {
+    const client = openBlocks(["A", "a", "B", "b", "C", "c"].map((text) => block(text, text)));
+    const level = (index: number, size: 1 | 2) => {
+      select(client, index, 0);
+      run(client, turnInto({ kind: "heading", level: size }));
+    };
+    level(0, 1);
+    level(2, 2);
+    level(4, 1);
+    return client;
+  }
+  const hidden = (client: Client) =>
+    shown(client)
+      .map((one) => (one === "hidden" ? "-" : "+"))
+      .join("");
+
+  it("hides all up to the next heading that is as large, for this person only", () => {
+    const client = openWithHeadings();
+    let writes = 0;
+    client.doc.on("update", () => writes++);
+    run(client, flipToggle(0));
+    expect(hidden(client)).toBe("+---++");
+    run(client, flipToggle(0));
+    run(client, flipToggle(2));
+    expect(hidden(client)).toBe("+++-++");
+    expect(writes).toBe(0);
+  });
+
+  it("opens when the caret comes to what it hides, whoever leads it there", () => {
+    const client = openWithHeadings();
+    run(client, flipToggle(2));
+    run(client, flipToggle(0));
+    select(client, 3, 0);
+    expect(hidden(client)).toBe("++++++");
+  });
+
+  it("stays closed for what somebody else writes below it", () => {
+    const pair = new Pair(["A", "B", "b", "C"].map((text) => block(text, text)));
+    const { a, b } = pair;
+    for (const index of [0, 1, 3]) {
+      select(a, index, 0);
+      run(a, turnInto({ kind: "heading", level: index === 1 ? 2 : 1 }));
+    }
+    pair.sync();
+    run(a, flipToggle(1));
+    expect(hidden(a)).toBe("++-+");
+    select(b, 1, 1);
+    run(b, splitBlock);
+    pair.sync();
+    expect([...closedToggles(a.editor.state)]).toEqual(["B"]);
+    expect(hidden(a)).toBe("++--+");
+  });
+
+  it("opens when this person moves it", () => {
+    const client = openWithHeadings();
+    run(client, flipToggle(2));
+    select(client, 2, 0);
+    run(client, moveDown);
+    expect(hidden(client)).toBe("++++++");
+  });
+
+  it("opens when the browser has found something in it", () => {
+    const client = openWithHeadings();
+    run(client, flipToggle(2));
+    run(client, flipToggle(0));
+    const found = client.editor.view.dom.children[3];
+    found?.dispatchEvent(new Event("beforematch", { bubbles: true }));
+    expect(hidden(client)).toBe("++++++");
+  });
+
+  it("is among what this person has closed", () => {
+    const client = openWithHeadings();
+    run(client, flipToggle(0));
+    expect([...closedToggles(client.editor.state)]).toEqual(["A"]);
   });
 });

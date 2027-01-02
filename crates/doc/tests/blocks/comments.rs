@@ -47,6 +47,7 @@ fn threads(page: &OctoEngine) -> Vec<ThreadId> {
         | Mark::Underline
         | Mark::Strike
         | Mark::Code
+        | Mark::Math
         | Mark::Link { .. }
         | Mark::Color { .. } => None,
     };

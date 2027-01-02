@@ -6,6 +6,7 @@ import {
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import { parseId } from "@/api/boundary";
+import { limits } from "@/api/limits";
 import type { GroupKey, PageId } from "@/api/types";
 import { scrollersAround, scrollNearEdges } from "@/lib/scroll-edges";
 
@@ -35,6 +36,8 @@ export interface RowDrag {
 interface Options {
   lines: readonly Line[];
   put: Put;
+  /** The rows that were marked when the pointer went down: the press itself lets go of them. */
+  marked: () => readonly PageId[];
   /** What the table scrolls in. */
   scroller: () => HTMLElement | null;
   /** A row was put somewhere, and is a line of this list now. */
@@ -45,11 +48,12 @@ const sameMark = (one: Landing["mark"] | null, other: Landing["mark"] | null): b
   one?.key === other?.key && one?.edge === other?.edge;
 
 /**
- * Rows that are dragged to another place in the table, or into another group. The row stays where it was taken, and a line says
+ * Rows that are dragged to another place in the table, or into another group: one, or all that are marked. The row stays where it was taken, and a line says
  * where it would go. Meanwhile nothing in the table moves but by the pointer at its edge.
  */
-export function useRowDrag({ lines, put: { put, isOrdered }, scroller, onPut }: Options): RowDrag {
-  const { sheet, rows } = useShown();
+export function useRowDrag({ lines, put: puts, marked, scroller, onPut }: Options): RowDrag {
+  const { sheet, rows, view } = useShown();
+  const { put, putMany, isOrdered } = puts;
   const table = useId();
   const [dragged, setDragged] = useState<Dragged | null>(null);
   const [mark, setMark] = useState<Landing["mark"] | null>(null);
@@ -70,7 +74,10 @@ export function useRowDrag({ lines, put: { put, isOrdered }, scroller, onPut }: 
     const id = parseId("PageId", raw);
     if (id === null) return;
     sheet.freeze(true);
-    setDragged({ id, from });
+    // In another group a row gets another value, and that is one change for each of them: there a row goes by itself.
+    const together = view.group_by === null ? marked() : [];
+    const isOne = !together.includes(id) || together.length > limits.several_pages;
+    setDragged({ id, from, all: isOne ? [id] : together });
   });
   const onDrag = useEffectEvent((data: Data | undefined) => {
     const next = landing(data)?.mark ?? null;
@@ -82,7 +89,10 @@ export function useRowDrag({ lines, put: { put, isOrdered }, scroller, onPut }: 
     end();
     if (at === null || dragged === null) return;
     const { set, spot } = at;
-    if (put({ ...dragged, set, spot, sets })) onPut(dragged.id, set);
+    const { id, from, all } = dragged;
+    const isPut =
+      all.length > 1 ? putMany(all, { set, spot, sets }) : put({ id, from, set, spot, sets });
+    if (isPut) onPut(id, set);
   });
   const around = useEffectEvent(() => scrollersAround(scroller()));
 

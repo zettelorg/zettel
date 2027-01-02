@@ -54,6 +54,8 @@ describe("a link that a page shows as a preview or as an embed, to read", () => 
       [shared({ type: "link_preview", href: TRIP, shown: found })],
       visitor,
     );
+    // The link is there before the code of its card is, and works as well.
+    expect(screen.getByRole("link")).toHaveAttribute("href", TRIP);
     const card = await screen.findByRole("link", { name: /A trip/ });
     expect(card).toHaveAttribute("href", TRIP);
     expect(card).toHaveAttribute("target", "_blank");

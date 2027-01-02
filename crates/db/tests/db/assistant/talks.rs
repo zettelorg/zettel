@@ -8,7 +8,7 @@ use zettel_api::{
 use zettel_db::assistant::{MOST_CONVERSATIONS, TurnEnd};
 use zettel_db::{Db, DoneAlready, NamedChange, Refusal, Scope};
 
-use super::asked::{Asking, talk};
+use super::asked::{Asking, answered_here, talk};
 use crate::support::{principal, refusal, refused_as, scope, session_hash, token_scope};
 
 fn title(text: &str) -> Result<AiConversationTitle> {
@@ -32,7 +32,7 @@ async fn told(db: &Db, scope: &Scope, conversation: AiConversationId) -> Result<
             db.rename_ai_conversation(scope, conversation, &title("Mine")?)
                 .await,
         )?,
-        refusal(db.begin_ai_turn(scope, asked).await)?,
+        refusal(db.begin_ai_turn(scope, asked, answered_here()).await)?,
         refusal(db.delete_ai_conversation(scope, conversation).await)?,
     ])
 }

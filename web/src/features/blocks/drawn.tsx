@@ -14,7 +14,9 @@ const whole = new Intl.NumberFormat();
 export function useDrawn(count: number, step: number = DRAWN_AT_ONCE) {
   const [wanted, setWanted] = useState(step);
   const shown = Math.min(count, wanted);
-  return { shown, left: count - shown, more: () => setWanted(shown + step) };
+  /** Draws as many as it takes for the one with this number to be among them. */
+  const upTo = (at: number) => setWanted((was) => Math.max(was, at + 1));
+  return { shown, left: count - shown, more: () => setWanted(shown + step), upTo };
 }
 
 export interface MoreBelowProps {

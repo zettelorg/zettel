@@ -13,7 +13,12 @@ fn sources(blocks: &[Block]) -> Vec<String> {
             ImageSource::Archive(file) => file.entry.as_str().to_owned(),
             ImageSource::Embedded(embedded) => embedded.base64().to_owned(),
         }),
-        Block::Text(_) | Block::Code(_) | Block::Divider | Block::Table(_) | Block::File(_) => None,
+        Block::Text(_)
+        | Block::Code(_)
+        | Block::Divider
+        | Block::Table(_)
+        | Block::File(_)
+        | Block::Database { .. } => None,
     });
     images.collect()
 }
@@ -165,4 +170,59 @@ fn no_way_to_say_an_address_is_forgotten() -> Result<()> {
 
 fn sources_of_note(note: &zettel_import::ConvertedNote) -> usize {
     sources(&note.document.blocks).len()
+}
+
+/// A page that loads its pictures late shows something tiny until then. That is not the picture.
+#[test]
+fn a_placeholder_is_not_the_picture() -> Result<()> {
+    let tiny = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    let drawn = format!("data:image/svg+xml,{}", "%3Csvg/%3E".repeat(400));
+    let real = "https://img.example/real.png";
+    for placeholder in [
+        tiny,
+        &drawn,
+        "https://img.example/img/blank.gif?v=2",
+        "/Spacer.PNG",
+    ] {
+        for html in [
+            format!("<img src=\"{placeholder}\" data-src=\"{real}\">"),
+            format!(
+                "<img src=\"{placeholder}\" srcset=\"{placeholder} 1x\" data-srcset=\"{real} 2x\">"
+            ),
+            format!(
+                "<picture><source data-srcset=\"{real}\"><img src=\"{placeholder}\"></picture>"
+            ),
+        ] {
+            assert_eq!(sources(&blocks(&html)?), [real], "{html}");
+        }
+        // The real one is not in the export, and that is said.
+        let note = convert(&format!(
+            "<img src=\"{placeholder}\" data-src=\"gone.png\">"
+        ))?;
+        let address = "gone.png".to_owned();
+        assert_eq!(warnings(&note), [Warning::MissingImage { address }]);
+    }
+    // Without another address it is what there is.
+    assert_eq!(sources(&blocks(&format!("<img src=\"{tiny}\">"))?).len(), 1);
+    // A page that somebody has saved whole has the picture itself in it, and the address where it was.
+    let whole = "A".repeat(4_000);
+    let html = format!("<img src=\"data:image/png;base64,{whole}\" data-src=\"{real}\">");
+    assert_eq!(sources(&blocks(&html)?), [whole]);
+    Ok(())
+}
+
+/// The same with a file of the export that has next to nothing in it.
+#[test]
+fn a_tiny_file_can_be_a_placeholder() -> Result<()> {
+    let note = convert_with_attachment(
+        "a.png",
+        "<img src=\"a.png\" data-src=\"https://img.example/b.png\">",
+    )?;
+    assert_eq!(
+        sources(&note.document.blocks),
+        ["https://img.example/b.png"]
+    );
+    let note = convert_with_attachment("a.png", "<img src=\"a.png\">")?;
+    assert_eq!(sources(&note.document.blocks).len(), 1);
+    Ok(())
 }

@@ -5,8 +5,8 @@ import type { Database, Row } from "@/api/types";
 import { addressOf, openApp, type Opening } from "@/test/workspace";
 
 import { runErasers } from "@/lib/erasers";
-import { DatabaseServer } from "./server";
-import { tasks } from "./things";
+import { DatabaseServer } from "@/test/databases/server";
+import { tasks } from "@/test/databases/things";
 
 /** Opens the database "Tasks" in the app, on a server that has these rows, and waits for them. */
 export async function openTasks(

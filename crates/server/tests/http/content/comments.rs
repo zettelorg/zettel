@@ -56,6 +56,7 @@ fn marked(body: &PageBody) -> Vec<(String, Vec<ThreadId>)> {
             | Mark::Underline
             | Mark::Strike
             | Mark::Code
+            | Mark::Math
             | Mark::Link { .. }
             | Mark::Color { .. } => None,
         });

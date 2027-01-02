@@ -6,4 +6,4 @@ import type { ThreadId } from "./ThreadId";
 /**
  * The look of a piece of text. A piece has each at most once, except comments.
  */
-export type Mark = { "type": "bold" } | { "type": "italic" } | { "type": "underline" } | { "type": "strike" } | { "type": "code" } | { "type": "link", href: LinkHref, } | { "type": "color", text: BlockColor | null, background: BlockColor | null, } | { "type": "comment", thread_id: ThreadId, };
+export type Mark = { "type": "bold" } | { "type": "italic" } | { "type": "underline" } | { "type": "strike" } | { "type": "code" } | { "type": "math" } | { "type": "link", href: LinkHref, } | { "type": "color", text: BlockColor | null, background: BlockColor | null, } | { "type": "comment", thread_id: ThreadId, };

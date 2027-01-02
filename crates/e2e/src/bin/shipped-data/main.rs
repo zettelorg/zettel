@@ -6,6 +6,7 @@
 //! paste a link, switch the assistant on and come in through a sign-in provider. So the rows are those that a server
 //! of this version writes. What the test reads back by name is in `zettel_e2e::shipped`.
 
+mod after_0_3_3;
 mod moved;
 mod people;
 mod rest;
@@ -54,6 +55,7 @@ async fn fill(db: TestDb, model: &Path) -> Result<TestDb> {
     things::add(&stage, &site, &models).await?;
     moved::talk_and_move(&stage).await?;
     since_0_3_2::write(&stage).await?;
+    after_0_3_3::write(&stage).await?;
     stop(&mut stage).await?;
 
     // The operator has forgotten the key for a while.

@@ -12,6 +12,7 @@ import {
 
 import type { FileId, FileKind, StoredFile } from "@/api/types";
 import { Icon } from "@/ui";
+import { Player, playedAs } from "@/ui/media/Player";
 
 import { useCanEdit } from "../useCanEdit";
 import type { PageFiles } from "./context";
@@ -112,7 +113,20 @@ function Named({ part, page, file }: NamedProps) {
   }
   if (shown === "missing") return <Missing icon={gone} text={name} />;
   const href = page.store.url(file, "attachment");
-  return <Row part={part} name={name} href={href} stored={stored} />;
+  const row = <Row part={part} name={name} href={href} stored={stored} />;
+  const played = playedAs(stored?.kind);
+  if (played === null) return row;
+  return (
+    <div className="blk-played">
+      <Player
+        kind={played}
+        src={page.store.url(file, "inline")}
+        name={plainName(name)}
+        onKeyDown={leaveOnEscape(part)}
+      />
+      {row}
+    </div>
+  );
 }
 
 /** A file of any kind: on its way, failed, named, or still to be chosen. */

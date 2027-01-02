@@ -1,6 +1,6 @@
 # Import
 
-Zettel brings notes in from **Obsidian**, from **any folder with notes in Markdown**, from **Trilium**, and pages from **another workspace of
+Zettel brings notes in from **Obsidian**, from **any folder with notes in Markdown**, from **Notion**, from **Trilium**, and pages from **another workspace of
 Zettel**, on this server or on another one. You hand over one ZIP. The server finds out by itself what it is, shows what would come along and what
 would not, and makes no page before you say so.
 
@@ -8,6 +8,8 @@ would not, and makes no page before you say so.
 
 - **Of a vault of Obsidian or any other folder of Markdown**, zip the whole folder, with its pictures and other files. `ztl import` takes the folder
   as it is, and packs it by itself.
+- **In Notion**, open **Settings → Export all workspace content**, or choose **Export** in the menu of a page, with its subpages. **HTML** keeps more than
+  **Markdown & CSV**: see [below](#what-comes-from-notion). Both are read.
 - **In Trilium**, right-click the note at the top of the tree, or one further down, and choose **Export**, with its subnotes and as HTML.
 - **In Zettel**, choose **Export** in the menu of a page or of a space, or in the settings of the workspace under **General**, or run
   `ztl export family.zip`. Markdown and HTML are both read: everything is taken from the [files for Zettel](export.md#the-files-for-zettel) in the
@@ -72,14 +74,15 @@ or `Trip.md` in it. A folder that has only pictures and files in it is no page. 
 | all other properties                                             | a table at the top, with each value as it was written. What cannot be read as properties stands there as code                                                                                                                                                                 |
 | links to other notes, by a path or as `[[name]]`                 | links to their pages. `[[name]]` finds a note as Obsidian does: by its path, beside the note, or the one with the fewest folders above it, and a folder only if there is no such note                                                                                         |
 | a link to a heading or a block (`[[Trip#Day two]]`, `#^packing`) | a link to the page. The words of the heading stay                                                                                                                                                                                                                             |
-| pictures and files, also as `![[map.png\|300]]`                  | on the page, with their width. A picture in a table or a heading comes after it                                                                                                                                                                                               |
+| pictures and files, also as `![[map.png\|300]]`                  | on the page, with their width. Videos and sound play there. A picture in a table or a heading comes after it                                                                                                                                                                  |
 | an address on the web without brackets                           | a link                                                                                                                                                                                                                                                                        |
 | a picture on the web                                             | a link, because loading it would tell its server who reads the page                                                                                                                                                                                                           |
 | `![[Another note]]`                                              | a link to it                                                                                                                                                                                                                                                                  |
 | callouts, quotes, lists, tables, code                            | the same here. A callout that is folded (`[!faq]-`) is a toggle, and one of a kind that Obsidian does not know is a note                                                                                                                                                      |
 | tasks                                                            | tasks. Every state but open and done, such as `[/]`, is open                                                                                                                                                                                                                  |
 | `==highlights==`                                                 | text with a color behind it                                                                                                                                                                                                                                                   |
-| formulas, footnotes, HTML                                        | as they are written: a page draws none of them                                                                                                                                                                                                                                |
+| formulas (`$…$`, `$$…$$`)                                        | formulas ([blocks.md](blocks.md#formulas))                                                                                                                                                                                                                                    |
+| footnotes, HTML                                                  | as they are written: a page draws none of them                                                                                                                                                                                                                                |
 | a canvas                                                         | a page with what is written on its cards, from the top down, and the canvas as a file                                                                                                                                                                                         |
 | a drawing of Excalidraw                                          | the words of the note, and the note itself as a file: the drawing is in it                                                                                                                                                                                                    |
 | `%%comments%%`                                                   | **left out**, as Obsidian shows them to nobody who reads the note. One that begins in the middle of a line ends in the same paragraph or at the end of a line, and `100%%` is no comment. Where it is not certain what is one, all of it stays, and the report names the note |
@@ -139,6 +142,7 @@ them, with its name, as the map of Trilium has them. The list has a link to the 
 ### Images
 
 An image without `src` is the largest one that its `srcset` offers, or the `<source>` beside it in a `<picture>`: from the export if it has that file.
+A page that loads its images late has something tiny in `src` and the address of the image somewhere else, such as in `data-src`: then that one is taken.
 A picture that is on the web becomes a link, because loading it would tell its server who reads the page.
 
 ### Importing the same export again
@@ -154,6 +158,55 @@ What an earlier import has made does not change, though:
 
 If you want all of that as it would be made today, move the pages of the earlier import to the trash first and import the export again. Whatever was
 changed on them since is then only in the trash.
+
+## What comes from Notion
+
+The ZIP of Notion has another ZIP in it, or several for a large workspace. Upload it as it is: all parts are read as one. If Notion has sent you the parts
+one by one, put them together into one ZIP.
+
+| In Notion                                       | Here                                                                                                                                                                                    |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| pages and their subpages                        | pages, in their order, with their whole titles. HTML has the icon of a page as well, if it is an emoji                                                                                  |
+| links between pages                             | links to the new pages, also those that lead to `notion.so`. One to a page that is not in the export becomes text, and is reported                                                      |
+| to-dos, toggles, callouts, quotes, code, tables | the same. A callout keeps its icon if it is an emoji, and its color from HTML                                                                                                           |
+| headings that can be folded                     | toggles. In Markdown a toggle is an item of a list, and what was in it stands below it                                                                                                  |
+| equations                                       | [formulas](blocks.md#formulas), in a line and on a line of their own. One of more than 5,000 characters stays as code, and is reported                                                  |
+| pictures and files                              | with the page. Videos and sound play there. One that no text shows, such as a cover or what is in a property for files, goes to the end of its page, if you want it                     |
+| bookmarks                                       | a link with the title of the page, and what that says of itself                                                                                                                         |
+| columns on a page, and the table of contents    | what is in the columns is there, one below the other. A table of contents is left out. Both are reported                                                                                |
+| a database that stands in a page                | its rows are shown at the same place, if you export as HTML. Markdown has only a link there, so it is a link to the database                                                            |
+| a linked view of a database elsewhere           | the whole database at that place, because no export has the filters of the view, and this is reported. If the database is not in the export, the rows that were shown are a plain table |
+| comments                                        | only HTML has them, and only if you ask for them when you export. See below                                                                                                             |
+
+### Databases
+
+Each database becomes one, with its rows below it, and each row is a page with what was on it. A row on which nothing was written is a page with its values.
+
+**HTML says what kind a column is, and a CSV does not.** From a CSV each column is what all of its cells look like: a number, a day, yes or no, an address on the
+web, pages of the export, or names that come again and again, which are options. If a single cell does not fit, or it could be something else, the column is text,
+and nothing in it is lost: `007`, `1,5`, `$3` and a number of a telephone stay as they were written. The report says that the kinds are guessed, so look at them
+before you go on working with the database.
+
+- Formulas, rollups, people, files and who made a page are text, as they were at the time of the export. The report names these columns.
+- A date with a time, or a number with a currency, is text, because a value here has neither. If only one cell of a column is like that, the whole column is.
+- A column stays text if a single cell would not come back exactly as it was: `1.10` in a CSV, `1.234,567`, or two options that differ in case only.
+- A page that you export alone, without the database it is a row of, has its properties at the top of its text.
+- A text of more than 2,000 characters does not fit in a cell. It stands at the top of the page of its row, with the name of its column. A very long one is there as a text file.
+- An export as HTML has most databases twice: in the page, and as a CSV, which also has what a view hides. Rows with the same title are told apart by what both say. If that
+  is not enough, and the CSV has different values for them, these are left out, and the report says in which columns.
+- Only the table comes along: no export has the boards, calendars, filters and sorts of a database.
+- From HTML, a page with the property for when it was made or edited last has these times here. Other pages have the time of their import.
+
+### Comments
+
+Notion says that an export as HTML can have the comments on a page, and describes nowhere how they are written. Whatever stands on a page beside its text is kept as
+text at the end of that page, so no comment is lost. They do not become comments of Zettel.
+
+### Importing the same export again
+
+Notion gives every page an id, and has it in the name of each file. So a page that is here already is found again, whatever it is called by now, also if one export
+was HTML and the other Markdown. A row without a file is known by its database and its title. New rows of a database that is here get their values in its columns, by
+the names of these.
 
 ## What comes from Zettel
 

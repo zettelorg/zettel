@@ -1,8 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import type { PageId } from "@/api/types";
 
 import { useWorkspace } from "@/app/session";
 import { TITLE, useKnown } from "@/features/properties";
 import { useMediaQuery } from "@/lib/useMediaQuery";
+
+import { Button } from "@/ui";
 
 import { useShown } from "../context";
 import { useKeptFocus } from "../use-kept-focus";
@@ -31,11 +35,14 @@ const PAGE = 15;
 const BEHIND = 40;
 
 /** Whatever its values say by now, the row that the person is in stays where it is. */
-function useHeldRow(line: Line | undefined, isInside: boolean): void {
+function useHeldRow(line: Line | undefined, isInside: boolean, keep: TableLines["keep"]): void {
   const { sheet } = useShown();
   const row = isInside && line?.is === "row" ? line : null;
   const [id, set] = [row?.id ?? null, row?.set ?? ALL];
-  useEffect(() => sheet.hold(id, set), [sheet, id, set]);
+  useEffect(() => {
+    sheet.hold(id, set);
+    if (id !== null) keep(rowKey(set, id));
+  }, [sheet, id, set, keep]);
   useEffect(() => () => sheet.hold(null, ALL), [sheet]);
 }
 
@@ -55,12 +62,22 @@ function stateOf(where: Where, isInside: boolean, index: number, key: string): L
   };
 }
 
+/** The way to what does not fit in a text. Names of groups are lines too, so a table that is cut can have one row, or none. */
+function OpenAll({ count, onAll }: { count: number; onAll: () => void }) {
+  return (
+    <Button size="sm" variant="ghost" className="mt-1" onClick={onAll}>
+      {count > 1 ? `Open all ${count} rows` : "Open the whole table"}
+    </Button>
+  );
+}
+
 /**
  * A database as a table: a grid that is gone through with the arrows and written in where it stands. Only the rows near the
  * eye are drawn, and they are read part by part as somebody scrolls.
  */
 export function TableView() {
-  const { database, view, desk, sheet, rows, editable, isTouched, placeOf, onOpen } = useShown();
+  const shown = useShown();
+  const { database, view, desk, sheet, rows, editable, isTouched, placeOf, onOpen, inText } = shown;
   const { id: workspace } = useWorkspace();
   const height = useMediaQuery("(pointer: coarse)") ? TOUCHED_HEIGHT : HEIGHT;
   const table = useLines();
@@ -75,9 +92,10 @@ export function TableView() {
     at,
     isUsed: grid.isUsed,
     rows: sheet.rows,
+    isWhole: inText !== null,
   });
   const [isInside, setInside] = useState(false);
-  useHeldRow(activeLine, isInside && grid.isUsed);
+  useHeldRow(activeLine, isInside && grid.isUsed, table.keep);
   const isFiltered = useIsFiltered();
   const isEmpty = !isFiltered && rows.count === 0 && !lines.some(({ is }) => is === "row");
   const known = useKnown(seen);
@@ -106,12 +124,15 @@ export function TableView() {
   const events = useColumnEvents(columns, grid.focus);
   const put = usePut();
   const actions = useTableActions({ table, grid, paste, active: activeLine, put, onSent });
+  const pressed = useRef<readonly PageId[]>([]);
   const drag = useRowDrag({
     lines,
     put,
+    marked: () => pressed.current,
     scroller: () => scroller.current,
     onPut: (id, set) => {
       onSent(id);
+      table.keep(rowKey(set, id));
       // The keyboard goes along. A folded group shows nothing of it.
       if (!table.folded.includes(set) || set === ALL) {
         grid.go(only({ line: rowKey(set, id), column: TITLE }));
@@ -146,7 +167,7 @@ export function TableView() {
   const width = columns.reduce((sum, column) => sum + column.width, editable ? BEHIND : 0);
   return (
     <Table value={context}>
-      <div ref={attach} className="db-table">
+      <div ref={attach} className="db-table" data-few={inText !== null || undefined}>
         <div
           ref={box}
           role="grid"
@@ -158,6 +179,9 @@ export function TableView() {
           aria-multiselectable="true"
           aria-readonly={!editable}
           {...actions.events}
+          onPointerDownCapture={() => {
+            pressed.current = marked;
+          }}
           onFocus={(event) => {
             kept.onFocus(event);
             setInside(true);
@@ -196,6 +220,7 @@ export function TableView() {
           </div>
         </div>
       </div>
+      {inText !== null && table.isCut && <OpenAll count={rows.count} onAll={inText.onAll} />}
       {events.dialogs}
     </Table>
   );

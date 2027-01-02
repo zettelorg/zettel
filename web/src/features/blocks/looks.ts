@@ -1,6 +1,8 @@
-import type { BlockColor } from "@/api/types";
+import type { BlockColor, HeadingLevel } from "@/api/types";
 
 import type { ReadBlock } from "./sources";
+
+export const LEVELS: Record<HeadingLevel, number> = { one: 1, two: 2, three: 3 };
 
 /** A callout or a quote that the blocks below it stand in. */
 export interface Frame {

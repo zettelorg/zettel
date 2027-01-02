@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
 
-import { clearTimers } from "@/test/rest";
-
+import { freeEditors } from "./free";
 import { runModel } from "./model";
 import { closeClientsAfterEach } from "./pair";
 import { type ModelStep, sequences, type Setting, type Syncs, type Walk } from "./sequences";
@@ -64,10 +63,7 @@ async function findWrong(what: Setting, walk: Walk) {
   const all = sequences(what, walk);
   let [runs, doubles, unanswered] = [0, 0, 0];
   for (let next = all.next(); !next.done;) {
-    if (runs % 200 === 0) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      clearTimers();
-    }
+    if (runs % 200 === 0) await freeEditors();
     const steps = next.value;
     const { end, wrong, hasDoubles, isUnanswered, pages } = runModel(
       stage,

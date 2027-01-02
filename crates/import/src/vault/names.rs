@@ -9,7 +9,7 @@ use unicode_normalization::UnicodeNormalization as _;
 const BETWEEN: char = '\u{1}';
 
 /// How a name is compared: without its case, and an `é` is one whether a system has written it as one sign or as two.
-pub(super) fn folded(name: &str) -> String {
+pub(crate) fn folded(name: &str) -> String {
     name.nfc().flat_map(char::to_lowercase).nfc().collect()
 }
 

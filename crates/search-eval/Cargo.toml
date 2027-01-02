@@ -25,3 +25,6 @@ zettel-text = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# For `tests/meaning/`: the model that the server has.
+zettel-embed = { workspace = true }
+zettel-meaning = { workspace = true }

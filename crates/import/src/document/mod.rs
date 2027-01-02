@@ -21,6 +21,7 @@ pub use link::{ExternalUrl, FileRef, FileSource, InvalidUrl, LinkTarget, NoteLin
 pub use marks::{Mark, Marks};
 
 use crate::language::CodeLanguage;
+use crate::tree::NoteId;
 
 /// The content of one note.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -44,6 +45,13 @@ pub enum Block {
     Image(ImageBlock),
     /// A file to download.
     File(Arc<FileRef>),
+    /// The rows of a database of the same export, where the page shows them.
+    Database {
+        /// The page of the database.
+        note: NoteId,
+        /// What it is called.
+        title: String,
+    },
 }
 
 /// A line of text with blocks nested under it.
@@ -76,6 +84,13 @@ pub enum TextKind {
     Quote,
     /// A highlighted note.
     Callout(CalloutTone),
+    /// The same with looks of its own.
+    Notice {
+        /// A sign before its text.
+        icon: Option<String>,
+        /// What is behind its text.
+        color: Option<Color>,
+    },
 }
 
 /// A heading's level, from 1 (the largest) to 6. Trilium offers 2 to 6.

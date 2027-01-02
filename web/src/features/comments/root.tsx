@@ -76,7 +76,7 @@ export function CommentsRoot({ node, pages, trashed, comments, writesAtOnce }: C
         onGoOn={goOn}
       />
       {panel.is !== "closed" && (
-        <PanelSlot label="Comments">
+        <PanelSlot label="Comments" asked={panel}>
           <Panel
             view={panel}
             who={who}

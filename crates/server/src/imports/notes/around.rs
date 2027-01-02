@@ -1,13 +1,12 @@
 //! What the links of a note lead to in this workspace.
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use zettel_api::{Block, FileId, ImportWarning, ItemOrdinal};
 use zettel_doc::blocks::held;
 use zettel_doc::markdown::{Address, Dialect, Leads, Surroundings};
-use zettel_import::{EmbeddedImage, EntryPath, EntryState, Thing, Vault};
+use zettel_import::{EntryPath, EntryState, Thing, Vault};
 
-use super::super::blocks::{Draft, FileContent, Files};
+use super::super::blocks::{Draft, Files};
+use super::super::foreign::{Counts, embedded};
 use super::super::session::index;
 use super::super::source::Beside;
 use super::super::tally::Tally;
@@ -68,27 +67,18 @@ impl<'a, R> Around<'a, R> {
             }
         }
     }
+}
 
-    /// A picture that is written into its address.
-    fn embedded(&mut self, address: &str) -> Option<Leads> {
-        let picture = EmbeddedImage::parse(address).ok()?;
-        let bytes = STANDARD.decode(picture.base64()).ok()?;
-        let ending = picture.format().mime().rsplit('/').next().unwrap_or("png");
-        let name = format!("image.{ending}");
-        let file = self
-            .files
-            .add(FileContent::Embedded(bytes), &name, &mut self.tally)?;
-        Some(Leads::Picture { file, name })
+impl<R> Counts for Around<'_, R> {
+    fn tally(&mut self) -> &mut Tally {
+        &mut self.tally
     }
 }
 
 impl<R> Surroundings for Around<'_, R> {
     fn leads(&mut self, address: Address<'_>) -> Leads {
         if let Address::Embedded(address) = address {
-            return self.embedded(address).unwrap_or_else(|| {
-                self.tally.once(ImportWarning::MissingImage);
-                Leads::Nowhere
-            });
+            return embedded(address, &mut self.files, &mut self.tally);
         }
         match self.vault.leads(self.from, address) {
             Some(Thing::File(file)) => {

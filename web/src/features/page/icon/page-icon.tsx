@@ -1,13 +1,28 @@
 import { SmilePlus } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { type ComponentProps, useState } from "react";
 
 import type { PageNode } from "@/api/types";
 import { useTreeActions } from "@/features/tree";
-import { Button, Icon, Popover, Spinner } from "@/ui";
+import { later } from "@/lib/later";
+import { Button, Icon, Lost, Popover, Spinner } from "@/ui";
 
 // The picker and its emoji are fetched when somebody first points at the icon.
 const picker = () => import("./icon-picker");
-const IconPicker = lazy(async () => ({ default: (await picker()).IconPicker }));
+const usePicker = later(picker);
+
+type Picker = Awaited<ReturnType<typeof picker>>["IconPicker"];
+
+function IconPicker(props: ComponentProps<Picker>) {
+  const code = usePicker();
+  if (code.is === "here") return <code.parts.IconPicker {...props} />;
+  return code.is === "lost" ? (
+    <Lost code={code}>The icons could not be loaded.</Lost>
+  ) : (
+    <div className="grid h-[22rem] w-63 place-items-center">
+      <Spinner label="Loading the icons" />
+    </div>
+  );
+}
 
 function prepare(): void {
   void picker()
@@ -57,28 +72,20 @@ export function PageIcon({ node, editable }: PageIconProps) {
   return (
     <div className={icon === null ? "mb-2 -ml-2.5 flex" : "mb-3 -ml-1.5 flex"}>
       <Popover aria-label="Choose an icon" open={open} onOpenChange={setOpen} trigger={trigger}>
-        <Suspense
-          fallback={
-            <div className="grid h-[22rem] w-63 place-items-center">
-              <Spinner label="Loading the icons" />
-            </div>
+        <IconPicker
+          onPick={(emoji) => {
+            setIcon.mutate({ page, icon: emoji });
+            setOpen(false);
+          }}
+          onRemove={
+            icon === null
+              ? null
+              : () => {
+                  clearIcon.mutate({ page });
+                  setOpen(false);
+                }
           }
-        >
-          <IconPicker
-            onPick={(emoji) => {
-              setIcon.mutate({ page, icon: emoji });
-              setOpen(false);
-            }}
-            onRemove={
-              icon === null
-                ? null
-                : () => {
-                    clearIcon.mutate({ page });
-                    setOpen(false);
-                  }
-            }
-          />
-        </Suspense>
+        />
       </Popover>
     </div>
   );

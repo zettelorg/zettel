@@ -1,19 +1,22 @@
 import { createElement, lazy, type ReactNode, Suspense, useSyncExternalStore } from "react";
 
 import type { PageId, PresentPerson, WorkspaceId } from "@/api/types";
-import { fetched } from "@/lib/fetched-code";
+import { later } from "@/lib/later";
+import { Lost } from "@/ui";
 
+import type { CommentFieldProps } from "./comment/CommentField";
 import type * as Code from "./editor";
+import type { PageBodyProps } from "./PageBody";
 import {
   board,
   type Elsewhere,
   isNoWork,
-  NO_WORK,
   NOWHERE,
   type UnsavedWork,
   type WayOut,
 } from "./session/board";
 import type { SaveState } from "./session/save-state";
+import { askPlainly, eraseWithTheRest, inTime, workHeld } from "./session/without-editor";
 
 /**
  * The only door to the editor. Everything behind it is one chunk of code that is fetched when a
@@ -39,6 +42,7 @@ export type {
 } from "./ui/comments/talk";
 export type { HelpStanding, HelpText, Running, Suggestion, TextHelp, Wish } from "./ui/help/talk";
 export type { PageDirectory, PageEntry } from "./ui/pages/directory";
+export type { DatabasePlace, DatabasePlaces } from "./ui/rows/places";
 export type { PeopleDirectory, PersonEntry } from "./ui/people/directory";
 export type { Asked as AskedOfServer, Followed, LinkSource } from "./ui/shown/link/links";
 
@@ -69,22 +73,41 @@ export function loadEditor(): void {
   void load().catch(unseen);
 }
 
-/** The text of a page, with its skeleton until it is there. */
-export const PageBody = lazy(async () => ({ default: (await load()).PageBody }));
+const useEditor = later(load);
 
-const commentParts = fetched(() => import("./comment/parts"));
+/** The text of a page, with its skeleton until it is there. If the editor does not come, the rest of the page is there all the same. */
+export function PageBody(props: PageBodyProps): ReactNode {
+  const code = useEditor();
+  if (code.is === "here") return createElement(code.parts.PageBody, props);
+  return code.is === "lost"
+    ? createElement(Lost, { code, children: "The text of this page could not be loaded." })
+    : null;
+}
+
+const commentParts = () => import("./comment/parts");
+const useField = later(commentParts);
 
 /**
- * The field that a comment is written in, with nothing in its place until its code is there. It
+ * The field that a comment is written in, with `waiting` in its place until its code is there. It
  * is fetched when a field is first shown, and the editor with it if no page has asked for that.
  */
-export const CommentField = lazy(async () => ({ default: (await commentParts()).CommentField }));
+export function CommentField({
+  waiting,
+  ...props
+}: CommentFieldProps & { waiting: ReactNode }): ReactNode {
+  const code = useField();
+  if (code.is === "here") return createElement(code.parts.CommentField, props);
+  return code.is === "lost"
+    ? createElement(Lost, { code, children: "The field could not be loaded." })
+    : waiting;
+}
 
 /** Fetches the code of that field ahead, where somebody may write soon: no key waits for it then. */
 export function loadCommentField(): void {
   void commentParts().catch(unseen);
 }
 
+// Both show what the editor has said, so it is here by then.
 const Notices = lazy(async () => ({ default: (await load()).Notices }));
 const Questions = lazy(async () => ({ default: (await load()).Questions }));
 
@@ -117,11 +140,18 @@ export function useSaveState(page: PageId): SaveState {
 /** The same for whoever is no component. */
 export const saveStateOf = (page: PageId): SaveState => board.news(page).save;
 
+/** The editor asks for all of it. Until it is there, or if it never comes, this does, so that the tab does not go with such words. */
+function askAlone(event: BeforeUnloadEvent): void {
+  if (loaded === null && !isNoWork(unsavedWork())) event.preventDefault();
+}
+
 /**
  * Words of the person that are not stored and are in no document of the editor: the browser and the sign-out ask about
  * them as about unsaved text. `null`: there are none under that name any more.
  */
 export function holdWork(name: string, words: { page: PageId; text: string } | null): void {
+  window.addEventListener("beforeunload", askAlone);
+  eraseWithTheRest();
   board.hold(name, words && { ...words, others: 0 });
 }
 
@@ -139,15 +169,30 @@ export function prefetchBody(workspace: WorkspaceId, page: PageId): void {
 
 const nowhere = (): Promise<Elsewhere> => Promise.resolve(NOWHERE);
 
+const isClear = (there: Elsewhere): boolean => isNoWork(there) && there.silent === 0;
+
+/**
+ * Lets the person go the way they asked for once nothing is unsaved, in this tab or another one, or they say so: it rejects with
+ * `KeptOpen` when they stay. The editor asks (`byEditor`), which has the pages and a dialog with the words. If it does not come,
+ * the browser does: nobody loses anything unasked, and nobody has to stay because a file is missing.
+ */
+async function letGo(
+  way: WayOut,
+  elsewhere: () => Promise<Elsewhere>,
+  byEditor: (pool: Chunk["pool"]) => Promise<void>,
+): Promise<void> {
+  if (loaded === null && isNoWork(unsavedWork()) && isClear(await elsewhere())) return;
+  const code = loaded ?? (await inTime(load()));
+  await (code === null ? askPlainly(way, elsewhere) : byEditor(code.pool));
+}
+
 /**
  * Closes every page, as before signing out, once nothing is unsaved here or where `elsewhere` looks
  * (the other tabs). What is not saved is shown, with the wait for it, and the person may go all the
  * same or stay: this rejects with `KeptOpen` when they stay.
  */
 export async function closeAllBodies(elsewhere: () => Promise<Elsewhere> = nowhere): Promise<void> {
-  // Without the editor this tab has nothing. Another tab may, and the question is drawn by the editor.
-  if (loaded === null && isClear(await elsewhere())) return;
-  await (await load()).pool.closeAll(elsewhere);
+  await letGo("sign_out", elsewhere, (pool) => pool.closeAll(elsewhere));
 }
 
 /**
@@ -159,15 +204,12 @@ export async function askBefore(
   way: Exclude<WayOut, "sign_out">,
   elsewhere: () => Promise<Elsewhere>,
 ): Promise<void> {
-  if (loaded === null && isClear(await elsewhere())) return;
-  await (await load()).pool.leave(way, elsewhere);
+  await letGo(way, elsewhere, (pool) => pool.leave(way, elsewhere));
 }
-
-const isClear = (there: Elsewhere): boolean => isNoWork(there) && there.silent === 0;
 
 /** What this tab has that would be gone with a sign-out, for another tab that asks. */
 export function unsavedWork(): UnsavedWork {
-  return loaded?.pool.work() ?? NO_WORK;
+  return loaded?.pool.work() ?? workHeld();
 }
 
 /** Calls back whenever what `unsavedWork` says may have changed. */

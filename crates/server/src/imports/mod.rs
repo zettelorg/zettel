@@ -5,7 +5,7 @@
 //!                                  └─────────────── whole.rs ────────────────────┘
 //! ```
 //!
-//! Which program it is, only `source.rs` and the folders `trilium/` and `zettel/` know, one for each. All else is one
+//! Which program it is, only `source.rs` and the folders `trilium/`, `zettel/`, `notes/` and `notion/` know, one for each. All else is one
 //! engine: it asks the [`Source`](source::Source) for its list, its texts and its files. The server finds out by itself
 //! which one an archive is from.
 //!
@@ -23,10 +23,13 @@ mod archive;
 mod blocks;
 mod care;
 mod files;
+mod foreign;
+mod formulas;
 mod labels;
 mod marks;
 mod memory;
 mod notes;
+mod notion;
 mod pages;
 mod parts;
 mod reader;

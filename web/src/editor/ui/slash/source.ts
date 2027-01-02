@@ -9,7 +9,7 @@ import { BLOCK_CHOICES, type BlockChoice, type Make } from "./catalogue";
 import { find } from "./filter";
 import { insertLeaf, insertTable, makeText } from "./insert";
 
-type Outside = Exclude<Make["is"], "text" | "divider" | "table">;
+type Outside = Exclude<Make["is"], "text" | "divider" | "contents" | "table">;
 
 /**
  * What the blocks need that the text alone cannot give: a file, a page. One that is missing is not
@@ -29,6 +29,7 @@ const OUTSIDE: readonly Outside[] = [
   "pageLink",
   "subpage",
   "database",
+  "databaseView",
   "goOn",
   "write",
 ];
@@ -70,7 +71,7 @@ const toEntry = (
 /** A block that the text can make by itself, as a command. */
 function commandFor(make: Make): Command | null {
   if (make.is === "text") return makeText(make.target, make.color);
-  if (make.is === "divider") return insertLeaf("divider");
+  if (make.is === "divider" || make.is === "contents") return insertLeaf(make.is);
   return make.is === "table" ? insertTable : null;
 }
 

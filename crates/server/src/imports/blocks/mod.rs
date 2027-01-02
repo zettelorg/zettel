@@ -29,6 +29,7 @@ use zettel_import::{
 
 use self::budget::Budget;
 pub(super) use self::budget::Weight;
+pub(super) use self::color::nearest as nearest_color;
 pub(super) use self::files::{FileContent, Files, WantedFile, change_files};
 use super::tally::Tally;
 
@@ -182,6 +183,16 @@ impl Page<'_> {
                 Source::Table(table) => self.table(table, depth),
                 Source::Image(image) => self.image(image, depth),
                 Source::File(file) => self.file(file, depth),
+                Source::Database { note, title } => match self.notes.page(note) {
+                    Some(page_id) => {
+                        let content = BlockContent::Database {
+                            page_id,
+                            view_id: None,
+                        };
+                        self.push(content, depth);
+                    }
+                    None => self.words(title, depth),
+                },
             }
             before = Some(block);
         }
@@ -218,6 +229,11 @@ impl Page<'_> {
                     text,
                 }
             }
+            TextKind::Notice { icon, color } => BlockContent::Callout {
+                icon: icon.clone().and_then(|icon| Icon::try_from(icon).ok()),
+                color: color.and_then(nearest_color).unwrap_or(BlockColor::Grey),
+                text,
+            },
         };
         self.push(content, depth);
         self.all(&block.children, depth.saturating_add(1));

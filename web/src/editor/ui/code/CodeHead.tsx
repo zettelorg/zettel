@@ -10,6 +10,7 @@ import { AS_HTML, MERMAID } from "../../schema/codeBlock";
 import { useCanEdit } from "../useCanEdit";
 import { CopyCode } from "./CopyCode";
 import { isWrapped, longLinesOf, WRAP_LINES } from "./longLines";
+import { isTooLong, WHY_PLAIN } from "@/ui/shown/code/plain";
 import { LANGUAGES, languageOf } from "@/ui/shown/code/languages";
 
 /** Stands for "no language" in the list, which cannot hold a value that is none. */
@@ -91,6 +92,11 @@ export function CodeHead({ node, editor, setAttribute, onSelect, onCode }: CodeH
         disabled={!mayEdit}
         onValueChange={choose}
       />
+      {isTooLong(node.attrs["language"], node.content.size) && (
+        <span className="truncate text-xs" title={WHY_PLAIN.long}>
+          {WHY_PLAIN.long}
+        </span>
+      )}
       {mayEdit && value === AS_HTML && (
         <Button size="sm" variant="ghost" onClick={showResult}>
           Show result

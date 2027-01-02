@@ -17,7 +17,7 @@ function worker(at: number): Held {
 
 /** Asks, and says what has come of it so far: `undefined` is no answer yet. */
 function ask(code: string) {
-  const got: { tokens: readonly Token[] | null | undefined } = { tokens: undefined };
+  const got: { tokens: readonly Token[] | string | undefined } = { tokens: undefined };
   void colours("java", code).colours.then((tokens) => {
     got.tokens = tokens;
   });
@@ -45,9 +45,9 @@ describe("the colours of code that is only read", () => {
 
   it("are none for code that the grammar gave up on", async () => {
     const got = ask("class B {}");
-    worker(0).say({ is: "done", done: null });
+    worker(0).say({ is: "done", done: "unread" });
     await settle();
-    expect(got.tokens).toBeNull();
+    expect(got.tokens).toBe("unread");
   });
 
   it("are none for code that keeps the worker for too long: that one is ended, and the code is not read again", async () => {
@@ -59,7 +59,7 @@ describe("the colours of code that is only read", () => {
     expect(slow.tokens).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
     expect(worker(0).isClosed).toBe(true);
-    expect(slow.tokens).toBeNull();
+    expect(slow.tokens).toBe("slow");
 
     // The next code has a new worker, and its colours.
     expect(worker(1).given).toEqual([
@@ -71,7 +71,7 @@ describe("the colours of code that is only read", () => {
 
     const again = ask("$$$$");
     await settle();
-    expect(again.tokens).toBeNull();
+    expect(again.tokens).toBe("slow");
     expect(worker(1).given).toHaveLength(1);
   });
 
@@ -79,6 +79,6 @@ describe("the colours of code that is only read", () => {
     const got = ask("class D {}");
     worker(1).breaks();
     await settle();
-    expect(got.tokens).toBeNull();
+    expect(got.tokens).toBe("lost");
   });
 });

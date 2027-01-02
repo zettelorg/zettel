@@ -2,16 +2,14 @@
 
 use std::ops::Range;
 
-use zettel_api::{
-    ImportReport, ImportSkip, ImportWarning, PageId, PageTitle, ReportedLabels, StartImport,
-};
+use zettel_api::{ImportReport, ImportWarning, PageId, PageTitle, ReportedLabels, StartImport};
 use zettel_db::imports::{NewItem, NewItemState};
-use zettel_import::{IgnoredEntry, IgnoredReason, Kind, Leaf, Vault};
+use zettel_import::{IgnoredEntry, Kind, Leaf, Vault};
 
 use super::super::labels::Labels;
 use super::super::source::IsOver;
 use super::super::tally::Tally;
-use super::super::types::{Types, item, ordinal};
+use super::super::types::{Types, item, ordinal, skip_file};
 use super::{labelled, source_of};
 
 fn type_of(leaf: &Leaf) -> &'static str {
@@ -20,15 +18,6 @@ fn type_of(leaf: &Leaf) -> &'static str {
         Kind::Canvas => "canvas",
         Kind::Folder => "folder",
         Kind::Files => "files",
-    }
-}
-
-fn skip(reason: IgnoredReason) -> ImportSkip {
-    match reason {
-        IgnoredReason::Symlink | IgnoredReason::SpecialFile => ImportSkip::NoFile,
-        IgnoredReason::NameNotUtf8 | IgnoredReason::UnsafeName => ImportSkip::UnsafeName,
-        IgnoredReason::TooLarge { .. } => ImportSkip::TooLarge,
-        IgnoredReason::ExpansionTooHigh => ImportSkip::UnpacksTooFar,
     }
 }
 
@@ -76,7 +65,7 @@ pub(in crate::imports) fn items<R>(
                 ..page(vault, leaf)
             },
             Listed::LeftOut(file) => {
-                let state = NewItemState::Skipped(skip(file.reason));
+                let state = NewItemState::Skipped(skip_file(file.reason));
                 let title = PageTitle::nearest(&file.name);
                 let about = (title.as_str(), FILE);
                 item(
@@ -127,7 +116,7 @@ pub(in crate::imports) fn report<R>(vault: &Vault<R>, is_over: IsOver<'_>) -> Im
                 types.add(type_of(leaf), None);
                 labels.add(&labelled(leaf));
             }
-            Listed::LeftOut(file) => types.add(FILE, Some(skip(file.reason))),
+            Listed::LeftOut(file) => types.add(FILE, Some(skip_file(file.reason))),
         }
     }
     let (tags, left_out) = labels.most_used(StartImport::MAX_TAGS);

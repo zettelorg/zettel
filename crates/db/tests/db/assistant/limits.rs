@@ -7,7 +7,7 @@ use zettel_db::assistant::{
     AskedTurn, Earlier, FOR_THE_ANSWER, GoOn, Limit, NotBegun, Tokens, TurnEnd,
 };
 
-use super::asked::{Asking, question, talk};
+use super::asked::{Asking, answered_here, question, talk};
 use crate::support::{scope, world};
 
 /// What a call that sends 1,000 tokens takes of the day beforehand.
@@ -53,7 +53,11 @@ impl Asking {
             question: &text,
             instead_of: None,
         };
-        Ok(self.db.begin_ai_turn(&self.owner, asked).await?.err())
+        Ok(self
+            .db
+            .begin_ai_turn(&self.owner, asked, answered_here())
+            .await?
+            .err())
     }
 }
 
@@ -276,7 +280,7 @@ async fn the_workspace_has_a_day_of_its_own_and_everybody_in_it_ends_with_it() -
         question: &text,
         instead_of: None,
     };
-    let not_begun = t.db.begin_ai_turn(&admin, asked).await?;
+    let not_begun = t.db.begin_ai_turn(&admin, asked, answered_here()).await?;
     assert_eq!(not_begun.err(), Some(workspace));
     t.db.settle_ai_usage(last, Tokens::default()).await?;
     t.test_db.close().await
@@ -435,7 +439,7 @@ async fn whoever_leaves_a_workspace_and_comes_back_has_the_day_that_they_had() -
         question: &text,
         instead_of: None,
     };
-    let not_begun = t.db.begin_ai_turn(&back, asked).await?;
+    let not_begun = t.db.begin_ai_turn(&back, asked, answered_here()).await?;
     let person = NotBegun::OverLimit {
         resets_at: tomorrow,
         limit: Limit::Person,

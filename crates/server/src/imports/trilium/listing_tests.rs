@@ -84,7 +84,6 @@ fn what_will_be_lost_is_said_before() -> Result<()> {
             (W::FormattingLost, 2),
             (W::CommentRemoved, 1),
             (W::CustomTaskState, 1),
-            (W::FormulaAsText, 1),
             (W::HeadingLevelLost, 1),
             (W::ColorChanged, 2),
         ]

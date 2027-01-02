@@ -12,7 +12,7 @@ use crate::body::left_out;
 use crate::newtypes::branded;
 use crate::text::wire_text;
 use crate::words::words;
-use crate::{FileId, Icon, LinkHref, PageId, ThreadId, UserId};
+use crate::{FileId, Icon, LinkHref, PageId, ThreadId, UserId, ViewId};
 
 wire_text! {
     /// The identity of a block, or of a mention, within its page. The editor makes ids too, so they
@@ -197,6 +197,9 @@ pub enum BlockContent {
         text: String,
     },
     Divider,
+    /// The headings of the page, each as a link to it. They are not stored: whoever shows the block lists those that
+    /// there are. In Markdown it is `[TOC]` on a line of its own.
+    Contents,
     Image {
         /// `null` while the picture is uploaded, or when it is lost.
         file_id: Option<FileId>,
@@ -216,6 +219,15 @@ pub enum BlockContent {
     /// A link to a page on a line of its own. Readers see the title that the page has for them.
     PageLink {
         page_id: PageId,
+    },
+    /// The rows of a database, shown in the page as its own page shows them: as a table, a board or a calendar. The
+    /// block holds nothing of them. Each reader gets what they can open, and somebody who cannot open the database
+    /// is told that there is something, and not what.
+    Database {
+        /// The page of the database.
+        page_id: PageId,
+        /// One of its views. `null`, or a view that is gone, is the first one.
+        view_id: Option<ViewId>,
     },
     /// A line that is one link to another site, shown as a card with what the server has fetched from its
     /// address: the title, the description and a picture. The card is in the answer of `list_previews`, not here.
@@ -394,6 +406,9 @@ pub enum Mark {
     Underline,
     Strike,
     Code,
+    /// The text is a formula in the notation of LaTeX, and is shown as what it says. In Markdown it stands between
+    /// `` $` `` and `` `$ ``. Text with this has no `code`.
+    Math,
     Link {
         href: LinkHref,
     },
@@ -502,9 +517,11 @@ impl BlockContent {
             Self::Code { .. }
             | Self::Html { .. }
             | Self::Divider
+            | Self::Contents
             | Self::Image { .. }
             | Self::File { .. }
             | Self::PageLink { .. }
+            | Self::Database { .. }
             | Self::Table { .. }
             | Self::Unsupported { .. } => None,
         }

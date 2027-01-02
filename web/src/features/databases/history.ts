@@ -122,7 +122,8 @@ export class History {
       await this.#settled();
       return act();
     });
-    this.#last = undone;
+    // Whatever becomes of one, the next has its turn.
+    this.#last = undone.catch(() => undefined);
     return undone;
   }
 }

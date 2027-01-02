@@ -98,7 +98,7 @@ impl<'a> There<'a> {
     /// Every check with what it is about and the first data file that has it: an older file is not asked, since
     /// it never gets those rows. All the others run, so that one run says everything that is gone.
     pub(super) async fn missing(&self, small: Shipped) -> Vec<String> {
-        let checks: [(Shipped, &str, Check<'_>); 33] = [
+        let checks: [(Shipped, &str, Check<'_>); 39] = [
             (Shipped::V0_1, "the text of the plan", Box::pin(self.text())),
             (Shipped::V0_1, "its history", Box::pin(self.history())),
             (Shipped::V0_1, "its file", Box::pin(self.file())),
@@ -171,7 +171,11 @@ impl<'a> There<'a> {
                 "the page that was moved",
                 Box::pin(self.moved()),
             ),
-            (Shipped::V0_3_1, "every address", Box::pin(self.addresses())),
+            (
+                Shipped::V0_3_1,
+                "every address",
+                Box::pin(self.addresses(small)),
+            ),
             (Shipped::V0_3_2, "a database", Box::pin(self.garden())),
             (
                 Shipped::V0_3_2,
@@ -199,6 +203,32 @@ impl<'a> There<'a> {
                 Shipped::V0_3_3,
                 "a model of an admin's own",
                 Box::pin(self.own_model()),
+            ),
+            (Shipped::Next, "the formulas", Box::pin(self.formulas())),
+            (
+                Shipped::Next,
+                "the video and the sound",
+                Box::pin(self.recordings()),
+            ),
+            (
+                Shipped::Next,
+                "the rows in a page",
+                Box::pin(self.rows_in_a_page()),
+            ),
+            (
+                Shipped::Next,
+                "a link with values",
+                Box::pin(self.public_values()),
+            ),
+            (
+                Shipped::Next,
+                "what a deleted account left",
+                Box::pin(self.deleted_account()),
+            ),
+            (
+                Shipped::Next,
+                "what came from Notion",
+                Box::pin(self.notion()),
             ),
         ];
         let mut missing = Vec::new();
@@ -301,7 +331,7 @@ impl<'a> There<'a> {
     async fn inbox_of(&self, small: Shipped) -> Result<()> {
         match small {
             Shipped::Tree | Shipped::V0_1 => self.inbox().await,
-            Shipped::V0_3 | Shipped::V0_3_1 | Shipped::V0_3_2 | Shipped::V0_3_3 => {
+            Shipped::V0_3 | Shipped::V0_3_1 | Shipped::V0_3_2 | Shipped::V0_3_3 | Shipped::Next => {
                 self.told().await
             }
         }
@@ -466,6 +496,8 @@ impl<'a> There<'a> {
             Shipped::Tree | Shipped::V0_1 | Shipped::V0_3 => &[2],
             Shipped::V0_3_1 => &[1, 2],
             Shipped::V0_3_2 | Shipped::V0_3_3 => &[1, 1, 2],
+            // And before them what came from Notion: a page, a database and its row.
+            Shipped::Next => &[3, 1, 1, 2],
         };
         ensure!(ended == expected, "{imports:?}");
         let (title, text) = shipped::NOTE;

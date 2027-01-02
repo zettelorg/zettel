@@ -29,7 +29,7 @@ function compareAge(a: Y.XmlElement, b: Y.XmlElement): number {
 }
 
 /** Attributes that somebody wrote or chose, where the others are how a block looks. */
-const CONTENT = ["alt", "name", "fileId", "pageId"];
+const CONTENT = ["alt", "name", "fileId", "pageId", "viewId"];
 /** What a merge says about these two is as good as anything. */
 const PLACE = ["id", "indent"];
 const DEFAULTS: Record<string, unknown> = { kind: "paragraph" };

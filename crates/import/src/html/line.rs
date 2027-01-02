@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::document::{
-    Block, ImageAlign, ImageWidth, Inline, LinkTarget, Marks, TextBlock, TextKind, TextRun,
+    Block, ImageAlign, ImageWidth, Inline, LinkTarget, Mark, Marks, TextBlock, TextKind, TextRun,
 };
 
 /// The formatting in force at some point in the markup.
@@ -46,6 +46,12 @@ impl Flow {
         self.text(" ", &around);
     }
 
+    /// Whether the last thing in the open line is a formula.
+    pub(super) fn ends_in_formula(&self) -> bool {
+        let last = self.line.inlines.last();
+        matches!(last, Some(Inline::Text(run)) if run.marks.contains(Mark::Math))
+    }
+
     pub(super) fn line_break(&mut self) {
         self.line.trim_space();
         self.line.inlines.push(Inline::HardBreak);
@@ -68,6 +74,23 @@ impl Flow {
     pub(super) fn append(&mut self, blocks: Vec<Block>) {
         self.end_line();
         self.blocks.extend(blocks);
+    }
+
+    /// Puts these below the paragraph that was there last.
+    pub(super) fn below(&mut self, blocks: Vec<Block>) {
+        self.end_line();
+        match self.blocks.last_mut() {
+            Some(Block::Text(text)) => text.children.extend(blocks),
+            Some(
+                Block::Code(_)
+                | Block::Divider
+                | Block::Table(_)
+                | Block::Image(_)
+                | Block::File(_)
+                | Block::Database { .. },
+            )
+            | None => self.blocks.extend(blocks),
+        }
     }
 
     /// A value that changes whenever something is added.
@@ -109,7 +132,8 @@ pub(super) fn into_line(block: Block) -> Result<Vec<Inline>, Box<Block>> {
         | Block::Divider
         | Block::Table(_)
         | Block::Image(_)
-        | Block::File(_) => Err(Box::new(block)),
+        | Block::File(_)
+        | Block::Database { .. } => Err(Box::new(block)),
     }
 }
 
@@ -117,12 +141,24 @@ pub(super) fn into_line(block: Block) -> Result<Vec<Inline>, Box<Block>> {
 /// everything after it is nested.
 pub(super) fn contain(kind: TextKind, blocks: Vec<Block>) -> Block {
     let mut blocks = blocks.into_iter();
-    let (line, first) = match blocks.next().map(into_line) {
+    let mut first = blocks.next();
+    // What is below the first paragraph comes before the next one.
+    let below = match &mut first {
+        Some(Block::Text(text)) if text.kind == TextKind::Paragraph => {
+            std::mem::take(&mut text.children)
+        }
+        _ => Vec::new(),
+    };
+    let (line, first) = match first.map(into_line) {
         Some(Ok(line)) => (line, None),
         Some(Err(block)) => (Vec::new(), Some(*block)),
         None => (Vec::new(), None),
     };
-    text_block(kind, line, first.into_iter().chain(blocks).collect())
+    text_block(
+        kind,
+        line,
+        first.into_iter().chain(below).chain(blocks).collect(),
+    )
 }
 
 /// Joins paragraphs into one line, for places that hold a line but no blocks, such as a caption. If

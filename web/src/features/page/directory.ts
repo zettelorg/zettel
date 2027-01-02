@@ -6,7 +6,7 @@ import { request } from "@/api/request";
 import type { PageId, PageNode } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import type { PageDirectory, PageEntry } from "@/editor";
-import { pagePath, pageRef, type Tree, useTree } from "@/features/tree";
+import { pagePath, pageRef, type Tree, type TreeState, useTree } from "@/features/tree";
 
 import { shownName } from "./names";
 import { usePeople } from "./people";
@@ -30,26 +30,43 @@ const byTitle = (a: PageNode, b: PageNode) => a.title.localeCompare(b.title);
 const byLastChange = (a: PageNode, b: PageNode) =>
   a.updated_at === b.updated_at ? 0 : a.updated_at < b.updated_at ? 1 : -1;
 
-/**
- * The pages whose title has every word of `query`, those that begin with it first. Without words,
- * the pages that were changed last.
- */
-export function searchPages(tree: Tree, query: string): PageEntry[] {
+/** The pages that fit and whose title has every word of `query`. */
+function found(tree: Tree, query: string, fits: (node: PageNode) => boolean): PageNode[] {
   const words = query.toLocaleLowerCase().split(/\s+/u).filter(Boolean);
-  const all = [...tree.byId.values()];
+  const all = [...tree.byId.values()].filter(fits);
   const [first] = words;
   if (first === undefined) {
-    return all
-      .sort((a, b) => byLastChange(a, b) || byTitle(a, b))
-      .slice(0, OFFERED)
-      .map((node) => entryOf(tree, node));
+    return all.sort((a, b) => byLastChange(a, b) || byTitle(a, b)).slice(0, OFFERED);
   }
   const rank = ({ title }: PageNode) => (title.toLocaleLowerCase().startsWith(first) ? 0 : 1);
   return all
     .filter(({ title }) => words.every((word) => title.toLocaleLowerCase().includes(word)))
     .sort((a, b) => rank(a) - rank(b) || byTitle(a, b))
-    .slice(0, OFFERED)
-    .map((node) => entryOf(tree, node));
+    .slice(0, OFFERED);
+}
+
+/**
+ * The pages whose title has every word of `query`, those that begin with it first. Without words,
+ * the pages that were changed last.
+ */
+export const searchPages = (tree: Tree, query: string): PageEntry[] =>
+  found(tree, query, () => true).map((node) => entryOf(tree, node));
+
+/** The databases whose title has every word of `query`, each with where it is. */
+export const databasesIn = (tree: Tree, query: string): { node: PageNode; place: string }[] =>
+  found(tree, query, ({ kind }) => kind === "database").map((node) => ({
+    node,
+    place: entryOf(tree, node).place,
+  }));
+
+/** Why there is no database to choose. That there is none is said only by a tree that has every page. */
+export function noDatabase(state: TreeState, query: string): string {
+  if (state.status === "loading") return "The databases are still being loaded…";
+  if (!state.complete)
+    return "None was found. This workspace has more pages than can be searched here: some are missing.";
+  return query.trim() === ""
+    ? "There is no database that you can open yet."
+    : "No database is called that.";
 }
 
 /**

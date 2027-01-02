@@ -6,8 +6,8 @@ use zettel_api::{
 use zettel_doc::markdown::{self, Names, Places, RelativeAddress, render, render_at};
 
 use crate::markdown_support::{
-    assert_both_ways, bulleted, callout, cell, code, heading, line, numbered, one, page, parse,
-    quote, read, table, todo, toggle,
+    assert_both_ways, bulleted, callout, cell, code, heading, line, names, numbered, one, page,
+    parse, quote, read, table, todo, toggle,
 };
 use crate::support::{
     FILE, PAGE, USER, file_id, link, marked, page_id, paragraph, text, user_id, without_ids,
@@ -441,4 +441,120 @@ fn a_relative_address_is_names_and_nothing_else() {
         let made = RelativeAddress::new(up, names.iter().copied());
         assert_eq!(made.as_str(), address);
     }
+}
+
+#[test]
+fn the_list_of_headings_is_a_name_alone_in_a_paragraph() {
+    assert_both_ways(
+        &page(vec![
+            (0, BlockContent::Contents),
+            (0, bulleted("a")),
+            (1, BlockContent::Contents),
+            (0, paragraph("[TOC]")),
+            (0, paragraph("[TOC] b")),
+        ]),
+        "[TOC]\n\n- a\n\n  [TOC]\n\n\\[TOC\\]\n\n\\[TOC\\] b\n",
+    );
+    for other in ["[toc]", "[[_TOC_]]", "  [TOC]  "] {
+        assert_eq!(read(other)[0].content, BlockContent::Contents, "{other}");
+    }
+    // Words of a line, and nothing else.
+    for text in ["# [TOC]", "- [TOC]", "a [TOC]"] {
+        let blocks = read(text);
+        assert!(
+            blocks
+                .iter()
+                .all(|block| block.content != BlockContent::Contents),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_formula_is_code_between_two_signs_and_money_is_text() {
+    let formula = |source: &str| marked(source, &[Mark::Math]);
+    assert_both_ways(
+        &line(vec![
+            text("So "),
+            formula("a_b^{2} < `"),
+            text(", and "),
+            marked("x", &[Mark::Bold, Mark::Math]),
+            text("$5"),
+        ]),
+        "So $`` a_b^{2} < ` ``$, and **$`x`$**$5\n",
+    );
+    for money in ["5$ and $6", "a $b$ c", "US$"] {
+        assert_both_ways(&one(paragraph(money)), &format!("{money}\n"));
+    }
+    // Code that stands between two signs is still code.
+    assert_both_ways(
+        &line(vec![text("$"), marked("x", &[Mark::Code]), text("$")]),
+        "\\$<!-- -->`x`$\n",
+    );
+}
+
+#[test]
+fn a_formula_is_one_where_a_part_of_it_has_a_mark() {
+    let pieces = line(vec![
+        marked("\\frac{", &[Mark::Italic, Mark::Math]),
+        marked("a", &[Mark::Bold, Mark::Italic, Mark::Math]),
+        marked("}{b}", &[Mark::Italic, Mark::Math]),
+    ]);
+    let whole = line(vec![marked("\\frac{a}{b}", &[Mark::Italic, Mark::Math])]);
+    let markdown = "_$`\\frac{a}{b}`$_\n";
+    assert_eq!(render(&pieces, &names()).unwrap().markdown, markdown);
+    assert_both_ways(&whole, markdown);
+    // Two that touch are one as well, whoever wrote them.
+    let two = line(vec![marked("ab", &[Mark::Math])]);
+    assert_eq!(read("$`a`$**$`b`$**"), without_ids(&two));
+}
+
+#[test]
+fn a_formula_of_several_lines_is_one_wherever_a_block_can_be() {
+    let block = code(Some("math"), "a\n> b\n\\{c\\}");
+    let block_without_a_sign = code(Some("math"), "a\n\\{c\\}");
+    let has = |markdown: &str, block: &BlockContent| {
+        let blocks = read(markdown);
+        assert!(
+            blocks.iter().any(|one| one.content == *block),
+            "{markdown:?}: {blocks:?}"
+        );
+    };
+    for (before, each) in [
+        ("<details><summary>t</summary>\n\n", ""),
+        ("- x\n\n", "  "),
+        ("1. x\n   - y\n\n", "     "),
+        ("> x\n>\n", "> "),
+        ("> [!NOTE]\n> x\n>\n", "> "),
+        ("> - x\n>\n", ">   "),
+        ("- > x\n  >\n", "  > "),
+    ] {
+        let lines = ["$$", "a", "\\{c\\}", "$$"].map(|line| format!("{each}{line}\n"));
+        let end = if before.starts_with('<') {
+            "\n</details>\n"
+        } else {
+            ""
+        };
+        has(
+            &format!("{before}{}{end}", lines.concat()),
+            &block_without_a_sign,
+        );
+    }
+    // What stands for a quote ends the paragraph, so no formula has it.
+    assert!(
+        read("$$\na\n> b\n$$\n")
+            .iter()
+            .all(|one| one.content != block)
+    );
+}
+
+#[test]
+fn a_formula_as_a_block_is_code_in_a_language() {
+    let block = code(Some("math"), "a\nb");
+    assert_both_ways(&one(block.clone()), "```math\na\nb\n```\n");
+    let only = |markdown: &str| read(markdown).remove(0).content;
+    assert_eq!(only("$$\na\nb\n$$\n"), block);
+    assert_eq!(only("$$x^2$$"), code(Some("math"), "x^2"));
+    assert_both_ways(&one(paragraph("$$x$$")), "\\$$x$$\n");
+    assert_eq!(only("$$x$$ is $$y$$"), paragraph("$$x$$ is $$y$$"));
 }

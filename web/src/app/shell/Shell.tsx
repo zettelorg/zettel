@@ -1,13 +1,5 @@
 import { Outlet, useParams, useRouter } from "@tanstack/react-router";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import type { Offered, WorkspaceId, WorkspaceSummary } from "@/api/types";
 import { BodyNotices, loadEditor } from "@/editor";
@@ -25,21 +17,13 @@ import { AccountMenu } from "./AccountMenu";
 import { AskRow } from "./ask-row";
 import { AssistantPanel } from "./assistant-panel";
 import { AwayFinder } from "./away-finder";
+import { NewSpaceDialog, NewWorkspaceDialog } from "./later-dialogs";
 import { usePageIntent } from "./page-intent";
 import { NoWorkspaceSidebar, WorkspaceSidebar } from "./sidebars";
 import { HistoryButtons, usePlaceKept } from "./ways";
 
 /** How long the code of the editor waits for a quiet moment at most. */
 const IDLE_AT_LATEST_MS = 3000;
-
-// With the other screens that come before a workspace, and loaded when somebody asks for it.
-const NewWorkspaceDialog = lazy(async () => ({
-  default: (await import("@/features/auth")).NewWorkspaceDialog,
-}));
-
-const NewSpaceDialog = lazy(async () => ({
-  default: (await import("@/features/spaces")).NewSpaceDialog,
-}));
 
 /**
  * The dialog for a new space of `workspace`, whoever asked for it. It stays when the menu or the drawer that did is gone, and
@@ -52,9 +36,7 @@ function NewSpace({ workspace }: { workspace: WorkspaceSummary | undefined }) {
   if (workspace === undefined || asked !== here) return null;
   return (
     <WorkspaceScope value={workspace}>
-      <Suspense>
-        <NewSpaceDialog onClose={newSpace.close} says />
-      </Suspense>
+      <NewSpaceDialog onClose={newSpace.close} says />
     </WorkspaceScope>
   );
 }
@@ -224,9 +206,7 @@ export function Shell() {
             {open === undefined && <AwayFinder workspace={home} />}
             <NewSpace workspace={workspace} />
             {creating && (
-              <Suspense>
-                <NewWorkspaceDialog present={workspace} onClose={() => setCreating(false)} />
-              </Suspense>
+              <NewWorkspaceDialog present={workspace} onClose={() => setCreating(false)} />
             )}
           </PanelSlotPlace>
         </TopbarSlotTarget>

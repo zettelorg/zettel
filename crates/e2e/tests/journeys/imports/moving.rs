@@ -114,6 +114,13 @@ fn names_of_pages(pages: &Value) -> Vec<String> {
     pages.map(|page| page["title"].to_string()).collect()
 }
 
+/// The id of its board.
+async fn board_of(who: &Member, database: PageId) -> Result<String> {
+    let found: Value = who.call("get_database", &[&database]).get().await?;
+    let board = found["views"][1]["id"].as_str().context("no board")?;
+    Ok(board.to_owned())
+}
+
 /// The page with this title.
 async fn called(who: &Member, title: &str) -> Result<PageId> {
     let tree = who.tree().await?;
@@ -130,6 +137,17 @@ async fn trip(here: &Stage, who: &Member) -> Result<(PageId, Value)> {
     }
     let last = called(who, &format!("Day {}", DAYS - 1)).await?;
     tasks(who, trip, last).await?;
+    // One of the days shows its board, which has another name on the other server.
+    let tasks = called(who, "Tasks").await?;
+    let shown = format!(
+        "Packing:\n\n[x](zettel:page/{} \"database {}\")",
+        tasks.0,
+        board_of(who, tasks).await?
+    );
+    let day = called(who, "Day 7").await?;
+    let shown = value!({ "mode": "replace", "markdown": shown });
+    let shown = who.call("write_page", &[&day]).body(&shown);
+    shown.get::<Value>().await?;
     // It comes before the days that its rows name.
     let first = value!({ "page_ids": [called(who, "Tasks").await?], "parent_page_id": trip, "position": "first" });
     who.call("move_pages", &[])
@@ -209,7 +227,27 @@ async fn pages_move_from_one_server_to_another() -> Result<()> {
     let before = texts(&from, page).await?;
     // The tree has the database, and not its rows.
     assert_eq!(u32::try_from(after.len())?, DAYS + 2);
+    // What a page shows of the database is what the other server has made of that, and the same view of it.
+    let (old, new) = (
+        called(&from, "Tasks").await?,
+        called(&owner, "Tasks").await?,
+    );
+    let names = [
+        (old.0.to_string(), new.0.to_string()),
+        (board_of(&from, old).await?, board_of(&owner, new).await?),
+    ];
+    let shown = before.get("/Day 7").map(|(_, text)| text.as_str());
+    let shown = shown.context("no day")?;
+    ensure!(
+        names
+            .iter()
+            .all(|(old, new)| shown.contains(old) && old != new),
+        "{shown}"
+    );
     for (way, (nth, text)) in &before {
+        let text = &names
+            .iter()
+            .fold(text.clone(), |text, (old, new)| text.replace(old, new));
         let (at, found) = after
             .get(&format!("/Trip{way}"))
             .with_context(|| format!("no {way}"))?;

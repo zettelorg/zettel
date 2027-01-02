@@ -39,6 +39,8 @@ const RULES: readonly (readonly [RegExp, Read])[] = [
   [/^> $/, kind({ kind: "toggle" })],
   [/^["“”|] $/, kind({ kind: "quote" })],
   [/^```$/, kind({ kind: "code" })],
+  // With the space or the Enter: "$$x$$" in a line is a formula in it.
+  [/^\$\$[ \n]$/, kind({ kind: "math" })],
   // Only with the space or the Enter behind them: "***" also begins words that are bold and italic.
   [/^(?:---|—-|\*\*\*)[ \n]$/, () => null],
 ];
@@ -73,7 +75,7 @@ function rule(find: RegExp, read: Read): InputRule {
 
 /**
  * Markdown at the start of a line makes the block, as in a plain text file: "# ", "- ", "1. ", "[] ",
- * "> ", "```", and "---" or "***" with a space or Enter. The signs go, and the block changes its kind
+ * "> ", "```", "$$" with a space or Enter, and "---" or "***" with a space or Enter. The signs go, and the block changes its kind
  * without its text being written again.
  */
 export const MarkdownShortcuts = Extension.create({

@@ -3,6 +3,7 @@
 //! `scripts/dev/ship-migrations.sh` writes `crates/e2e/shipped/` once a release is out: the checksums of
 //! its migrations, which never change again, and the data of a small server with their schema.
 
+mod after_0_3_3;
 mod going_on;
 mod since_0_3;
 mod since_0_3_1;
@@ -54,7 +55,7 @@ fn a_migration_that_has_shipped_is_never_edited() -> Result<()> {
     );
     let last = SHIPPED.lines().count().checked_sub(1);
     if let Some((version, _)) = last.and_then(|last| today.iter().nth(last)) {
-        let kept = Shipped::ALL.iter().any(|kept| kept.last() == *version);
+        let kept = ALL.iter().any(|kept| kept.last() == Some(*version));
         assert!(kept, "there is no data for {version}, which has shipped");
     }
 
@@ -107,39 +108,54 @@ async fn empty_tables(db: &TestDb) -> Result<Vec<String>> {
 /// What a data file has before any server reads it: rows in every table but those that [`NEVER_WRITTEN`] names for
 /// it.
 async fn expect_filled(db: &TestDb, small: Shipped) -> Result<()> {
-    let version = small.last();
     let listed = NEVER_WRITTEN.iter().filter(|(of, ..)| *of == small);
     let mut listed: Vec<&str> = listed.map(|(_, table, _)| *table).collect();
     listed.sort_unstable();
     let empty = empty_tables(db).await?;
     ensure!(
         empty == listed,
-        "{version} has no rows in {empty:?}, and NEVER_WRITTEN says that of {listed:?}"
+        "{small:?} has no rows in {empty:?}, and NEVER_WRITTEN says that of {listed:?}"
     );
     Ok(())
 }
 
-#[tokio::test]
-async fn data_of_every_shipped_version_is_still_there_after_an_upgrade() -> Result<()> {
-    for small in Shipped::ALL {
-        let version = small.last();
-        let db = TestDb::left_at(Some(version)).await?;
-        db.load(small.data()).await?;
-        expect_filled(&db, small).await?;
-        // The key that the small server sealed with: without it nobody can say whether what is sealed still opens.
-        let settings =
-            || anyhow::Ok(Settings::new(&db.url())?.set("ZETTEL_SECRET_KEY", shipped::SECRET_KEY));
-        let server = settings()?.start().await?;
-        let there = everything_is_there(&server, &db, small).await;
-        there.with_context(|| format!("from {version}"))?;
-        // It is as good as new: the next start finds nothing to do.
-        server.stop().await?;
-        let server = settings()?.start().await?;
-        everything_is_there(&server, &db, small).await?;
-        server.stop().await?;
-        db.close().await?;
-    }
-    Ok(())
+/// The server of today on what a release has left: everything is there, also after the next start, and its people go on.
+async fn upgrade_from(small: Shipped) -> Result<()> {
+    let db = small.left().await?;
+    expect_filled(&db, small).await?;
+    // The key that the small server sealed with: without it nobody can say whether what is sealed still opens.
+    let settings = Settings::new(&db.url())?.set("ZETTEL_SECRET_KEY", shipped::SECRET_KEY);
+    let server = settings.clone().start().await?;
+    everything_is_there(&server, &db, small).await?;
+    // It is as good as new: the next start finds nothing to do.
+    server.stop().await?;
+    let server = settings.start().await?;
+    everything_is_there(&server, &db, small).await?;
+    There::new(&server, &db).await?.go_on(small).await?;
+    server.stop().await?;
+    db.close().await
+}
+
+/// A test for each data file, because all of them together take longer than one test may. So no file is there without its test.
+macro_rules! from_each {
+    ($($name:ident: $small:ident,)*) => {
+        /// Every data file. The one of the last migration that has shipped is among them: the first test says so.
+        const ALL: &[Shipped] = &[$(Shipped::$small),*];
+
+        $(#[tokio::test]
+        async fn $name() -> Result<()> {
+            upgrade_from(Shipped::$small).await
+        })*
+    };
+}
+
+from_each! {
+    everything_from_the_first_tables_is_there: Tree,
+    everything_from_0_1_is_there: V0_1,
+    everything_from_0_3_0_is_there: V0_3,
+    everything_from_0_3_1_is_there: V0_3_1,
+    everything_from_0_3_2_is_there: V0_3_2,
+    everything_from_0_3_3_is_there: V0_3_3,
 }
 
 /// The inbox on a database of a server that told nobody of anything. Nobody is told of what was said before the
@@ -147,8 +163,7 @@ async fn data_of_every_shipped_version_is_still_there_after_an_upgrade() -> Resu
 #[tokio::test]
 async fn an_answer_in_a_thread_from_before_the_upgrade_tells_who_wrote_in_it() -> Result<()> {
     let small = Shipped::V0_1;
-    let db = TestDb::left_at(Some(small.last())).await?;
-    db.load(small.data()).await?;
+    let db = small.left().await?;
     let settings = Settings::new(&db.url())?.set("ZETTEL_SECRET_KEY", shipped::SECRET_KEY);
     let server = settings.start().await?;
     There::new(&server, &db).await?.answered().await?;
@@ -173,8 +188,7 @@ const OF_TODAY: &str = "UPDATE token_activity SET at = now()";
 async fn what_ai_clients_asked_an_older_server_is_forgotten_and_what_they_did_is_not() -> Result<()>
 {
     let small = Shipped::V0_1;
-    let db = TestDb::left_at(Some(small.last())).await?;
-    db.load(small.data()).await?;
+    let db = small.left().await?;
     for change in [ASKED, TICKED] {
         assert_eq!(db.run(change, &[]).await?, 1, "{change}");
     }
@@ -217,8 +231,7 @@ const LOST: &str = "INSERT INTO blob_chunks (workspace_id, blob_id, seq, data)
 #[tokio::test]
 async fn bytes_that_an_older_server_lost_sight_of_are_deleted() -> Result<()> {
     let small = Shipped::V0_1;
-    let db = TestDb::left_at(Some(small.last())).await?;
-    db.load(small.data()).await?;
+    let db = small.left().await?;
     assert_eq!(db.run(LOST, &[]).await?, 3);
     let settings = Settings::new(&db.url())?.set("ZETTEL_SECRET_KEY", shipped::SECRET_KEY);
     let server = settings.start().await?;
@@ -342,8 +355,7 @@ const SECOND_LINK: &str = "
 #[tokio::test]
 async fn a_link_of_an_older_server_gets_an_address_that_is_kept() -> Result<()> {
     let small = Shipped::V0_1;
-    let db = TestDb::left_at(Some(small.last())).await?;
-    db.load(small.data()).await?;
+    let db = small.left().await?;
     // It is the schema of then: a page has one link, and no second one.
     let refused = db.run(SECOND_LINK, &[]).await.err();
     let refused = refused.context("the page of an older server took two")?;

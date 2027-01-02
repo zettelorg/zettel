@@ -4,7 +4,8 @@ import * as Y from "yjs";
 
 import { type Client, linesOf, onLocalUpdate } from "../fuzz/client";
 import { type OperationName, perform } from "../fuzz/operations";
-import { closeClientsAfterEach, openClient } from "../fuzz/pair";
+import { freeEditors } from "../fuzz/free";
+import { closeClients, closeClientsAfterEach, openClient } from "../fuzz/pair";
 import { Rng } from "../fuzz/rng";
 import { type Letters, lettersIn, placeOfLetters } from "./followed";
 import { type First, firstOf, placeByTags, readLines, taggedPage } from "./followed-tags";
@@ -212,11 +213,13 @@ function trace(seed: number, mode: Mode): { wrong: Wrong; steps: string } | null
 const setting: unknown = import.meta.env["VITE_FOLLOW_TRACES"];
 const TRACES = typeof setting === "string" ? Number(setting) : 80;
 
-function run(mode: Mode): Record<Wrong, string[]> {
+async function run(mode: Mode): Promise<Record<Wrong, string[]>> {
   const wrongs: Record<Wrong, string[]> = { other: [], lost: [] };
   for (let seed = 1; seed <= TRACES; seed++) {
     const wrong = trace(seed, mode);
     if (wrong) wrongs[wrong.wrong].push(wrong.steps);
+    closeClients();
+    await freeEditors();
   }
   if (typeof setting === "string") {
     console.log(`${mode}: ${wrongs.other.length} other, ${wrongs.lost.length} lost of ${TRACES}`);
@@ -258,19 +261,19 @@ it("are what the editor knows them by, and not where the same letter stands", ()
 });
 
 describe("letters that are followed", { timeout: 3_600_000 }, () => {
-  it("are found exactly where they are, or nowhere once they are gone, after any edits and undos", () => {
-    expect(run("alone")).toEqual({ other: [], lost: [] });
+  it("are found exactly where they are, or nowhere once they are gone, after any edits and undos", async () => {
+    expect(await run("alone")).toEqual({ other: [], lost: [] });
   });
 
-  it("are so for each of two people who take turns", () => {
-    expect(run("turns")).toEqual({ other: [], lost: [] });
+  it("are so for each of two people who take turns", async () => {
+    expect(await run("turns")).toEqual({ other: [], lost: [] });
   });
 
   // An update of somebody else does not say which text of it is a copy of which, so it is found out by what it says.
   // A few letters that they have moved, and typed beside or typed again in one go, are not known again and count
   // as gone: rather that than other words.
-  it("are not taken for others when two write at once, and seldom for gone", () => {
-    const { other, lost } = run("at once");
+  it("are not taken for others when two write at once, and seldom for gone", async () => {
+    const { other, lost } = await run("at once");
     expect(other).toEqual([]);
     expect(lost.length).toBeLessThan(TRACES / 10);
   });

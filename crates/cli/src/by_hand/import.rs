@@ -46,7 +46,7 @@ pub(super) fn command() -> Command {
             "Sends a file or a folder, waits until the server has read it, and shows what it would make of it: how \
              many pages, which tags, and what is left out.\n\nNothing is a page before you say so with \
              `ztl imports start`. The server finds out by itself what it is: a folder with notes in Markdown, also a \
-             vault of Obsidian, a ZIP of one, an export of Trilium with its notes as HTML, or one of Zettel, also of \
+             vault of Obsidian, a ZIP of one, an export of Notion, one of Trilium with its notes as HTML, or one of Zettel, also of \
              another server, which `ztl export` makes. Of a folder, hidden files stay here. It needs \
              `ztl login --password`.",
         )

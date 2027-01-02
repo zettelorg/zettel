@@ -106,6 +106,7 @@ pub(super) fn loss_of(mark: &Mark) -> Option<MarkdownLoss> {
         | Mark::Underline
         | Mark::Strike
         | Mark::Code
+        | Mark::Math
         | Mark::Link { .. } => None,
     }
 }

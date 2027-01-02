@@ -14,6 +14,8 @@ export interface Landing {
 export interface Dragged {
   id: PageId;
   from: GroupKey;
+  /** All rows that go along, that one among them. They stand one below the other. */
+  all: readonly PageId[];
 }
 
 export interface Around {
@@ -26,16 +28,18 @@ export interface Around {
 function beside(
   { set, id, key }: Extract<Line, { is: "row" }>,
   half: "above" | "below",
-  dragged: PageId,
+  { all }: Dragged,
   sets: readonly ShownSet[],
 ): Landing {
   const mark = { key, edge: half };
   const { ids = [], tail = [] } = sets.find((one) => one.key === set) ?? {};
   // Rows below those that have not been read: nobody knows what stands above them.
   if (tail.includes(id)) return { set, spot: "end", mark };
-  const others = ids.filter((one) => one !== dragged);
-  const at = id === dragged ? ids.indexOf(id) : others.indexOf(id) + (half === "below" ? 1 : 0);
-  const after = others[at - 1];
+  // Over one that goes along they stay where they are.
+  const isOwn = all.includes(id);
+  const others = isOwn ? ids : ids.filter((one) => !all.includes(one));
+  const first = isOwn ? (all[0] ?? id) : id;
+  const after = others[others.indexOf(first) - (half === "below" && !isOwn ? 0 : 1)];
   return { set, spot: after === undefined ? "start" : { after }, mark };
 }
 
@@ -46,16 +50,16 @@ function beside(
 export function landingAt(
   line: Line,
   half: "above" | "below",
-  { id, from }: Dragged,
+  dragged: Dragged,
   { sets, isOrdered }: Around,
 ): Landing | null {
   const { set } = line;
-  if (!isOrdered && set !== from) {
+  if (!isOrdered && set !== dragged.from) {
     return { set, spot: "start", mark: { key: `${set}/group`, edge: "into" } };
   }
   switch (line.is) {
     case "row":
-      return beside(line, half, id, sets);
+      return beside(line, half, dragged, sets);
     case "group":
       return {
         set,

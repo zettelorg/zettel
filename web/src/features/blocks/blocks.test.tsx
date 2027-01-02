@@ -27,6 +27,7 @@ const sources: BlockSources = {
   person: (id) => (id === ben ? "Ben" : null),
   mentioned: (place) => ["Ana"][place] ?? null,
   file: (id, disposition) => `/files/${id}?disposition=${disposition}`,
+  kind: () => null,
   leaving: () => "plain",
 };
 

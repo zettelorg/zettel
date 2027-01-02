@@ -1,0 +1,834 @@
+[
+  {
+    "kind": "words",
+    "text": "fritzbox reset",
+    "want": ["router-reset"],
+    "also": ["dup-router"],
+    "why": "The current reset page; the other says of itself that it is old."
+  },
+  {
+    "kind": "words",
+    "text": "zigbee celler sensor",
+    "want": ["sensor-zigbee"],
+    "also": ["homelab-log-2025", "homelab-log-2026"],
+    "why": "Typing error; the cellar sensor that drops out."
+  },
+  {
+    "kind": "words",
+    "text": "toner tn-2420",
+    "want": ["printer-jam"],
+    "also": [],
+    "why": "Part number of the toner."
+  },
+  {
+    "kind": "words",
+    "text": "wireguard port 51820",
+    "want": ["vpn-wireguard"],
+    "also": ["homelab-log-2026"],
+    "why": "Topic and port number."
+  },
+  {
+    "kind": "words",
+    "text": "zpool replace disk",
+    "want": ["nas-disk"],
+    "also": ["homelab-log-2025"],
+    "why": "Command for swapping the disk."
+  },
+  {
+    "kind": "words",
+    "text": "restic locked",
+    "want": ["backup-failed"],
+    "also": ["backup-plan"],
+    "why": "The error about the locked repository."
+  },
+  {
+    "kind": "words",
+    "text": "no space left docker",
+    "want": ["docker-space"],
+    "also": [],
+    "why": "Words of the error message in another order."
+  },
+  {
+    "kind": "words",
+    "text": "pandas semicolon csv",
+    "want": ["snip-csv"],
+    "also": [],
+    "why": "Snippet for reading such a file."
+  },
+  {
+    "kind": "words",
+    "text": "kasespatzle oma",
+    "want": ["rec-spaetzle"],
+    "also": ["cookbook"],
+    "why": "Typed without umlauts."
+  },
+  {
+    "kind": "words",
+    "text": "kartoffelsalat brühe",
+    "want": ["rec-kartoffelsalat"],
+    "also": ["cookbook"],
+    "why": "The Swabian salad, made with broth."
+  },
+  {
+    "kind": "words",
+    "text": "gyoza cabbage",
+    "want": ["rec-gyoza"],
+    "also": ["cookbook"],
+    "why": "Title and an ingredient."
+  },
+  {
+    "kind": "words",
+    "text": "strawbery jam",
+    "want": ["rec-jam"],
+    "also": ["cookbook"],
+    "why": "Typing error in the title."
+  },
+  {
+    "kind": "words",
+    "text": "味噌汁 豆腐",
+    "want": ["rec-miso"],
+    "also": ["cookbook"],
+    "why": "Japanese title and an ingredient."
+  },
+  {
+    "kind": "words",
+    "text": "boiler f28",
+    "want": ["house-boiler"],
+    "also": ["c-brandner"],
+    "why": "Error code; the plumber is useful beside it."
+  },
+  {
+    "kind": "words",
+    "text": "washing mashine e18",
+    "want": ["house-washer"],
+    "also": [],
+    "why": "Typing error and the code on the display."
+  },
+  {
+    "kind": "words",
+    "text": "mieterhöhung mietspiegel",
+    "want": ["house-rent-raise"],
+    "also": ["house-rent"],
+    "why": "The check of the rent increase."
+  },
+  {
+    "kind": "words",
+    "text": "haftpflicht hv-88120",
+    "want": ["house-insurance"],
+    "also": [],
+    "why": "Half of the title word and half of the contract number."
+  },
+  {
+    "kind": "words",
+    "text": "sperrmüll nummer",
+    "want": ["house-waste"],
+    "also": [],
+    "why": "Phone number for bulky waste."
+  },
+  {
+    "kind": "words",
+    "text": "wall colour bedroom",
+    "want": ["house-paint"],
+    "also": [],
+    "why": "Which paint is in the bedroom."
+  },
+  {
+    "kind": "words",
+    "text": "falkenrath",
+    "want": ["health-dentist"],
+    "also": [],
+    "why": "Name of the dentist."
+  },
+  {
+    "kind": "words",
+    "text": "vet oduya",
+    "want": ["health-cat"],
+    "also": [],
+    "why": "Name of the vet."
+  },
+  {
+    "kind": "words",
+    "text": "hedwig 80 gasthof",
+    "want": ["hedwig-80"],
+    "also": ["birthdays"],
+    "why": "Where the birthday party is."
+  },
+  {
+    "kind": "words",
+    "text": "lio cello lessons",
+    "want": ["school-form"],
+    "also": [],
+    "why": "The contract with the music school."
+  },
+  {
+    "kind": "words",
+    "text": "car sharing child seat",
+    "want": ["carsharing"],
+    "also": [],
+    "why": "Shared car, child seat to be ordered."
+  },
+  {
+    "kind": "words",
+    "text": "expences receipts",
+    "want": ["k-expenses"],
+    "also": ["handbook"],
+    "why": "Typing error; the page tells how to send receipts."
+  },
+  {
+    "kind": "words",
+    "text": "office alarm code",
+    "want": ["k-alarm"],
+    "also": ["handbook"],
+    "why": "How the alarm is set."
+  },
+  {
+    "kind": "words",
+    "text": "descaling coffee machine",
+    "want": ["k-coffee"],
+    "also": ["handbook"],
+    "why": "Another ending of descale."
+  },
+  {
+    "kind": "words",
+    "text": "nordhavn pilot",
+    "want": ["p-falcon-pilot"],
+    "also": ["c-hallberg"],
+    "why": "Title in another order; the contact there beside it."
+  },
+  {
+    "kind": "words",
+    "text": "AN-2026-087",
+    "want": ["r-terravent"],
+    "also": [],
+    "why": "Number of the quote."
+  },
+  {
+    "kind": "words",
+    "text": "ship certification kiel",
+    "want": ["p-heron-cert"],
+    "also": ["p-heron"],
+    "why": "Test house in Kiel."
+  },
+  {
+    "kind": "words",
+    "text": "sqlite_busy",
+    "want": ["p-heron-storage"],
+    "also": [],
+    "why": "Error message."
+  },
+  {
+    "kind": "words",
+    "text": "invalid_grant",
+    "want": ["p-lagoon-login"],
+    "also": [],
+    "why": "Error message."
+  },
+  {
+    "kind": "words",
+    "text": "canal building lift",
+    "want": ["p-move-canal"],
+    "also": ["p-move"],
+    "why": "What the lift there carries."
+  },
+  {
+    "kind": "words",
+    "text": "calibrate sensor shaker",
+    "want": ["h-calibrate"],
+    "also": ["handbook"],
+    "why": "Another form of calibrating."
+  },
+  {
+    "kind": "words",
+    "text": "rolback fleet",
+    "want": ["h-rollback"],
+    "also": ["h-release", "handbook"],
+    "why": "Typing error; the emergency command."
+  },
+  {
+    "kind": "words",
+    "text": "rechnungen nummernkreis",
+    "want": ["h-invoice"],
+    "also": ["handbook"],
+    "why": "Plural of the title word and a word of the text."
+  },
+  {
+    "kind": "words",
+    "text": "swollen battery 2231",
+    "want": ["pm-battery"],
+    "also": [],
+    "why": "Singular and the lot number."
+  },
+  {
+    "kind": "words",
+    "text": "salon amelie",
+    "want": ["misc-2"],
+    "also": [],
+    "why": "Name of the hairdresser."
+  },
+  {
+    "kind": "words",
+    "text": "e12 radio",
+    "want": ["api-errors"],
+    "also": [],
+    "why": "One of the error codes."
+  },
+  {
+    "kind": "words",
+    "text": "lora range",
+    "want": ["e-lora"],
+    "also": [],
+    "why": "The range test."
+  },
+  {
+    "kind": "words",
+    "text": "取扱説明書 翻訳",
+    "want": ["j-manual"],
+    "also": ["j-yamato"],
+    "why": "Translation of the manual; the customer who needs it beside it."
+  },
+  {
+    "kind": "words",
+    "text": "lissabon tram 28",
+    "want": ["t-lisbon"],
+    "also": [],
+    "why": "German name of the city."
+  },
+  {
+    "kind": "words",
+    "text": "rucksack hütte",
+    "want": ["t-packing-hut"],
+    "also": ["t-hut"],
+    "why": "What to pack for the hut tour."
+  },
+  { "kind": "words", "text": "x7qklm", "want": ["t-flight"], "also": [], "why": "Booking code." },
+  {
+    "kind": "words",
+    "text": "kanazawa ryok",
+    "want": ["t-hotel-kanazawa"],
+    "also": ["t-japan-plan"],
+    "why": "Half typed."
+  },
+  {
+    "kind": "words",
+    "text": "brooks man month",
+    "want": ["b-mom"],
+    "also": [],
+    "why": "Author and half of the title."
+  },
+  {
+    "kind": "words",
+    "text": "team meeting 2026-10-05",
+    "want": ["tm-2026-10-05"],
+    "also": [],
+    "why": "Notes of one day."
+  },
+  {
+    "kind": "words",
+    "text": "caro kann",
+    "want": ["hobby-chess"],
+    "also": [],
+    "why": "Name of the opening."
+  },
+  {
+    "kind": "words",
+    "text": "glasses optician",
+    "want": ["short-glasses"],
+    "also": ["short-contact-lenses"],
+    "why": "The values of the glasses."
+  },
+  {
+    "kind": "words",
+    "text": "kubectl logs",
+    "want": ["short-kubernetes-just-enough"],
+    "also": ["homelab-log-2025", "homelab-log-2026"],
+    "why": "The command."
+  },
+  {
+    "kind": "question",
+    "text": "How many days of annual leave do I have?",
+    "want": ["k-leave"],
+    "also": ["dup-leave", "handbook"],
+    "why": "28 days; the page for 2024 is an old rule."
+  },
+  {
+    "kind": "question",
+    "text": "who has a key to our flat?",
+    "want": ["house-keys"],
+    "also": ["house-plants"],
+    "why": "List of the people with a key."
+  },
+  {
+    "kind": "question",
+    "text": "When does the lease of the office end?",
+    "want": ["p-move"],
+    "also": [
+      "tm-2025-02-17",
+      "tm-2025-03-24",
+      "tm-2025-09-22",
+      "tm-2025-10-06",
+      "tm-2025-10-20",
+      "tm-2025-11-10",
+      "tm-2026-01-05",
+      "tm-2026-03-09",
+      "tm-2026-07-06"
+    ],
+    "why": "31 May 2027; some meeting notes mention May."
+  },
+  {
+    "kind": "question",
+    "text": "What do I do when a customer sends back a broken sensor?",
+    "want": ["h-return"],
+    "also": ["handbook"],
+    "why": "The steps for a return."
+  },
+  {
+    "kind": "question",
+    "text": "how do I undo my last git commit?",
+    "want": ["git-undo"],
+    "also": ["homelab-log-2025", "homelab-log-2026"],
+    "why": "Exactly this command."
+  },
+  {
+    "kind": "question",
+    "text": "How much does one sensor cost us to make?",
+    "want": ["p-falcon-cost"],
+    "also": [],
+    "why": "Parts and assembly."
+  },
+  {
+    "kind": "question",
+    "text": "why did Baltic Cranes leave us?",
+    "want": ["r-lost"],
+    "also": ["r-customers-q3"],
+    "why": "The reasons; the quarter mentions a lost customer."
+  },
+  {
+    "kind": "question",
+    "text": "Do I need a visa for Japan?",
+    "want": ["t-visa"],
+    "also": [],
+    "why": "90 days without one."
+  },
+  {
+    "kind": "question",
+    "text": "Wo hängt der Schlüssel zum Entlüften der Heizung?",
+    "want": ["house-heating"],
+    "also": [],
+    "why": "Beside the fuse box."
+  },
+  {
+    "kind": "question",
+    "text": "how often does Miso need worming?",
+    "want": ["health-cat"],
+    "also": [],
+    "why": "Every three months."
+  },
+  {
+    "kind": "question",
+    "text": "Why did we choose Rust for the gateway?",
+    "want": ["d-adr1"],
+    "also": [],
+    "why": "The decision with its reasons."
+  },
+  {
+    "kind": "question",
+    "text": "what can I do if the screen in the meeting room stays black?",
+    "want": ["k-meetingroom"],
+    "also": ["handbook"],
+    "why": "Unplug the little box."
+  },
+  {
+    "kind": "question",
+    "text": "Bis wann muss die Steuererklärung abgegeben werden?",
+    "want": ["money-tax"],
+    "also": ["money-tax-old"],
+    "why": "31 July; the page of the year before beside it."
+  },
+  {
+    "kind": "question",
+    "text": "is the japan rail pass still worth it?",
+    "want": ["t-railpass"],
+    "also": [],
+    "why": "Not any more."
+  },
+  {
+    "kind": "question",
+    "text": "how long does the upgrade to postgres 18 take?",
+    "want": ["postgres-upgrade"],
+    "also": ["homelab-log-2025"],
+    "why": "12 minutes for 9 GB."
+  },
+  {
+    "kind": "far-down",
+    "text": "homelab log key roof hatch",
+    "want": ["homelab-log-2026"],
+    "also": [],
+    "why": "Entry of 14.12.2026, on no other page."
+  },
+  {
+    "kind": "far-down",
+    "text": "homelab log thermal camera licence",
+    "want": ["homelab-log-2026"],
+    "also": [],
+    "why": "Entry of 24.09.2026, on no other page."
+  },
+  {
+    "kind": "far-down",
+    "text": "homelab log noctua fan",
+    "want": ["homelab-log-2026"],
+    "also": [],
+    "why": "Entry of 20.11.2026, on no other page."
+  },
+  {
+    "kind": "far-down",
+    "text": "homelab log 2025 qr code phone",
+    "want": ["homelab-log-2025"],
+    "also": ["vpn-wireguard"],
+    "why": "Entry of 12.10.2025; the how-to says the same."
+  },
+  {
+    "kind": "far-down",
+    "text": "homelab log 2025 pgbouncer",
+    "want": ["homelab-log-2025"],
+    "also": ["homelab-log-2026", "pg-conn"],
+    "why": "Entries of October and November 2025."
+  },
+  {
+    "kind": "far-down",
+    "text": "kestrel handbook projector remote",
+    "want": ["handbook", "short-projector"],
+    "also": [],
+    "why": "Near the end of the handbook; the page of its own answers too."
+  },
+  {
+    "kind": "far-down",
+    "text": "handbook parcels 20 kg slip",
+    "want": ["handbook", "short-post"],
+    "also": [],
+    "why": "Near the end of the handbook; the page of its own answers too."
+  },
+  {
+    "kind": "far-down",
+    "text": "handbook lost badge",
+    "want": ["handbook", "short-badge-lost"],
+    "also": [],
+    "why": "Near the end of the handbook; the page of its own answers too."
+  },
+  {
+    "kind": "far-down",
+    "text": "everything we cook semmelknödel",
+    "want": ["cookbook", "short-semmelknodel"],
+    "also": [],
+    "why": "Last recipe of the collection; the page of its own answers too."
+  },
+  {
+    "kind": "far-down",
+    "text": "everything we cook chicken stock",
+    "want": ["cookbook", "short-chicken-stock"],
+    "also": [],
+    "why": "Near the end of the collection; the page of its own answers too."
+  },
+  {
+    "kind": "other-words",
+    "text": "calling in sick",
+    "want": ["k-sick"],
+    "also": ["handbook"],
+    "why": "When you are ill."
+  },
+  {
+    "kind": "other-words",
+    "text": "telecommuting policy",
+    "want": ["k-remote"],
+    "also": ["cl-remote", "handbook"],
+    "why": "Working from elsewhere."
+  },
+  {
+    "kind": "other-words",
+    "text": "modem keeps restarting",
+    "want": ["router-replace"],
+    "also": ["router-reset"],
+    "why": "The router reboots itself."
+  },
+  {
+    "kind": "other-words",
+    "text": "insomnia tips",
+    "want": ["health-sleep"],
+    "also": ["cl-sleep"],
+    "why": "Sleeping badly."
+  },
+  {
+    "kind": "other-words",
+    "text": "gluten free dessert",
+    "want": ["rec-glutenfree"],
+    "also": ["cookbook"],
+    "why": "Cake without wheat for coeliac disease."
+  },
+  {
+    "kind": "other-words",
+    "text": "pantry pest control",
+    "want": ["house-moths"],
+    "also": [],
+    "why": "Moths in the kitchen."
+  },
+  {
+    "kind": "other-words",
+    "text": "salary ranges",
+    "want": ["k-salary"],
+    "also": ["handbook"],
+    "why": "Pay bands."
+  },
+  {
+    "kind": "other-words",
+    "text": "evacuation exercise",
+    "want": ["k-firedrill"],
+    "also": ["handbook"],
+    "why": "Fire drill."
+  },
+  {
+    "kind": "other-words",
+    "text": "handling complaints",
+    "want": ["h-ticket"],
+    "also": ["h-return", "handbook"],
+    "why": "Answering a support ticket."
+  },
+  {
+    "kind": "other-words",
+    "text": "confidentiality agreement",
+    "want": ["legal-nda"],
+    "also": [],
+    "why": "The page is in German."
+  },
+  {
+    "kind": "other-words",
+    "text": "recurring fee or buying outright",
+    "want": ["d-price"],
+    "also": [],
+    "why": "Subscription or one price."
+  },
+  {
+    "kind": "other-words",
+    "text": "job applicants technical screening",
+    "want": ["k-hiring"],
+    "also": ["handbook"],
+    "why": "Interview questions."
+  },
+  {
+    "kind": "other-words",
+    "text": "kids activities in france",
+    "want": ["t-paris"],
+    "also": [],
+    "why": "Paris with the children."
+  },
+  {
+    "kind": "other-words",
+    "text": "worn bicycle chain",
+    "want": ["house-bike"],
+    "also": [],
+    "why": "The page is in German: Kette wechseln."
+  },
+  {
+    "kind": "other-words",
+    "text": "graphs take forever to load",
+    "want": ["p-lagoon-chart"],
+    "also": [],
+    "why": "Charts are slow."
+  },
+  {
+    "kind": "other-words",
+    "text": "ram usage keeps climbing",
+    "want": ["e-memleak"],
+    "also": [],
+    "why": "The memory leak in the gateway."
+  },
+  {
+    "kind": "other-words",
+    "text": "daylight saving bug",
+    "want": ["e-timezones"],
+    "also": [],
+    "why": "The hour that exists twice in winter time."
+  },
+  {
+    "kind": "other-words",
+    "text": "duplicate newsletter",
+    "want": ["pm-email"],
+    "also": ["short-newsletter"],
+    "why": "We mailed people twice."
+  },
+  {
+    "kind": "other-words",
+    "text": "recycling collection",
+    "want": ["house-waste"],
+    "also": [],
+    "why": "The page is in German: Müllabfuhr."
+  },
+  {
+    "kind": "other-words",
+    "text": "inventory of our valuables",
+    "want": ["house-insurance2"],
+    "also": [],
+    "why": "List of what we own."
+  },
+  {
+    "kind": "other-words",
+    "text": "airline reservation",
+    "want": ["t-flight"],
+    "also": ["t-japan-plan"],
+    "why": "Flights."
+  },
+  {
+    "kind": "other-words",
+    "text": "delay compensation",
+    "want": ["t-refund"],
+    "also": ["t-berlin"],
+    "why": "Money back for late trains."
+  },
+  {
+    "kind": "other-words",
+    "text": "procurement limits",
+    "want": ["k-suppliers"],
+    "also": ["handbook"],
+    "why": "Up to which sum one may just order."
+  },
+  {
+    "kind": "other-words",
+    "text": "urlaub einreichen",
+    "want": ["k-leave"],
+    "also": ["dup-leave", "handbook"],
+    "why": "The page is in English: annual leave."
+  },
+  {
+    "kind": "other-words",
+    "text": "immunisation record",
+    "want": ["health-vacc"],
+    "also": [],
+    "why": "Impfungen, vaccinations."
+  },
+  {
+    "kind": "nonsense",
+    "text": "purple elephant tax",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  {
+    "kind": "nonsense",
+    "text": "asdf qwer",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  {
+    "kind": "nonsense",
+    "text": "how to fly a submarine",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  {
+    "kind": "nonsense",
+    "text": "moon cheese invoice",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  {
+    "kind": "nonsense",
+    "text": "quantum banana",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  { "kind": "nonsense", "text": "zzz", "want": [], "also": [], "why": "No page is about it." },
+  {
+    "kind": "nonsense",
+    "text": "best pokemon",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  {
+    "kind": "nonsense",
+    "text": "weather on mars",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  {
+    "kind": "nonsense",
+    "text": "gladiator wrestling rules",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  {
+    "kind": "nonsense",
+    "text": "dinosaur vet appointment",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  {
+    "kind": "nonsense",
+    "text": "opera singer salary in 1820",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  {
+    "kind": "nonsense",
+    "text": "unicorn insurance",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  {
+    "kind": "nonsense",
+    "text": "xylophone repair manual",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  { "kind": "nonsense", "text": "volcano", "want": [], "also": [], "why": "No page is about it." },
+  {
+    "kind": "nonsense",
+    "text": "medieval castle siege",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  {
+    "kind": "nonsense",
+    "text": "bitcoin mining rig",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  {
+    "kind": "nonsense",
+    "text": "sushi knife sharpening",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  {
+    "kind": "nonsense",
+    "text": "learn to juggle",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  {
+    "kind": "nonsense",
+    "text": "penguin adoption",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  },
+  {
+    "kind": "nonsense",
+    "text": "yacht mooring fees",
+    "want": [],
+    "also": [],
+    "why": "No page is about it."
+  }
+]

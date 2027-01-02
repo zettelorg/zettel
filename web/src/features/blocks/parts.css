@@ -151,6 +151,11 @@
     white-space: pre-wrap;
   }
 
+  /* `lib/long-signs.ts` says why. */
+  .rb-code[data-long-signs] > pre {
+    font-variant-ligatures: none;
+  }
+
   /* Paper does not scroll: there every line is broken, so that it is whole. */
   @media screen {
     .rb-code > pre[data-scrolls] {
@@ -162,6 +167,11 @@
      head. */
   .rb-diagram-waiting {
     block-size: 12rem;
+    margin: 0.375rem;
+  }
+
+  .rb-formula-waiting {
+    block-size: 3rem;
     margin: 0.375rem;
   }
 

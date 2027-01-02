@@ -6,6 +6,7 @@ use zettel_api::ItemOrdinal;
 use zettel_import::ImportError;
 
 use super::blocks::{Draft, Unfit};
+use super::formulas;
 use super::parts::{Extras, Part, Space, parts};
 use super::session::Session;
 use super::source::Content;
@@ -22,6 +23,16 @@ pub(super) enum NoPages {
     NoRoom,
     #[error(transparent)]
     Export(#[from] ImportError),
+}
+
+impl NoPages {
+    /// A reader that has too little memory says so as an error.
+    pub(super) fn of(error: ImportError) -> Self {
+        match matches!(error, ImportError::NoRoom { .. }) {
+            true => Self::NoRoom,
+            false => Self::Export(error),
+        }
+    }
 }
 
 impl From<Unfit> for NoPages {
@@ -78,6 +89,10 @@ fn try_whole<R: Read + Seek>(
         mut tally,
         is_lost,
     } = export.content(ordinal, unlinked, beside)?;
+    // What was a page here has those that it had.
+    if !draft.was_a_page {
+        formulas::check(&mut draft);
+    }
     tally.add_all(&std::mem::take(&mut draft.tally));
     let parts = divided(session, ordinal, (draft, extras), (&mut tally, bounds))?;
     Ok(Whole {

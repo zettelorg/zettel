@@ -26,6 +26,7 @@ mod db_name;
 mod door;
 pub mod fixtures;
 mod lost;
+pub mod notion;
 pub mod open_page;
 mod own_postgres;
 pub mod page_client;

@@ -10,6 +10,8 @@ mod comments;
 #[cfg(test)]
 mod copy;
 #[cfg(test)]
+mod databases;
+#[cfg(test)]
 mod editor_pages;
 #[cfg(test)]
 mod generate;
@@ -39,6 +41,8 @@ mod markdown_rewrite_html;
 mod markdown_rewrite_properties;
 #[cfg(test)]
 mod markdown_rewrite_tables;
+#[cfg(test)]
+mod markdown_signs;
 #[cfg(test)]
 mod markdown_support;
 #[cfg(test)]

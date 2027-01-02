@@ -6,7 +6,7 @@ import type { WireLimits } from "./types";
  * `tsc` fails on one that is wrong or missing here. Those of the assistant are in `assistant-limits.ts`.
  */
 export const limits = {
-  doc_schema_version: 5,
+  doc_schema_version: 7,
   max_indent: 32,
   update_bytes: 8_388_608,
   document_bytes: 16_777_216,
@@ -38,6 +38,7 @@ export const limits = {
   database_views: 50,
   cell_chars: 2_000,
   cell_things: 100,
+  formula_chars: 5_000,
   filter_tests: 50,
   view_sorts: 3,
   row_changes: 100,

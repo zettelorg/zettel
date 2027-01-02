@@ -48,7 +48,12 @@ const PLACEHOLDERS: Record<TextKind, string> = {
 
 type Mark = "check" | "twist" | "icon";
 
-const MARKS: Partial<Record<TextKind, Mark>> = { todo: "check", toggle: "twist", callout: "icon" };
+const MARKS: Partial<Record<TextKind, Mark>> = {
+  todo: "check",
+  toggle: "twist",
+  callout: "icon",
+  heading: "twist",
+};
 
 function placeholderOf(node: Node): string {
   const kind = displayKind(node.attrs["kind"]);
@@ -75,6 +80,12 @@ export class TextBlockView extends BlockView {
     this.contentDOM.className = "blk-text";
     this.dom.append(this.contentDOM);
     this.draw();
+  }
+
+  /** What a line that is a link shows is that line's own: a player would start over for another block, and be its. */
+  override update(node: Node): boolean {
+    if (this.link && idOf(node) !== idOf(this.node)) return false;
+    return super.update(node);
   }
 
   protected override changed(): void {

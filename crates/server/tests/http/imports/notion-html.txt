@@ -1,0 +1,115 @@
+What the report says:
+3 database
+1 folder
+4 page
+5 row
+1 formatting_lost
+2 layout_lost
+3 color_changed
+1 remote_image_as_link
+1 link_unresolved
+4 property_as_text
+
+# "Imported from Notion" the root made
+    # "The garden: what we grow" a0000000000000000000000000000001 imported
+      paragraph {"text":[{"marks":[],"text":"All of it in one place.","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"A first line","type":"text"},{"type":"line_break"},{"marks":[],"text":"and a second one. ","type":"text"},{"marks":[{"type":"bold"}],"text":"Bold","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"italic"}],"text":"slanted","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"underline"}],"text":"under","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"strike"}],"text":"gone","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"code"}],"text":"code","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"background":null,"text":"rose","type":"color"}],"text":"red","type":"text"},{"marks":[],"text":" and ","type":"text"},{"marks":[{"background":"blue","text":null,"type":"color"}],"text":"on blue","type":"text"},{"marks":[],"text":". ","type":"text"},{"marks":[{"type":"math"}],"text":"a^2","type":"text"},{"marks":[],"text":" is a formula. Ask @Ana on @May 4, 2026.","type":"text"}]}
+      paragraph {"text":[{"page_id":"<a0000000000000000000000000000002>","type":"page_link"}]}
+      paragraph {"text":[{"marks":[],"text":"See ","type":"text"},{"marks":[{"href":"zettel:page/<a0000000000000000000000000000002>","type":"link"}],"text":"the tools","type":"text"},{"marks":[],"text":", nothing and ","type":"text"},{"marks":[{"href":"https://example.org/a","type":"link"}],"text":"the web","type":"text"},{"marks":[],"text":".","type":"text"}]}
+      heading {"level":"two","text":[{"marks":[{"background":null,"text":"green","type":"color"}],"text":"Work","type":"text"}]}
+      callout {"color":"grey","icon":"🌱","text":[{"marks":[],"text":"Water it ","type":"text"},{"marks":[{"type":"bold"}],"text":"early","type":"text"}]}
+        paragraph {"text":[{"marks":[],"text":"in summer","type":"text"}]}
+      callout {"color":"blue","text":[{"marks":[],"text":"Not at noon.","type":"text"}]}
+      todo {"state":"done","text":[{"marks":[],"text":"Dig","type":"text"}]}
+      todo {"state":"open","text":[{"marks":[],"text":"Sow","type":"text"}]}
+        paragraph {"text":[{"marks":[],"text":"in rows","type":"text"}]}
+      toggle {"text":[{"marks":[],"text":"Folded once","type":"text"}]}
+        paragraph {"text":[{"marks":[],"text":"Hidden below.","type":"text"}]}
+      toggle {"text":[{"marks":[],"text":"A folded heading","type":"text"}]}
+        paragraph {"text":[{"marks":[],"text":"In it.","type":"text"}]}
+      numbered {"text":[{"marks":[],"text":"One","type":"text"}]}
+        numbered {"text":[{"marks":[],"text":"inside","type":"text"}]}
+      numbered {"text":[{"marks":[],"text":"Two","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"Above","type":"text"}]}
+        paragraph {"text":[{"marks":[],"text":"and below it.","type":"text"}]}
+      code {"language":"math","long_lines":"scroll","text":"x = 1"}
+      code {"language":"python","long_lines":"scroll","text":"print(\"# no heading\")"}
+      image {"align":"start","alt":"","file_id":"<map.png>","width":50}
+      paragraph {"text":[{"marks":[{"type":"italic"}],"text":"A map","type":"text"}]}
+      file {"file_id":"<plan.pdf>","name":"plan.pdf"}
+      file {"file_id":"<birds.mp3>","name":"birds.mp3"}
+      heading {"level":"three","text":[{"marks":[],"text":"What grows","type":"text"}]}
+      database {"page_id":"<a0000000000000000000000000000003>"}
+      heading {"level":"three","text":[{"marks":[],"text":"Of another workspace","type":"text"}]}
+      table {"rows":[{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"Name","type":"text"}]}]},{"cells":[{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"Hoe","type":"text"}]}]}]}
+      paragraph {"text":[{"marks":[{"href":"https://example.org/seeds","type":"link"}],"text":"Seeds","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"All about seeds.","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"Left","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"Right","type":"text"}]}
+      table {"rows":[{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"Bed","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"North","type":"text"}]}]}]}
+      quote {"text":[{"marks":[],"text":"Said by nobody","type":"text"}]}
+      divider {}
+      - file "birds.mp3" audio/mpeg 10 39410d7c8cf9dab636981c5c70580829
+      - file "map.png" image/png 33 7b19cb59d01885dc74f780d3be2d2918
+      - file "plan.pdf" application/pdf 17 bc46105e27b085349c27f7952ada0512
+      - names <a0000000000000000000000000000002>
+      - names <a0000000000000000000000000000003>
+      - warned [{"count": 1, "warning": "formatting_lost"}, {"count": 1, "warning": "layout_lost"}, {"count": 3, "warning": "color_changed"}, {"count": 1, "warning": "link_unresolved"}]
+        # "Tools" a0000000000000000000000000000002 imported
+          paragraph {"text":[{"marks":[],"text":"A spade, and back to ","type":"text"},{"marks":[{"href":"zettel:page/<a0000000000000000000000000000001>","type":"link"}],"text":"the garden","type":"text"},{"marks":[],"text":".","type":"text"}]}
+          - names <a0000000000000000000000000000001>
+        # "Plants" a0000000000000000000000000000003 imported
+          - warned [{"count": 3, "warning": "property_as_text"}]
+            # "Tomato: red" a0000000000000000000000000000004 imported
+              paragraph {"text":[{"marks":[],"text":"Ask: who waters it?","type":"text"}]}
+              - tag "Fruit"
+              - tag "tall, very"
+              - tag "warm"
+            # "Basil" a0000000000000000000000000000005 imported
+              - tag "Herb"
+            # "Thyme" 30b9f9978508b3237a0222f3f1cab56b imported
+              - tag "Herb"
+    # "Beds" a0000000000000000000000000000006 imported
+        # "North" a0000000000000000000000000000007 imported
+          paragraph {"text":[{"marks":[],"text":"In the shade.","type":"text"}]}
+    # "Private & Shared" 8e365f6b8270128cda1d0ae54edccda9 imported
+        # "Diary" a0000000000000000000000000000008 imported
+          paragraph {"text":[{"marks":[],"text":"Nothing happened.","type":"text"}]}
+    # "All b^2 @Ben @May 4, 2026 a link" a000000000000000000000000000000b imported
+      paragraph {"text":[{"marks":[{"type":"bold"}],"text":"Link in the title:","type":"text"},{"marks":[],"text":" https://example.org/All","type":"text"}]}
+      paragraph {"text":[{"marks":[{"type":"bold"}],"text":"Text:","type":"text"},{"marks":[],"text":" property b^2 @Ben May 4, 2026 a link (https://example.org/property)","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"about ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben @May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/about","type":"link"}],"text":"a link","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"line ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben @May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/line","type":"link"}],"text":"a link","type":"text"}]}
+      heading {"level":"two","text":[{"marks":[],"text":"heading ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben @May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/heading","type":"link"}],"text":"a link","type":"text"}]}
+      quote {"text":[{"marks":[],"text":"quote ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben @May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/quote","type":"link"}],"text":"a link","type":"text"}]}
+      bulleted {"text":[{"marks":[],"text":"item ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben @May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/item","type":"link"}],"text":"a link","type":"text"}]}
+      numbered {"text":[{"marks":[],"text":"number ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben @May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/number","type":"link"}],"text":"a link","type":"text"}]}
+      todo {"state":"open","text":[{"marks":[],"text":"todo ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben @May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/todo","type":"link"}],"text":"a link","type":"text"}]}
+      toggle {"text":[{"marks":[],"text":"toggle ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben @May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/toggle","type":"link"}],"text":"a link","type":"text"}]}
+        paragraph {"text":[{"marks":[],"text":"Below","type":"text"}]}
+      callout {"color":"grey","icon":"🌱","text":[{"marks":[],"text":"callout ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben @May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/callout","type":"link"}],"text":"a link","type":"text"}]}
+      table {"rows":[{"cells":[{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"square ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben @May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/square","type":"link"}],"text":"a link","type":"text"}]}]}]}
+      paragraph {"text":[{"marks":[{"href":"https://example.org/x.png","type":"link"}],"text":"https://example.org/x.png","type":"text"}]}
+      paragraph {"text":[{"marks":[{"type":"italic"}],"text":"caption ","type":"text"},{"marks":[{"type":"italic"},{"type":"math"}],"text":"b^2","type":"text"},{"marks":[{"type":"italic"}],"text":" @Ben @May 4, 2026 ","type":"text"},{"marks":[{"type":"italic"},{"href":"https://example.org/caption","type":"link"}],"text":"a link","type":"text"}]}
+      heading {"level":"three","text":[{"marks":[],"text":"view ","type":"text"},{"marks":[{"type":"math"}],"text":"b^2","type":"text"},{"marks":[],"text":" @Ben @May 4, 2026 ","type":"text"},{"marks":[{"href":"https://example.org/view","type":"link"}],"text":"a link","type":"text"}]}
+      database {"page_id":"<a000000000000000000000000000000c>"}
+      - names <a000000000000000000000000000000c>
+      - warned [{"count": 1, "warning": "layout_lost"}, {"count": 1, "warning": "remote_image_as_link"}, {"count": 1, "warning": "property_as_text"}]
+    # "Lists" a000000000000000000000000000000c imported
+        # "First b^2 @Ben @May 4, 2026 a link" a000000000000000000000000000000d imported
+          paragraph {"text":[{"marks":[{"type":"bold"}],"text":"Link in the title:","type":"text"},{"marks":[],"text":" https://example.org/First","type":"text"}]}
+          paragraph {"text":[{"marks":[],"text":"In it.","type":"text"}]}
+
+What they have beside that:
+The garden: what we grow 🌱
+Tomato: red 2026-04-01 08:45
+
+What is in the databases:
+Beds has Size text
+Lists has Text text
+Plants has Amount number; Kind select [Fruit rose, Herb green]; Sum text; Ready checkbox; Tags multi_select [warm amber, tall, very violet]; Sown date; Bed relation; Owner text; Made text; Shop url
+Basil: Amount = 3.5; Kind = Herb; Sum = b
+First b^2 @Ben @May 4, 2026 a link: Text = cell b^2 @Ben May 4, 2026 a link (https://example.org/cell)
+North: Size = 2 x 4
+Thyme: Amount = 2; Kind = Herb; Sum = c
+Tomato: red: Amount = 1200; Bed = -> North; Kind = Fruit; Made = April 1, 2026 8:45 AM; Owner = Ana; Ready = ticked; Shop = https://example.org/tomato; Sown = 2026-04-02; Sum = a; Tags = warm; Tags = tall, very

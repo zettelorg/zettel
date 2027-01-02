@@ -106,6 +106,7 @@ fn content(element: &Element, attributes: Reader<'_>) -> Option<BlockContent> {
             return Some(BlockContent::Table { rows });
         }
         NodeKind::Divider => Some(BlockContent::Divider),
+        NodeKind::Contents => Some(BlockContent::Contents),
         NodeKind::Image => Some(BlockContent::Image {
             file_id: attributes.id(attribute::FILE_ID),
             alt: attributes.line(attribute::ALT),
@@ -119,6 +120,11 @@ fn content(element: &Element, attributes: Reader<'_>) -> Option<BlockContent> {
         NodeKind::PageBlock => attributes
             .id(attribute::PAGE_ID)
             .map(|page_id| BlockContent::PageLink { page_id }),
+        NodeKind::DatabaseBlock => {
+            let page_id = attributes.id(attribute::PAGE_ID);
+            let view_id = attributes.id(attribute::VIEW_ID);
+            page_id.map(|page_id| BlockContent::Database { page_id, view_id })
+        }
         // Only a crafted update puts these at the top.
         NodeKind::TableRow
         | NodeKind::TableCell
@@ -268,9 +274,11 @@ pub(crate) fn inline(element: &Element) -> Option<Inline> {
         NodeKind::TextBlock
         | NodeKind::CodeBlock
         | NodeKind::Divider
+        | NodeKind::Contents
         | NodeKind::Image
         | NodeKind::File
         | NodeKind::PageBlock
+        | NodeKind::DatabaseBlock
         | NodeKind::Table
         | NodeKind::TableRow
         | NodeKind::TableCell
@@ -298,6 +306,7 @@ pub(super) fn mark(name: &MarkName, value: &MarkValue) -> Option<Mark> {
         MarkKind::Underline => Mark::Underline,
         MarkKind::Strike => Mark::Strike,
         MarkKind::Code => Mark::Code,
+        MarkKind::Math => Mark::Math,
         MarkKind::Link => Mark::Link {
             href: LinkHref::parse(attributes.text(attribute::HREF)?).ok()?,
         },
