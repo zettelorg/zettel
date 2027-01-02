@@ -2,6 +2,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 
 import { type Client, linesOf, pasteHtml, run, select } from "../fuzz/client";
+import { freeEditors } from "../fuzz/free";
 import { closeClients, closeClientsAfterEach, Pair } from "../fuzz/pair";
 import { Rng } from "../fuzz/rng";
 import { block, type SeedBlock } from "../fuzz/seed";
@@ -182,9 +183,10 @@ function play(seed: number): string[] {
 }
 
 describe("folding, whatever people do on a page", () => {
-  it("is only what somebody folds: nothing else hides a word that was to be seen", () => {
+  it("is only what somebody folds: nothing else hides a word that was to be seen", async () => {
     for (let seed = first; seed < first + rounds; seed += 1) {
       expect(play(seed), `seed ${seed}`).toEqual([]);
+      await freeEditors();
     }
   });
 

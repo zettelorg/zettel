@@ -9,9 +9,10 @@ import { deleteBlocks, duplicateBlocks, moveBlock, moveDown, moveUp } from "../.
 import { flipToggle } from "../../flat/outlinePlugin";
 import { splitBlock } from "../../flat/text";
 import { type Target, turnInto } from "../../flat/turnInto";
+import { freeEditors } from "../../fuzz/free";
 import { Rng } from "../../fuzz/rng";
 import { type OpenPage, run } from "../testing";
-import { closeCodePagesAfterEach, openCodePair } from "./testing";
+import { closeCodePages, closeCodePagesAfterEach, openCodePair } from "./testing";
 
 closeCodePagesAfterEach();
 
@@ -140,7 +141,8 @@ async function play(seed: number, near: Near): Promise<string[]> {
     await look();
     if (found().length > 0) return [`step ${step}, deed ${at}: ${found().join()}`];
   }
-  act(() => [a, b].forEach(({ editor }) => editor.destroy()));
+  closeCodePages();
+  await freeEditors();
   return [];
 }
 
