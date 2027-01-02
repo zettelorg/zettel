@@ -16,6 +16,9 @@
 # The model behind search by meaning (`mise run fetch:model`)
 /models/
 
+# What a program that crashed leaves: gigabytes, with whatever it had in its memory
+core.[0-9]*
+
 # Test reports (nextest JUnit, etc.)
 junit.xml
 
