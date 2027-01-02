@@ -10,6 +10,6 @@ import type { RelatedState } from "./RelatedState";
  */
 export type RelatedPage = { id: PageId, title: PageTitle, icon: Icon | null, 
 /**
- * An export from before this was said is read as if it named pages alone.
+ * Whether it is a database.
  */
 kind: PageKind, state: RelatedState, };

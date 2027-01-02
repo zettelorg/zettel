@@ -14611,7 +14611,7 @@
           },
           "kind": {
             "$ref": "#/components/schemas/PageKind",
-            "description": "An export from before this was said is read as if it named pages alone."
+            "description": "Whether it is a database."
           },
           "state": {
             "$ref": "#/components/schemas/RelatedState"

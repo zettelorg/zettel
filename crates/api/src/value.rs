@@ -98,7 +98,8 @@ pub struct RelatedPage {
     pub id: PageId,
     pub title: PageTitle,
     pub icon: Option<Icon>,
-    /// An export from before this was said is read as if it named pages alone.
+    /// Whether it is a database.
+    // An export of 0.3.3 or before does not say it, and is read as if it named pages alone. An import goes by the id.
     #[serde(default)]
     #[schema(required = true)]
     pub kind: PageKind,
