@@ -3,7 +3,7 @@ import type {
   EditedThrough,
   Editor,
   KeptVersion,
-  MarkdownLoss,
+  RestoreLoss,
   Timestamp,
   VersionCause,
   VersionChange,
@@ -105,14 +105,14 @@ export function lettersMore(letters: number | null): { short: string; full: stri
     : { short: `\u2212${count}`, full: `${count} ${unit} fewer` };
 }
 
-/** What a restore could not bring back. The server says only these two of it. */
-const losses: Partial<Record<MarkdownLoss, string>> = {
+/** What a restore could not bring back. */
+const losses: Record<RestoreLoss, string> = {
   comment: "Comments that are no longer on the page were not brought back.",
   unknown_block: "A block that this version of Zettel does not know came back as plain text.",
 };
 
-export function lossWords(lost: readonly MarkdownLoss[]): string {
-  return lost.flatMap((loss) => losses[loss] ?? []).join(" ");
+export function lossWords(lost: readonly RestoreLoss[]): string {
+  return lost.map((loss) => losses[loss]).join(" ");
 }
 
 /** " through Claude" for what a program wrote with somebody's token, such as a comment. */

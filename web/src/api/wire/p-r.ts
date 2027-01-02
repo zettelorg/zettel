@@ -76,6 +76,7 @@ export type { ReportedLabels } from "../generated/ReportedLabels";
 export type { ResetAccount } from "../generated/ResetAccount";
 export type { ResetPassword } from "../generated/ResetPassword";
 export type { ResetToken } from "../generated/ResetToken";
+export type { RestoreLoss } from "../generated/RestoreLoss";
 export type { RestoredVersion } from "../generated/RestoredVersion";
 export type { RestorePlace } from "../generated/RestorePlace";
 export type { RestrictKeep } from "../generated/RestrictKeep";

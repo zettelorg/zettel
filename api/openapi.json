@@ -5727,6 +5727,18 @@
         ],
         "type": "object"
       },
+      "ExportEnd": {
+        "description": "Why an export ended before its end.\n\n- `not_taken`: the connection was closed from the other side, or took less than 16 KiB a second.\n- `took_too_long`: an export may take twelve hours.\n- `not_allowed`: who began it may not read any more what was left of it, or has another role now.\n- `not_enough_memory`: it had more files than there was memory for, beside the other exports.\n- `server_stopped`.\n- `server_fault`: something is wrong on the server, and its log says what.",
+        "enum": [
+          "not_taken",
+          "took_too_long",
+          "not_allowed",
+          "not_enough_memory",
+          "server_stopped",
+          "server_fault"
+        ],
+        "type": "string"
+      },
       "ExportFormat": {
         "description": "What the pages of an export are written as. The archive has the files that Zettel reads back with either.\n\n- `markdown`: for other programs, and for people who edit.\n- `html`: to read in a browser, without any program.",
         "enum": [
@@ -7843,6 +7855,93 @@
         },
         "maxItems": 20,
         "type": "array"
+      },
+      "LastExport": {
+        "description": "What became of the last export that somebody began in a workspace, as far as the server knows: it forgets it when it\nstarts anew.",
+        "oneOf": [
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "never"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "began_at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "state": {
+                "enum": [
+                  "running"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "began_at",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "All of it was sent.",
+            "properties": {
+              "began_at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "ended_at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "state": {
+                "enum": [
+                  "whole"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "began_at",
+              "ended_at",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "What arrived is no archive, and no program opens it.",
+            "properties": {
+              "began_at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "ended_at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "state": {
+                "enum": [
+                  "broke_off"
+                ],
+                "type": "string"
+              },
+              "why": {
+                "$ref": "#/components/schemas/ExportEnd"
+              }
+            },
+            "required": [
+              "began_at",
+              "ended_at",
+              "why",
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "LastGoodBody": {
         "description": "The newest content of a damaged page that can still be read.",
@@ -14785,6 +14884,14 @@
         "minLength": 64,
         "type": "string"
       },
+      "RestoreLoss": {
+        "description": "Something of an older version that the page cannot have again. The text that it was about is there.\n\n- `comment`: where a comment was whose thread is gone.\n- `unknown_block`: a block that this version of the server does not know, and that the page does not have any more. Its\n  text is a paragraph now.",
+        "enum": [
+          "comment",
+          "unknown_block"
+        ],
+        "type": "string"
+      },
       "RestorePlace": {
         "description": "What it takes to get a page out of the trash. `original`: it can go back to where it was. `choose`: the\npage above it is in the trash or gone, so it needs a new place. `not_allowed`: the reader may not\nchange the page.",
         "enum": [
@@ -14808,9 +14915,9 @@
             ]
           },
           "lost": {
-            "description": "What could not be brought back: `comment`, or `unknown_block`, whose text is a paragraph now.",
+            "description": "What could not be brought back.",
             "items": {
-              "$ref": "#/components/schemas/MarkdownLoss"
+              "$ref": "#/components/schemas/RestoreLoss"
             },
             "type": "array"
           },
@@ -26155,6 +26262,65 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/export/state": {
+      "get": {
+        "description": "A download that breaks off cannot say why, so ask here. `state` is `never`, `running`, `whole` or `broke_off`, and `why`\nsays it of the last: `not_taken` if the connection was closed from the other side, or took less than 16 KiB a second.\nA token is told of the exports that were begun with it, and nobody of those of others. The server forgets it when it\nstarts anew, and an export that ran then broke off.",
+        "operationId": "get_export_state",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LastExport"
+                }
+              }
+            },
+            "description": "What became of it"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Says what became of the last export that the caller began in this workspace, and why it broke off if it did.",
+        "tags": [
+          "exports"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
         "x-token": "read"
       }
     },

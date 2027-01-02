@@ -1,5 +1,6 @@
 //! Models that are chosen one after the other, while a server reads, is killed, and takes away what nobody needs: with what the
-//! server itself does for that ([`set_up`], [`tidy`]), and nobody who reads but the test.
+//! server itself does for that ([`set_up`], [`tidy`]), and nobody who reads but the test. At some starts the model that comes
+//! with the server cannot be opened.
 //!
 //! The simple truth beside it: whoever had an answer in a workspace has one still, unless an admin turned to another address.
 
@@ -72,8 +73,20 @@ async fn connect(stage: &Stage, root: &InstanceAdmin, origin: &str) -> Result<St
 }
 
 impl Chaos<'_> {
-    fn now(&self) -> MadeBy {
-        self.shared.readers.now().unwrap().made_by()
+    /// `None`: the one of the server reads, and could not be opened at this start.
+    fn now(&self) -> Option<MadeBy> {
+        self.shared.readers.now().map(|it| it.made_by())
+    }
+
+    fn is_away(&self) -> bool {
+        matches!(self.shared.sources.built_in, ModelSource::Nowhere)
+    }
+
+    /// Whether the model of the server has read all of this workspace, and may answer there when it can be opened again.
+    async fn is_done_by_the_server(&self, at: usize) -> Result<bool> {
+        let own = [MockModel::new().made_by()];
+        let done = self.stage.db.workspaces_done(&own).await?;
+        Ok(done.iter().any(|(it, _)| *it == self.library[at].0))
     }
 
     /// As a server does that starts, or that hears of another choice.
@@ -83,8 +96,8 @@ impl Chaos<'_> {
     }
 
     /// As one that was killed: it knows nothing but what is stored.
-    async fn start_anew(&mut self) -> Result<()> {
-        self.shared = self.stage.shared(mock());
+    async fn start_anew(&mut self, built_in: ModelSource) -> Result<()> {
+        self.shared = self.stage.shared(built_in);
         self.built_in = None;
         self.set_up().await
     }
@@ -106,7 +119,8 @@ impl Chaos<'_> {
         if before.is_some() && before != origin(&self.found.now) {
             // Some may have one still, of the model of the server.
             for (at, (workspace, _)) in self.library.iter().enumerate() {
-                self.has_answer[at] &= self.answers(*workspace).is_some();
+                let waits = self.is_away() && self.is_done_by_the_server(at).await?;
+                self.has_answer[at] &= self.answers(*workspace).is_some() || waits;
             }
         }
         Ok(())
@@ -114,14 +128,17 @@ impl Chaos<'_> {
 
     /// Who answers there, if that one knows every page.
     fn answers(&self, workspace: WorkspaceId) -> Option<MadeBy> {
-        let answering = self.shared.readers.answering(workspace).unwrap();
+        let answering = self.shared.readers.answering(workspace).ok()?;
         let is_done = self.shared.readers.is_done(workspace);
         (is_done || answering.is_before).then(|| answering.reader.made_by())
     }
 
     /// The one that reads gets through so many pages of a workspace, and perhaps through all.
     async fn read(&mut self, at: usize, pages: usize) -> Result<()> {
-        let (db, made_by) = (&self.stage.db, self.now());
+        let Some(made_by) = self.now() else {
+            return Ok(());
+        };
+        let db = &self.stage.db;
         let (workspace, all) = &self.library[at];
         let passages = &PagePassages {
             text: Passages::none(made_by),
@@ -155,11 +172,17 @@ impl Chaos<'_> {
     async fn check(&self, steps: &[String]) -> Result<()> {
         for (at, (workspace, pages)) in self.library.iter().enumerate() {
             let answers = self.answers(*workspace);
-            let is_kept = answers.is_some() || !self.has_answer[at];
-            assert!(is_kept, "{at} has no answer: {steps:?}");
-            let read = self.known(at, self.now()).await?;
-            let is_kept = read >= self.got_through[at];
-            assert!(is_kept, "{at} has to be read twice: {steps:?}");
+            if answers.is_none() && self.has_answer[at] {
+                // It is that of the model of the server, which answers again once it can be opened.
+                assert!(self.is_away(), "{at} has no answer: {steps:?}");
+                assert!(self.is_done_by_the_server(at).await?, "{at}: {steps:?}");
+                let known = self.known(at, MockModel::new().made_by()).await?;
+                assert_eq!(known, pages.len(), "{at} has lost its answer: {steps:?}");
+            }
+            if let Some(now) = self.now() {
+                let is_kept = self.known(at, now).await? >= self.got_through[at];
+                assert!(is_kept, "{at} has to be read twice: {steps:?}");
+            }
             if let Some(answers) = answers {
                 let known = self.known(at, answers).await?;
                 assert_eq!(known, pages.len(), "{at} lacks pages: {steps:?}");
@@ -177,7 +200,7 @@ impl Chaos<'_> {
             self.stage.test_db.run(empty, &[]).await?;
         }
         (self.has_answer, self.got_through) = ([false; 2], [0; 2]);
-        self.start_anew().await
+        self.start_anew(mock()).await
     }
 }
 
@@ -185,15 +208,11 @@ fn mock() -> ModelSource {
     ModelSource::Ready(Arc::new(MockModel::new()))
 }
 
-#[tokio::test]
-async fn whatever_an_admin_chooses_nobody_loses_an_answer_and_nothing_stays_for_ever() -> Result<()>
-{
-    let stage = Stage::new().await?;
+async fn with_two_workspaces<'a>(stage: &'a Stage, root: &'a InstanceAdmin) -> Result<Chaos<'a>> {
     // Only what the test makes, and so much of it that the order of things counts.
     stage.test_db.run("DELETE FROM pages", &[]).await?;
-    let root = root(&stage).await?;
-    let home = connect(&stage, &root, HOME).await?;
-    let cloud = connect(&stage, &root, CLOUD).await?;
+    let home = connect(stage, root, HOME).await?;
+    let cloud = connect(stage, root, CLOUD).await?;
     let mut library = Vec::new();
     for workspace in [&stage.world.a, &stage.world.b] {
         let tree = Tree::new(&stage.test_db, workspace);
@@ -208,9 +227,9 @@ async fn whatever_an_admin_chooses_nobody_loses_an_answer_and_nothing_stays_for_
     let shared = stage.shared(mock());
     let mut built_in = None;
     let found = set_up(&shared, &mut built_in).await?;
-    let mut chaos = Chaos {
-        stage: &stage,
-        root: &root,
+    Ok(Chaos {
+        stage,
+        root,
         shared,
         built_in,
         found,
@@ -225,7 +244,53 @@ async fn whatever_an_admin_chooses_nobody_loses_an_answer_and_nothing_stays_for_
             .map_err(|_more| anyhow::anyhow!("two workspaces"))?,
         has_answer: [false; 2],
         got_through: [0; 2],
-    };
+    })
+}
+
+/// Its file can be on a disk that came late. Another model is reading, and the one of the server is needed until that is done: at
+/// the next start it answers at once, and has read no page again.
+#[tokio::test]
+async fn what_the_model_of_the_server_has_made_waits_for_a_start_at_which_it_can_be_opened()
+-> Result<()> {
+    let stage = Stage::new().await?;
+    let root = root(&stage).await?;
+    let mut chaos = with_two_workspaces(&stage, &root).await?;
+    let own = MockModel::new().made_by();
+    chaos.read(0, 2).await?;
+    chaos.read(1, 2).await?;
+    chaos.choose(Some(0)).await?;
+    chaos.read(0, 2).await?;
+    chaos.read(1, 1).await?;
+
+    chaos.start_anew(ModelSource::Nowhere).await?;
+    tidy(&chaos.shared, &chaos.found).await?;
+    let second = chaos.library[1].0;
+    assert_eq!(chaos.answers(second), None, "it answers without its model");
+    assert_eq!(chaos.known(1, own).await?, 2);
+    // In the first workspace the other one is done, and so it is over there.
+    assert_eq!(chaos.known(0, own).await?, 0);
+
+    chaos.start_anew(mock()).await?;
+    assert_eq!(chaos.answers(second), Some(own));
+    assert_eq!(chaos.known(1, own).await?, 2);
+
+    // Without it once more, and the other one gets done: nothing waits for ever.
+    chaos.start_anew(ModelSource::Nowhere).await?;
+    chaos.read(1, 2).await?;
+    tidy(&chaos.shared, &chaos.found).await?;
+    chaos.set_up().await?;
+    assert_eq!(chaos.known(1, own).await?, 0);
+    assert!(chaos.found.earlier.is_empty());
+    drop(chaos);
+    stage.test_db.close().await
+}
+
+#[tokio::test]
+async fn whatever_an_admin_chooses_nobody_loses_an_answer_and_nothing_stays_for_ever() -> Result<()>
+{
+    let stage = Stage::new().await?;
+    let root = root(&stage).await?;
+    let mut chaos = with_two_workspaces(&stage, &root).await?;
     let mut number = 0x2545_f491_4f6c_dd1d_u64;
     let mut some = |of: u64| {
         number ^= number << 13;
@@ -237,7 +302,7 @@ async fn whatever_an_admin_chooses_nobody_loses_an_answer_and_nothing_stays_for_
         chaos.start_over().await?;
         let mut steps = Vec::new();
         for _ in 0..30 {
-            let (what, at, more) = (some(12), some(2), some(4));
+            let (what, at, more) = (some(13), some(2), some(4));
             steps.push(format!("{what} {at} {more}"));
             match what {
                 0..=2 => chaos.choose(Some(more.min(1))).await?,
@@ -245,11 +310,15 @@ async fn whatever_an_admin_chooses_nobody_loses_an_answer_and_nothing_stays_for_
                 4..=7 => chaos.read(at, more).await?,
                 8 | 9 => tidy(&chaos.shared, &chaos.found).await?,
                 10 => chaos.set_up().await?,
-                _ => chaos.start_anew().await?,
+                11 => chaos.start_anew(mock()).await?,
+                _ => chaos.start_anew(ModelSource::Nowhere).await?,
             }
             chaos.check(&steps).await?;
         }
-        // Once everything is read, one model is left, and its numbers alone.
+        // Once everything is read, one model is left, and its numbers alone: also where the one of the server cannot be opened.
+        if chaos.now().is_none() {
+            chaos.start_anew(mock()).await?;
+        }
         for at in 0..2 {
             chaos.read(at, 2).await?;
         }

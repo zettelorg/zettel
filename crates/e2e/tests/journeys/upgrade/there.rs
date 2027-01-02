@@ -98,7 +98,7 @@ impl<'a> There<'a> {
     /// Every check with what it is about and the first data file that has it: an older file is not asked, since
     /// it never gets those rows. All the others run, so that one run says everything that is gone.
     pub(super) async fn missing(&self, small: Shipped) -> Vec<String> {
-        let checks: [(Shipped, &str, Check<'_>); 32] = [
+        let checks: [(Shipped, &str, Check<'_>); 33] = [
             (Shipped::V0_1, "the text of the plan", Box::pin(self.text())),
             (Shipped::V0_1, "its history", Box::pin(self.history())),
             (Shipped::V0_1, "its file", Box::pin(self.file())),
@@ -194,6 +194,11 @@ impl<'a> There<'a> {
                 Shipped::V0_3_2,
                 "the secret keys",
                 Box::pin(self.secret_keys()),
+            ),
+            (
+                Shipped::V0_3_3,
+                "a model of an admin's own",
+                Box::pin(self.own_model()),
             ),
         ];
         let mut missing = Vec::new();
@@ -296,7 +301,9 @@ impl<'a> There<'a> {
     async fn inbox_of(&self, small: Shipped) -> Result<()> {
         match small {
             Shipped::Tree | Shipped::V0_1 => self.inbox().await,
-            Shipped::V0_3 | Shipped::V0_3_1 | Shipped::V0_3_2 => self.told().await,
+            Shipped::V0_3 | Shipped::V0_3_1 | Shipped::V0_3_2 | Shipped::V0_3_3 => {
+                self.told().await
+            }
         }
     }
 
@@ -398,13 +405,9 @@ impl<'a> There<'a> {
     /// The connection is there with a key that the server can open, and the member's consent stands.
     async fn assistant(&self) -> Result<()> {
         let overview: AiOverview = self.root.call("get_assistant_overview", &[]).get().await?;
-        let [connection] = &overview.connections[..] else {
-            anyhow::bail!("{overview:?}");
-        };
-        ensure!(
-            connection.name.as_str() == shipped::CONNECTION,
-            "{connection:?}"
-        );
+        let mut connections = overview.connections.iter();
+        let connection = connections.find(|it| it.name.as_str() == shipped::CONNECTION);
+        let connection = connection.context("the connection is gone")?;
         let (_, end) = shipped::PROVIDER_KEY.split_at(shipped::PROVIDER_KEY.len() - 4);
         let opens = AiKeyState::Set {
             last_four: Some(end.to_owned()),
@@ -462,7 +465,7 @@ impl<'a> There<'a> {
         let expected: &[u32] = match small {
             Shipped::Tree | Shipped::V0_1 | Shipped::V0_3 => &[2],
             Shipped::V0_3_1 => &[1, 2],
-            Shipped::V0_3_2 => &[1, 1, 2],
+            Shipped::V0_3_2 | Shipped::V0_3_3 => &[1, 1, 2],
         };
         ensure!(ended == expected, "{imports:?}");
         let (title, text) = shipped::NOTE;

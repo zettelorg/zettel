@@ -9,6 +9,7 @@ import {
 } from "@playwright/test";
 
 import type { ApiErrorBody } from "../src/api/types.ts";
+import { DOT, FRAME, isFirefox } from "./blocks-clipboard.ts";
 import {
   call,
   claim,
@@ -86,8 +87,6 @@ export async function openPage(page: Page, room?: string): Promise<Locator> {
   await text.click();
   return text;
 }
-
-const TEXT = `document.querySelector('[role="textbox"][aria-label="Page text"]')`;
 
 /** Leaves the page for a new, empty one in the same tab, and puts the caret in it. */
 export async function openAnother(page: Page): Promise<void> {
@@ -199,59 +198,6 @@ export async function shown(page: Page): Promise<string[]> {
   );
 }
 
-/** One frame: the editor hears of a caret that the browser moved a moment after the key. */
-const FRAME = "new Promise(requestAnimationFrame)";
-
-/** Runs a script in the page, once the editor knows where the caret is, and waits for it. */
-async function inPage(page: Page, script: string): Promise<void> {
-  await page.evaluate(FRAME);
-  await page.evaluate(script);
-}
-
-/**
- * Pastes as a browser does when something was copied in another program. The page runs this as text:
- * these tests are compiled without the types of a browser.
- */
-export const paste = (page: Page, html: string, plain: string): Promise<void> =>
-  inPage(
-    page,
-    `(() => {
-    const data = new DataTransfer();
-    data.setData("text/html", ${JSON.stringify(html)});
-    data.setData("text/plain", ${JSON.stringify(plain)});
-    ${TEXT}.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
-  })()`,
-  );
-
-/**
- * Copies what is marked or chosen, as Ctrl and C does, and keeps it in the tab for `pasteCopied`:
- * the clipboard of the machine is one for every test that runs on it.
- */
-export const copy = (page: Page): Promise<void> =>
-  inPage(
-    page,
-    `(() => {
-    const data = new DataTransfer();
-    const event = new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true });
-    ${TEXT}.dispatchEvent(event);
-    const kept = [data.getData("text/html"), data.getData("text/plain")];
-    sessionStorage.setItem("copied", JSON.stringify(kept));
-  })()`,
-  );
-
-/** Pastes what `copy` kept, on this page or on the next one in the same tab. */
-export const pasteCopied = (page: Page): Promise<void> =>
-  inPage(
-    page,
-    `(() => {
-    const [html, plain] = JSON.parse(sessionStorage.getItem("copied"));
-    const data = new DataTransfer();
-    data.setData("text/html", html);
-    data.setData("text/plain", plain);
-    ${TEXT}.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
-  })()`,
-  );
-
 export const menu = (page: Page) => page.getByRole("listbox", { name: "Blocks" });
 
 export async function lines(page: Page, ...texts: string[]): Promise<void> {
@@ -261,36 +207,19 @@ export async function lines(page: Page, ...texts: string[]): Promise<void> {
   }
 }
 
-/** A picture of one red dot. */
-const DOT = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
-  "base64",
-);
-
-/**
- * Pastes a file as a browser does when one was copied: the red dot under that name and type, with
- * the HTML that came with it, if any.
- */
-export const pasteFile = (page: Page, name: string, type: string, html = ""): Promise<void> =>
-  inPage(
-    page,
-    `(() => {
-    const bytes = Uint8Array.from(atob("${DOT.toString("base64")}"), (c) => c.charCodeAt(0));
-    const data = new DataTransfer();
-    data.items.add(new File([bytes], ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} }));
-    if (${JSON.stringify(html)} !== "") data.setData("text/html", ${JSON.stringify(html)});
-    const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
-    ${TEXT}.dispatchEvent(event);
-  })()`,
-  );
-
 /** Asks for a picture in the line with the caret, which has to be empty, and gives it a file. */
 export async function addPicture(page: Page): Promise<Locator> {
   const pickers = pickersOf(page);
   await page.keyboard.type("/image");
   await page.keyboard.press("Enter");
-  await expect.poll(() => pickers.length).toBeGreaterThan(0);
-  await pickers.pop()?.setFiles({ name: "dot.png", mimeType: "image/png", buffer: DOT });
+  const dot = { name: "dot.png", mimeType: "image/png", buffer: DOT };
+  if (isFirefox(page)) {
+    // Playwright hears of no picker there. The field that the page opens it for is the same.
+    await page.locator('input[type="file"]').setInputFiles(dot);
+  } else {
+    await expect.poll(() => pickers.length).toBeGreaterThan(0);
+    await pickers.pop()?.setFiles(dot);
+  }
   return page.locator('[data-block="image"]').last();
 }
 

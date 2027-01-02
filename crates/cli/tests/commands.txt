@@ -63,6 +63,7 @@ databases move-column <PAGE> <PROPERTY> [--after-property-id <AFTER_PROPERTY>] [
 databases move-row <PAGE> <ROW_PAGE> [--add <JSON>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--expected <JSON>] [--position <first|last>] [--remove <JSON>] [--values <JSON>]
 databases remove-column <PAGE> <PROPERTY>
 databases search-rows <PAGE> [--after <AFTER>] [--columns <COLUMNS>...] [--date-property <DATE_PROPERTY>] [--filter-groups <JSON>...] [--filters <JSON>...] [--fits <all|any>] [--from <FROM>] [--group <GROUP>] [--group-by <GROUP_BY>] [--limit <LIMIT>] [--page-ids <ID>...] [--sorts <JSON>...] [--to <TO>] [--today <TODAY>] [--view-id <VIEW>]
+exports state
 favorites list
 favorites remove <PAGE>
 favorites set <PAGE> --order.to <first|last|before|after> [--order.page-id <PAGE>]

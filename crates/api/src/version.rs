@@ -172,14 +172,28 @@ pub struct RenameVersion {
     pub name: VersionNameInput,
 }
 
+/// Something of an older version that the page cannot have again. The text that it was about is there.
+///
+/// - `comment`: where a comment was whose thread is gone.
+/// - `unknown_block`: a block that this version of the server does not know, and that the page does not have any more. Its
+///   text is a paragraph now.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum RestoreLoss {
+    Comment,
+    UnknownBlock,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct RestoredVersion {
     /// The version of the page that has the restored text.
     pub version: PageVersion,
     /// What was on the page before that: restore it to undo this. `null` if the page had this text already.
     pub kept: Option<VersionId>,
-    /// What could not be brought back: `comment`, or `unknown_block`, whose text is a paragraph now.
-    pub lost: Vec<MarkdownLoss>,
+    /// What could not be brought back.
+    pub lost: Vec<RestoreLoss>,
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {

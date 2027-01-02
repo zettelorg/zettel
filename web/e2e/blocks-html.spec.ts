@@ -1,15 +1,14 @@
 import { devices, expect, test, type Page } from "@playwright/test";
 
 import { FRAME, goInto, openHtml, result, sourceOf, writeHtml } from "./blocks-html-page.ts";
+import { copy, pasteCopied } from "./blocks-clipboard.ts";
 import {
-  copy,
   holdParts,
   lines,
   openAnother,
   openAsReader,
   openPage,
   openSame,
-  pasteCopied,
   pull,
   shown,
 } from "./blocks-page.ts";

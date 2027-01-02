@@ -2778,6 +2778,8 @@
           "ai_connection_added",
           "ai_connection_changed",
           "ai_connection_key_changed",
+          "meaning_model_chosen",
+          "meaning_model_built_in",
           "ai_connection_deleted",
           "sso_admin_granted",
           "sso_admin_revoked",
@@ -9015,6 +9017,10 @@
           "new_workspaces": {
             "$ref": "#/components/schemas/NewWorkspaces"
           },
+          "searched_elsewhere": {
+            "description": "A model on another computer reads the pages for search by meaning. It can be out of memory there, so whoever opens the\nsearch asks where the text goes, which has it loaded by the time that they have typed.",
+            "type": "boolean"
+          },
           "user_id": {
             "$ref": "#/components/schemas/UserId"
           },
@@ -9033,9 +9039,483 @@
           "instance_role",
           "workspaces",
           "new_workspaces",
-          "ai"
+          "ai",
+          "searched_elsewhere"
         ],
         "type": "object"
+      },
+      "MeaningFit": {
+        "description": "A model that can be chosen, with so many numbers for a text.",
+        "properties": {
+          "compares_all": {
+            "description": "Whether these are all pages of every workspace.",
+            "type": "boolean"
+          },
+          "found": {
+            "$ref": "#/components/schemas/MeaningFound"
+          },
+          "id": {
+            "$ref": "#/components/schemas/MeaningTrialId"
+          },
+          "minutes": {
+            "description": "About how long it takes to read all pages of this server that it may read and has not read yet.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "model": {
+            "$ref": "#/components/schemas/MeaningModel"
+          },
+          "pages_compared": {
+            "description": "About how many pages one search compares, the last edited first: the more numbers, the fewer fit into the memory.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "words": {
+            "$ref": "#/components/schemas/MeaningWords",
+            "description": "Where the words in front of a question and of a page come from, which are in `model`."
+          }
+        },
+        "required": [
+          "id",
+          "model",
+          "found",
+          "words",
+          "minutes",
+          "pages_compared",
+          "compares_all"
+        ],
+        "type": "object"
+      },
+      "MeaningFound": {
+        "description": "What a model has found with made-up questions about made-up pages.",
+        "properties": {
+          "answered": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "right": {
+            "description": "So many of `answered` questions have found the page that answers them.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unanswered": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unanswered_in_others": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "wrong": {
+            "description": "So many of `unanswered` questions that no page answers have shown a page all the same.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "wrong_in_others": {
+            "description": "The same of questions in other languages than English.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "right",
+          "answered",
+          "wrong",
+          "unanswered",
+          "wrong_in_others",
+          "unanswered_in_others"
+        ],
+        "type": "object"
+      },
+      "MeaningInfo": {
+        "description": "Where the text of the pages goes for search by meaning. It is for everybody in a workspace, because it is their text.",
+        "oneOf": [
+          {
+            "description": "Search finds words only.",
+            "properties": {
+              "read_by": {
+                "enum": [
+                  "nobody"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "read_by"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A model on this server reads the pages, and nothing leaves it.",
+            "properties": {
+              "read_by": {
+                "enum": [
+                  "this_server"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "read_by"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The text of every page that is in a space that is open to the assistant goes there, with what people say about it, and so\ndoes whatever anybody searches for.",
+            "properties": {
+              "destination": {
+                "$ref": "#/components/schemas/AiDestination"
+              },
+              "model": {
+                "$ref": "#/components/schemas/AiModelName"
+              },
+              "read_by": {
+                "enum": [
+                  "another_computer"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "model",
+              "read_by"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The same for a guest, who is not told which one.",
+            "properties": {
+              "read_by": {
+                "enum": [
+                  "another_computer_untold"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "read_by"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "MeaningModel": {
+        "description": "A model over a connection of the assistant that reads the pages, or that was tried for that.",
+        "properties": {
+          "before_page": {
+            "$ref": "#/components/schemas/MeaningPrefix",
+            "description": "What stands in front of every piece of a page."
+          },
+          "before_question": {
+            "$ref": "#/components/schemas/MeaningPrefix",
+            "description": "What stands in front of every question."
+          },
+          "connection_id": {
+            "$ref": "#/components/schemas/AiConnectionId"
+          },
+          "connection_name": {
+            "$ref": "#/components/schemas/AiConnectionName"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/AiDestination",
+            "description": "Where the text of the pages goes, and whatever somebody searches for."
+          },
+          "english_alone": {
+            "description": "Questions in other languages than English have shown pages that have nothing to do with them.",
+            "type": "boolean"
+          },
+          "model": {
+            "$ref": "#/components/schemas/AiModelName"
+          },
+          "numbers": {
+            "$ref": "#/components/schemas/MeaningNumbers"
+          }
+        },
+        "required": [
+          "connection_id",
+          "connection_name",
+          "model",
+          "destination",
+          "numbers",
+          "before_question",
+          "before_page",
+          "english_alone"
+        ],
+        "type": "object"
+      },
+      "MeaningModelInput": {
+        "additionalProperties": false,
+        "description": "Which model reads the pages from now on.",
+        "properties": {
+          "origin": {
+            "$ref": "#/components/schemas/AiAddress",
+            "description": "For `tried`, where the text goes, as it was shown to whoever says yes: `origin` of the destination."
+          },
+          "reader": {
+            "$ref": "#/components/schemas/MeaningReader"
+          },
+          "trial_id": {
+            "$ref": "#/components/schemas/MeaningTrialId",
+            "description": "For `tried`, the trial whose result somebody has seen: if another model was tried since, or the connection was changed,\nnothing is chosen."
+          }
+        },
+        "required": [
+          "reader"
+        ],
+        "type": "object"
+      },
+      "MeaningNumbers": {
+        "description": "How many numbers a model gives for a text.",
+        "format": "int32",
+        "maximum": 4096,
+        "minimum": 32,
+        "type": "integer"
+      },
+      "MeaningOverview": {
+        "description": "The model that reads the pages for search by meaning, for an admin of the server.",
+        "properties": {
+          "model": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MeaningModel",
+                "description": "`null`: the one that comes with the server, with which nothing leaves it, or none where `reading` is `off`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "others_allowed": {
+            "description": "`false` where `ZETTEL_AI` is `off`: then the one that comes with the server reads, whatever was chosen.",
+            "type": "boolean"
+          },
+          "reading": {
+            "$ref": "#/components/schemas/MeaningReading"
+          },
+          "trial": {
+            "$ref": "#/components/schemas/MeaningTrial"
+          },
+          "trouble": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MeaningTrouble",
+                "description": "Why it does not answer at the moment. `null` if it does, as far as anybody knows."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "reading",
+          "others_allowed",
+          "trial"
+        ],
+        "type": "object"
+      },
+      "MeaningPrefix": {
+        "description": "What stands in front of every question or of every piece of a page, as the maker of a model wants it. It is sent as it\nis, also with a space at its end.",
+        "format": "meaning-prefix",
+        "maxLength": 500,
+        "minLength": 0,
+        "type": "string"
+      },
+      "MeaningProblem": {
+        "description": "Why the model that was chosen does not answer as it did when it was tried.",
+        "oneOf": [
+          {
+            "properties": {
+              "failure": {
+                "$ref": "#/components/schemas/AiFailure"
+              },
+              "why": {
+                "enum": [
+                  "provider"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "failure",
+              "why"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The key of the connection was stored with another `ZETTEL_SECRET_KEY`.",
+            "properties": {
+              "why": {
+                "enum": [
+                  "key_unreadable"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "why"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "What is stored as the address of the connection is none.",
+            "properties": {
+              "why": {
+                "enum": [
+                  "no_address"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "why"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It gives so many numbers for a text now.",
+            "properties": {
+              "numbers": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "why": {
+                "enum": [
+                  "other_numbers"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "numbers",
+              "why"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Another model answers under the same name.",
+            "properties": {
+              "why": {
+                "enum": [
+                  "other_model"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "why"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "MeaningReader": {
+        "description": "Who reads the pages.",
+        "enum": [
+          "built_in",
+          "tried"
+        ],
+        "type": "string"
+      },
+      "MeaningReading": {
+        "description": "How far the reading is.",
+        "oneOf": [
+          {
+            "description": "`ZETTEL_MEANING` is `off`.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "off"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "There is no model on this server, and none was chosen. Search finds words only.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "no_model"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The model is being opened.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "beginning"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It has read so much of all pages that it may read.",
+            "properties": {
+              "one_before_answers": {
+                "description": "The model that was there before answers until this one has read all of a workspace.",
+                "type": "boolean"
+              },
+              "percent": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "state": {
+                "enum": [
+                  "reading"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "percent",
+              "one_before_answers",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "ready"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "MeaningState": {
         "description": "What is known of what the pages mean, for `similar`. It is about pages that the reader can open, and about no others.",
@@ -9047,6 +9527,269 @@
           "building",
           "in_part",
           "busy"
+        ],
+        "type": "string"
+      },
+      "MeaningTrial": {
+        "description": "What came of trying a model. The server forgets it when it starts anew.",
+        "oneOf": [
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "never"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "connection_id": {
+                "$ref": "#/components/schemas/AiConnectionId"
+              },
+              "model": {
+                "$ref": "#/components/schemas/AiModelName"
+              },
+              "state": {
+                "enum": [
+                  "running"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "connection_id",
+              "model",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It can be chosen.",
+            "properties": {
+              "built_in_found": {
+                "$ref": "#/components/schemas/MeaningFound",
+                "description": "What the model that comes with the server has found, to compare them."
+              },
+              "fewer": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MeaningFit",
+                    "description": "The same model with fewer numbers, if it can be asked for that, and with the first no search would compare all pages\nof this server."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fit": {
+                "$ref": "#/components/schemas/MeaningFit"
+              },
+              "state": {
+                "enum": [
+                  "fit"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "fit",
+              "built_in_found",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "connection_id": {
+                "$ref": "#/components/schemas/AiConnectionId"
+              },
+              "model": {
+                "$ref": "#/components/schemas/AiModelName"
+              },
+              "reason": {
+                "$ref": "#/components/schemas/MeaningUnfit"
+              },
+              "state": {
+                "enum": [
+                  "unfit"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "connection_id",
+              "model",
+              "reason",
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "MeaningTrialId": {
+        "description": "What came of trying a model for search by meaning. The server knows the last one until it starts anew.",
+        "format": "id",
+        "type": "string"
+      },
+      "MeaningTrialInput": {
+        "additionalProperties": false,
+        "description": "A model to try. It gets made-up text, and nothing of any page.",
+        "properties": {
+          "before_page": {
+            "$ref": "#/components/schemas/MeaningPrefix",
+            "description": "The same in front of every piece of a page."
+          },
+          "before_question": {
+            "$ref": "#/components/schemas/MeaningPrefix",
+            "description": "What stands in front of every question. Left out, it is what is known of this model, or nothing."
+          },
+          "connection_id": {
+            "$ref": "#/components/schemas/AiConnectionId"
+          },
+          "model": {
+            "$ref": "#/components/schemas/AiModelName"
+          },
+          "numbers": {
+            "$ref": "#/components/schemas/MeaningNumbers",
+            "description": "How many numbers it is asked for. Left out, it gives as many as it does by itself: few models can be asked."
+          }
+        },
+        "required": [
+          "connection_id",
+          "model"
+        ],
+        "type": "object"
+      },
+      "MeaningTrouble": {
+        "properties": {
+          "at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When it was asked the last time."
+          },
+          "problem": {
+            "$ref": "#/components/schemas/MeaningProblem"
+          }
+        },
+        "required": [
+          "at",
+          "problem"
+        ],
+        "type": "object"
+      },
+      "MeaningUnfit": {
+        "description": "Why a model is of no use for this.",
+        "oneOf": [
+          {
+            "description": "It did not answer.",
+            "properties": {
+              "problem": {
+                "$ref": "#/components/schemas/MeaningProblem"
+              },
+              "why": {
+                "enum": [
+                  "problem"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "problem",
+              "why"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It gives so many numbers for a text, which is too few or too many, or not as many as it was asked for.",
+            "properties": {
+              "numbers": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "why": {
+                "enum": [
+                  "numbers"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "numbers",
+              "why"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It leaves out the end of a text of a few lines, without a word about it.",
+            "properties": {
+              "why": {
+                "enum": [
+                  "reads_too_little"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "why"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "What answers a question is no nearer to it than anything else, or its numbers mean nothing.",
+            "properties": {
+              "why": {
+                "enum": [
+                  "tells_nothing_apart"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "why"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Too few of `of` made-up questions have found the page that answers them.",
+            "properties": {
+              "of": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "right": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "why": {
+                "enum": [
+                  "too_few_right"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "right",
+              "of",
+              "why"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "MeaningWords": {
+        "description": "Where the words in front of a text come from.",
+        "enum": [
+          "known",
+          "entered",
+          "tried"
         ],
         "type": "string"
       },
@@ -19158,7 +19901,7 @@
     },
     "/api/admin/assistant/connections/{connection_id}": {
       "delete": {
-        "description": "Workspaces that use it have no assistant any more, and a line about it in their logs.",
+        "description": "Workspaces that use it have no assistant any more, and a line about it in their logs.\nIf a model over it reads the pages for search by meaning, the one that comes with the server reads them all again.",
         "operationId": "delete_assistant_connection",
         "parameters": [
           {
@@ -19220,7 +19963,7 @@
         "x-token": "none"
       },
       "put": {
-        "description": "What came of the last check is forgotten. A workspace whose model is not there any more, or that may not choose the connection any more, has no assistant\nuntil its admins choose again. If the beginning of the address changes, everybody is asked again before anything of theirs goes there. Each such workspace has\na line about it in its log.\n\n`bad_request`: as for a new one. `conflict`: the key cannot be kept, because it was entered for another address or\nanother kind of provider.",
+        "description": "What came of the last check is forgotten. A workspace whose model is not there any more, or that may not choose the connection any more, has no assistant\nuntil its admins choose again. If the beginning of the address changes, everybody is asked again before anything of theirs goes there. Each such workspace has\na line about it in its log.\n\nIf the kind of provider or the beginning of the address changes while a model over it reads the pages for search by meaning,\nthe one that comes with the server reads them all again.\n\n`bad_request`: as for a new one. `conflict`: the key cannot be kept, because it was entered for another address or\nanother kind of provider.",
         "operationId": "change_assistant_connection",
         "parameters": [
           {
@@ -19499,6 +20242,203 @@
           "admin"
         ],
         "x-audience": "instance_admin",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/meaning": {
+      "get": {
+        "operationId": "get_meaning_overview",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeaningOverview"
+                }
+              }
+            },
+            "description": "The model and the last trial"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Shows which model reads the pages for search by meaning, how far it is, and what came of trying another one.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-token": "none"
+      },
+      "put": {
+        "description": "From then on the text of every page in a space that is open to the assistant goes to the address of the connection, and so does\nwhatever anybody searches for. All pages are read anew, and the model before answers meanwhile.\n\n`bad_request`: a field is missing that says which trial it is and where the text goes, or stands beside `built_in`. `conflict`: another\nmodel was tried since, the connection leads somewhere else by now, or this model is of no use.",
+        "operationId": "set_meaning_model",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeaningModelInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeaningOverview"
+                }
+              }
+            },
+            "description": "The model that reads from now on"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Chooses the model that reads the pages: the one that was tried last, or the one that comes with the server.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-effect": "share",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/meaning/trial": {
+      "post": {
+        "description": "It gets made-up text, and nothing of any page. The overview says what came of it. Whoever begins another trial ends the one before.\n\n`bad_request`: a connection to the Claude API has no such model (`field` is `connection_id`). `not_found`: there is no such\nconnection. `conflict`: search by meaning is turned off.",
+        "operationId": "start_meaning_trial",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeaningTrialInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeaningOverview"
+                }
+              }
+            },
+            "description": "It is being tried"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Tries a model for search by meaning, in the background.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-effect": "change",
         "x-token": "none"
       }
     },
@@ -34535,6 +35475,64 @@
         "x-token": "read"
       }
     },
+    "/api/workspaces/{workspace_id}/search/meaning": {
+      "get": {
+        "description": "Whoever asks is about to search or reads the settings: a model that is taken out of memory when nobody uses it is loaded again.",
+        "operationId": "get_meaning_info",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeaningInfo"
+                }
+              }
+            },
+            "description": "Where the text goes"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Says where the text of the pages goes for search by meaning.",
+        "tags": [
+          "search"
+        ],
+        "x-audience": "member",
+        "x-token": "none"
+      }
+    },
     "/api/workspaces/{workspace_id}/search/rebuild": {
       "post": {
         "description": "The old one answers until then, unless it is damaged. `conflict`: that is being done already.",
@@ -35127,7 +36125,7 @@
     },
     "/api/workspaces/{workspace_id}/spaces/{space_id}/assistant": {
       "put": {
-        "description": "`conflict`: somebody else's private space. Only its owner decides about that.",
+        "description": "The same decides whether a model that an admin of the server has chosen for search by meaning reads the pages of the space.\nNobody else is asked about that.\n\n`conflict`: somebody else's private space. Only its owner decides about that.",
         "operationId": "set_space_assistant",
         "parameters": [
           {

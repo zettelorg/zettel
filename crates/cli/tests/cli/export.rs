@@ -119,8 +119,9 @@ async fn what_does_not_arrive_whole_is_not_kept() {
     }
 }
 
-/// A server that begins an archive and hangs up, as ours does when its reader has left the workspace meanwhile.
-async fn begins_and_hangs_up() -> (String, JoinSet<()>) {
+/// A server that begins an archive and hangs up, as ours does when its reader has left the workspace meanwhile. Whoever
+/// asks why is told `last`.
+async fn begins_and_hangs_up(last: &'static str) -> (String, JoinSet<()>) {
     const BEGUN: &[u8] =
         b"HTTP/1.1 200 OK\r\ncontent-type: application/zip\r\ntransfer-encoding: chunked\r\n\r\n\
         4\r\nPK\x03\x04\r\n";
@@ -130,8 +131,16 @@ async fn begins_and_hangs_up() -> (String, JoinSet<()>) {
     serving.spawn(async move {
         loop {
             let (mut socket, _) = listener.accept().await.unwrap();
-            let _ = socket.read(&mut [0; 4096]).await;
-            let _ = socket.write_all(BEGUN).await;
+            let mut asked = [0; 4096];
+            let length = socket.read(&mut asked).await.unwrap_or(0);
+            let asked = String::from_utf8_lossy(&asked[..length]).into_owned();
+            let _ = if asked.contains("/export/state ") {
+                let kind = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close";
+                let answer = format!("{kind}\r\ncontent-length: {}\r\n\r\n{last}", last.len());
+                socket.write_all(answer.as_bytes()).await
+            } else {
+                socket.write_all(BEGUN).await
+            };
             let _ = socket.shutdown().await;
         }
     });
@@ -140,20 +149,36 @@ async fn begins_and_hangs_up() -> (String, JoinSet<()>) {
 
 #[tokio::test]
 async fn an_export_that_ends_early_is_not_kept() {
-    let (address, _serving) = begins_and_hangs_up().await;
-    let home = Home::new()
-        .set("ZTL_SERVER", &address)
-        .set("ZTL_TOKEN", &token())
-        .set("ZTL_WORKSPACE", ID);
-    let ran = home
-        .run(&format!("export {}", home.path("family.zip").display()))
-        .await;
-    let said = ran.failed(8);
-    assert!(
-        said.contains("did not arrive whole, and nothing of it was kept"),
-        "{said}"
-    );
-    assert_eq!(files(&home), [""; 0]);
+    let answers = [
+        (
+            r#"{"state":"broke_off","began_at":"2026-12-31T10:00:00Z","ended_at":"2026-12-31T22:00:00Z","why":"took_too_long"}"#,
+            Some("an export may take twelve hours"),
+        ),
+        // It has forgotten this one, as a server does that was started anew.
+        (r#"{"state":"never"}"#, Some("it was stopped meanwhile")),
+        (
+            r#"{"state":"running","began_at":"2026-12-31T10:00:00Z"}"#,
+            None,
+        ),
+    ];
+    for (last, why) in answers {
+        let (address, _serving) = begins_and_hangs_up(last).await;
+        let home = Home::new()
+            .set("ZTL_SERVER", &address)
+            .set("ZTL_TOKEN", &token())
+            .set("ZTL_WORKSPACE", ID);
+        let ran = home
+            .run(&format!("export {}", home.path("family.zip").display()))
+            .await;
+        let said = ran.failed(8);
+        assert!(
+            said.contains("did not arrive whole, and nothing of it was kept"),
+            "{said}"
+        );
+        assert_eq!(said.contains("The server says"), why.is_some(), "{said}");
+        assert!(why.is_none_or(|why| said.contains(why)), "{said}");
+        assert_eq!(files(&home), [""; 0]);
+    }
 }
 
 #[tokio::test]
