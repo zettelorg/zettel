@@ -31,7 +31,11 @@ pub(crate) async fn append(who: &Member, page: PageId, markdown: &str) -> Result
     Ok(())
 }
 
-async fn upload(who: &Member, page: PageId, (name, bytes): (&str, &[u8])) -> Result<StoredFile> {
+pub(crate) async fn upload(
+    who: &Member,
+    page: PageId,
+    (name, bytes): (&str, &[u8]),
+) -> Result<StoredFile> {
     let upload = who.call("upload_file", &[&page]).query("name", name);
     Ok(upload.file(bytes.to_vec()).get().await?)
 }

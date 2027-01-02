@@ -222,6 +222,7 @@ macro_rules! ids {
 ids!(
     WorkspaceId,
     SessionId,
+    zettel_api::AccessListId,
     zettel_api::AiConnectionId,
     zettel_api::AiConversationId,
     zettel_api::AiTurnId,
