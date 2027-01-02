@@ -32,6 +32,14 @@ pub(super) struct Lies {
     pub(super) size: u64,
 }
 
+impl Lies {
+    /// Goes to a place in it. The archive says where it lies and how long it is, and that can be anything.
+    fn seek(self, reader: &mut impl Seek, by: u64) -> io::Result<()> {
+        let at = self.at.checked_add(by).ok_or_else(damaged)?;
+        reader.seek(SeekFrom::Start(at)).map(drop)
+    }
+}
+
 #[derive(Debug)]
 pub(super) enum Part {
     /// The archive itself.
@@ -136,7 +144,7 @@ impl Running {
     /// Unpacks a bit more. What was fresh before may be gone then.
     fn go_on(&mut self, reader: &mut (impl Read + Seek), lies: Lies) -> io::Result<()> {
         if self.used == self.input.len() && self.at.taken < lies.packed {
-            reader.seek(SeekFrom::Start(lies.at + self.at.taken))?;
+            lies.seek(reader, self.at.taken)?;
             let left = lies.packed - self.at.taken;
             self.input.clear();
             self.used = 0;
@@ -248,7 +256,7 @@ impl<R: Read + Seek> Read for PartReader<'_, R> {
                 if left == 0 {
                     return Ok(0);
                 }
-                self.reader.seek(SeekFrom::Start(lies.at + self.at))?;
+                lies.seek(self.reader, self.at)?;
                 self.reader.by_ref().take(left).read(to)?
             }
             Part::Deflated(inflated) => inflated.read(self.reader, self.at, to)?,
@@ -380,5 +388,21 @@ mod tests {
         );
         assert!(read(&packed, lies(length - 3, 100_000)).is_err(), "cut");
         assert!(read(&[0xFF; 50], lies(50, 100)).is_err());
+    }
+
+    /// A part can say that it is as long as a number can be, and what is in it that something lies there.
+    #[test]
+    fn no_place_is_too_far_to_be_an_error() {
+        let lies = Lies {
+            at: 30,
+            packed: u64::MAX,
+            size: u64::MAX,
+        };
+        for mut part in [Part::Stored(lies), Part::deflated(lies, lies.size)] {
+            let mut archive = Cursor::new(vec![0xFF; 100]);
+            let mut reader = PartReader::new(&mut archive, &mut part);
+            reader.seek(SeekFrom::End(-10)).unwrap();
+            assert!(reader.read(&mut [0; 4]).is_err());
+        }
     }
 }

@@ -21,12 +21,49 @@ pub(super) enum End {
     /// So many bytes from its beginning.
     At(usize),
     /// It has none of its own: another tag begins in it, or the note is over. A parser takes all of that for attributes and
-    /// shows nothing of it, but whoever wrote it meant words. That was seen after so many bytes.
+    /// shows nothing of it, but whoever wrote it meant words. That was known after so many bytes.
     Never(usize),
 }
 
-/// Where the tag at the start of `markup` ends. Only after a `=` does a quote start a value.
+/// Each `<` that was found in the value of a tag, and the quote of that value. What begins there can be a tag as well, if the one
+/// before was none, and is looked at next. Where the two are in a value with the same quote at the same `<`, they come to the same
+/// end: so the second look ends there. Without that, each of very many tags would look at everything behind it.
+#[derive(Debug, Default)]
+pub(super) struct Values {
+    /// Two bits for each byte of the markup, up to the last one that was found.
+    seen: Vec<u64>,
+}
+
+impl Values {
+    /// Notes one, and says whether it was there already.
+    fn has(&mut self, at: usize, quote: u8) -> bool {
+        let bit = at.saturating_mul(2) + usize::from(quote == b'"');
+        let (word, bit) = (bit / 64, 1 << (bit % 64));
+        if self.seen.len() <= word {
+            self.seen.resize(word + 1, 0);
+        }
+        self.seen.get_mut(word).is_some_and(|seen| {
+            let has = *seen & bit != 0;
+            *seen |= bit;
+            has
+        })
+    }
+
+    /// Where the tag ends that begins at this place of the markup, which goes on with `markup`. Nobody asks again about what is in a
+    /// tag that has an end, so whatever was seen before belongs to one that has none.
+    pub(super) fn end_of_tag(&mut self, place: usize, markup: &str) -> End {
+        find_end(markup, |at, quote| self.has(place + at, quote))
+    }
+}
+
+/// Where the tag at the start of `markup` ends.
 pub(super) fn end_of_tag(markup: &str) -> End {
+    find_end(markup, |_, _| false)
+}
+
+/// Only after a `=` does a quote start a value. `is_known` is asked about each `<` in a value, and says whether a tag without an end
+/// was there before, in a value with the same quote.
+fn find_end(markup: &str, mut is_known: impl FnMut(usize, u8) -> bool) -> End {
     let mut quote = None;
     let mut has_tag = false;
     let mut previous = b' ';
@@ -46,6 +83,7 @@ pub(super) fn end_of_tag(markup: &str) -> End {
                 return End::Never(at);
             }
             (Some(open), _) if open == byte => quote = None,
+            (Some(open), b'<') if is_known(at, open) => return End::Never(at),
             (Some(_), b'<') => has_tag = true,
             _ => {}
         }
@@ -215,6 +253,8 @@ fn quoted(code: &str, quote: char) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     #[test]
@@ -276,5 +316,35 @@ mod tests {
         }
         let (length, _) = php("<?php '</code>' ?>", Place::Code);
         assert_eq!(length, "<?php '".len());
+    }
+
+    proptest! {
+        /// What is remembered of the tags before changes nothing of what a tag is.
+        #[test]
+        fn a_tag_ends_where_it_does_without_those_before(
+            pieces in prop::collection::vec(
+                prop::sample::select(vec!["<a ", "\"", "'", "=", "x", " ", ">", "<?", "é"]),
+                1..40,
+            )
+        ) {
+            let markup = pieces.concat();
+            let (mut values, mut at) = (Values::default(), 0);
+            while let Some(next) = markup[at..].find('<') {
+                at += next;
+                let found = values.end_of_tag(at, &markup[at..]);
+                let alone = end_of_tag(&markup[at..]);
+                match (found, alone) {
+                    (End::At(found), End::At(alone)) => prop_assert_eq!(found, alone),
+                    (End::Never(found), End::Never(alone)) => prop_assert!(found <= alone),
+                    (End::At(_), End::Never(_)) | (End::Never(_), End::At(_)) => {
+                        prop_assert!(false, "{} at {}: {:?} {:?}", markup, at, found, alone);
+                    }
+                }
+                at += match alone {
+                    End::At(bytes) => bytes,
+                    End::Never(_) => 1,
+                };
+            }
+        }
     }
 }

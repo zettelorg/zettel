@@ -32,11 +32,11 @@ fn words(text: &str) -> String {
 
 /// What a line says of a column, `Status: Done`: what the table has there, and what stands in the line. No column has a name longer
 /// than `longest`.
-fn property<'t, 's>(
+fn property<'t, S: Copy>(
     line: &'t str,
-    said: &HashMap<&str, &'s str>,
+    said: &HashMap<&str, S>,
     longest: usize,
-) -> Option<(&'s str, &'t str)> {
+) -> Option<(S, &'t str)> {
     // A name can have a colon in it, and a line as many as it likes.
     let ends = line.match_indices(':').map(|(at, _)| at);
     let mut ends = ends.take_while(|at| *at <= longest + 2);
@@ -44,6 +44,25 @@ fn property<'t, 's>(
         let (name, value) = line.split_at(at);
         Some((*said.get(name.trim())?, value.strip_prefix(':')?.trim()))
     })
+}
+
+/// What the lines at the top of a row say of the columns of its database, each of which has a place.
+pub(super) fn at_top(top: &str, columns: &HashMap<&str, usize>) -> Vec<(usize, String)> {
+    let names = columns.keys().map(|name| name.len());
+    let longest = names.max().unwrap_or_default();
+    let mut said: Vec<(usize, String)> = Vec::new();
+    for line in top.lines() {
+        match (property(line, columns, longest), said.last_mut()) {
+            (Some((column, value)), _) => said.push((column, plain_title(value))),
+            // A further line of the value before it.
+            (None, Some((_, value))) => {
+                value.push('\n');
+                value.push_str(&plain_title(line));
+            }
+            (None, None) => break,
+        }
+    }
+    said
 }
 
 /// The text of a row without the lines at its top that say what it has in its database, `Status: Done`. Whatever the table does not

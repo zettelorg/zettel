@@ -83,6 +83,28 @@ fn a_long_value_stands_on_its_page() -> Result<()> {
     Ok(())
 }
 
+/// Two rows that cannot be told apart get no value that only one of them has, and the report names its column.
+#[test]
+fn a_value_of_one_of_two_rows_is_told() -> Result<()> {
+    let page = (
+        format!("T {ID}/Tea b0000000000000000000000000000002.md"),
+        b"# Tea\n\nText".to_vec(),
+    );
+    let table = (
+        format!("T {ID}.csv"),
+        b"Name,Note\nTea,mine\nTea,yours\n".to_vec(),
+    );
+    let mut session = session(of(&[table, page])?)?;
+    let database = made(&mut session, 0)?;
+    let details: std::collections::HashMap<_, _> = database.tally.details().into_iter().collect();
+    let told: Vec<_> = details[&W::PropertiesLeftOut]
+        .iter()
+        .map(|it| (&*it.text, it.count))
+        .collect();
+    assert_eq!(told, [("Note", 2)]);
+    Ok(())
+}
+
 /// A quote that nobody has closed makes one cell of all that follows. It is a file then, and the page fits.
 #[test]
 fn a_cell_that_fits_in_no_block_is_a_file() -> Result<()> {

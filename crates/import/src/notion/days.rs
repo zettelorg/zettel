@@ -94,7 +94,7 @@ fn offset(zone: &str) -> UtcOffset {
         let (hours, minutes) = hours.split_once(':').unwrap_or((hours, "0"));
         let hours: i8 = hours.parse().ok()?;
         let minutes: i8 = minutes.parse().ok()?;
-        UtcOffset::from_hms(hours, minutes * hours.signum(), 0).ok()
+        UtcOffset::from_hms(hours, minutes.checked_mul(hours.signum())?, 0).ok()
     });
     read.unwrap_or(UtcOffset::UTC)
 }
@@ -137,6 +137,7 @@ pub(super) fn days(text: &str) -> Option<(When, Option<When>)> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use time::macros::{date, datetime};
 
     use super::*;
@@ -183,6 +184,73 @@ mod tests {
             &"May 4, 2026 ".repeat(20),
         ] {
             assert_eq!(days(text), None, "{text}");
+        }
+    }
+
+    /// A zone that there is not is as good as none.
+    #[test]
+    fn a_time_with_an_odd_zone_is_one_without() {
+        let time = datetime!(2026-05-04 09:30 UTC);
+        for zone in [
+            "GMT-1:-128",
+            "GMT-128:-128",
+            "GMT-128:127",
+            "GMT+99",
+            "UTC-",
+            "GMT:",
+        ] {
+            let read = days(&format!("May 4, 2026 9:30 ({zone})"));
+            assert_eq!(read.map(|(day, _)| day.moment()), Some(time), "{zone}");
+        }
+    }
+
+    /// Something like what Notion writes, with numbers that are at the end of what there is.
+    fn odd() -> impl Strategy<Value = String> {
+        let number = prop_oneof![
+            any::<i16>().prop_map(|number| number.to_string()),
+            prop::sample::select(vec![
+                "-128", "127", "255", "0", "0000", "9999", "12", "59", "-1"
+            ])
+            .prop_map(str::to_owned),
+        ];
+        let day = prop::sample::select(vec![
+            "May 4, 2026",
+            "Jan 1, 0000",
+            "Dec 31, 9999",
+            "0000/01/01",
+            "9999-12-31",
+        ]);
+        let time = (
+            day,
+            number.clone(),
+            number.clone(),
+            number.clone(),
+            number.clone(),
+        );
+        let time = (time, prop::sample::select(vec!["", " AM", " PM"]));
+        let time = time.prop_map(|((day, hour, minute, hours, minutes), half)| {
+            format!("{day} {hour}:{minute}{half} (GMT{hours}:{minutes})")
+        });
+        let fixed = (number.clone(), number.clone())
+            .prop_map(|(hours, minutes)| format!("Dec 31, 9999 11:59 PM (GMT{hours}:{minutes})"));
+        let sign = prop::sample::select(vec![
+            "May", "GMT", "UTC+", ":", "(", ")", " ", ",", "/", "-", "@", "→", "AM", "é",
+        ]);
+        let pieces = prop_oneof![number, sign.prop_map(str::to_owned)];
+        let pieces = prop::collection::vec(pieces, 0..12).prop_map(|pieces| pieces.concat());
+        prop_oneof![time, fixed, pieces]
+    }
+
+    proptest! {
+        /// One cell that nobody can read ends no import.
+        #[test]
+        fn no_cell_is_too_odd(first in odd(), last in odd()) {
+            for text in [format!("{first} → {last}"), first] {
+                if let Some((first, last)) = days(&text) {
+                    let moments = [Some(first), last].map(|day| day.map(When::moment));
+                    prop_assert!(moments[1].is_none() || moments[1] >= moments[0], "{}", text);
+                }
+            }
         }
     }
 }

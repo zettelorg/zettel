@@ -190,6 +190,8 @@ before you go on working with the database.
 - Formulas, rollups, people, files and who made a page are text, as they were at the time of the export. The report names these columns.
 - A date with a time, or a number with a currency, is text, because a value here has neither. If only one cell of a column is like that, the whole column is.
 - A text of more than 2,000 characters does not fit in a cell. It stands at the top of the page of its row, with the name of its column. A very long one is there as a text file.
+- An export as HTML has most databases twice: in the page, and as a CSV, which also has what a view hides. Rows with the same title are told apart by what both say. If that
+  is not enough, and the CSV has different values for them, these are left out, and the report says in which columns.
 - Only the table comes along: no export has the boards, calendars, filters and sorts of a database.
 - From HTML, a page with the property for when it was made or edited last has these times here. Other pages have the time of their import.
 

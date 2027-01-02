@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use zettel_api::{Database as Limit, OptionName, PropertyName};
 
 use super::cells::{CellValue, ColumnKind, Find, Hint, Raw, is_unticked, kind_of, read};
+use super::same::{Found, found};
 use crate::vault::folded;
 
 /// How many options a property can have that is made by an import.
@@ -33,6 +34,15 @@ pub(super) struct RawTable {
     pub(super) rows: Vec<RawRow>,
     /// How many values there was no column for.
     left_out: usize,
+    unsure: Vec<Unsure>,
+}
+
+/// Rows of which one table has values, and nobody knows which row has which. The page of a row can still say it.
+#[derive(Debug)]
+struct Unsure {
+    rows: Vec<usize>,
+    /// The places of the columns, and how many values there were in each.
+    columns: Vec<(usize, usize)>,
 }
 
 /// More columns than anybody has, so that a file cannot have a column of its own for each row.
@@ -66,7 +76,7 @@ impl RawTable {
         Self {
             columns,
             rows,
-            left_out: 0,
+            ..Self::default()
         }
     }
 
@@ -75,10 +85,7 @@ impl RawTable {
         let place = self.columns.iter().position(|column| column.name == name);
         let place = match place {
             Some(place) => place,
-            None if self.columns.len() >= MOST_COLUMNS => {
-                self.left_out += 1;
-                return None;
-            }
+            None if self.columns.len() >= MOST_COLUMNS => return None,
             None => {
                 self.columns.push(RawColumn {
                     name: name.to_owned(),
@@ -107,43 +114,182 @@ impl RawTable {
             if hint == Hint::Title {
                 continue;
             }
-            let column = self.column(&name, hint).filter(|_| !raw.is_empty());
-            let Some((column, row)) = column.zip(self.rows.get_mut(row)) else {
-                continue;
-            };
-            if row.cells.len() <= column {
-                bytes += (column + 1 - row.cells.len()) * size_of::<Raw>();
-                row.cells.resize_with(column + 1, Raw::default);
+            let column = self.column(&name, hint);
+            bytes += self.put(row, column, raw);
+        }
+        bytes
+    }
+
+    /// Puts a value into a cell, unless it says nothing. Returns how much more memory the table takes.
+    fn put(&mut self, row: usize, column: Option<usize>, raw: Raw) -> usize {
+        if raw.is_empty() {
+            return 0;
+        }
+        let Some(column) = column else {
+            self.left_out += 1;
+            return 0;
+        };
+        let Some(row) = self.rows.get_mut(row) else {
+            return 0;
+        };
+        let mut bytes = raw.bytes();
+        if row.cells.len() <= column {
+            bytes += (column + 1 - row.cells.len()) * size_of::<Raw>();
+            row.cells.resize_with(column + 1, Raw::default);
+        }
+        if let Some(cell) = row.cells.get_mut(column) {
+            *cell = raw;
+        }
+        bytes
+    }
+
+    /// Adds what only another table of the same database has: the rows and the columns that a view hides. Returns how much more
+    /// memory the table takes.
+    pub(super) fn add(&mut self, mut other: Self) -> usize {
+        let shared = self.shared_with(&other);
+        let (ours, theirs): (Vec<_>, Vec<_>) =
+            (self.rows.iter().collect(), other.rows.iter().collect());
+        let found = found(&ours, &theirs, &shared);
+        let before = self.rows.len();
+        let row_of = self.add_rows(&mut other.rows, &found);
+        let columns = other.columns.iter();
+        let columns: Vec<Option<usize>> = columns
+            .map(|column| self.column(&column.name, column.hint))
+            .collect();
+        let is_shared: HashSet<usize> = shared.into_iter().map(|(_, theirs)| theirs).collect();
+        let mut bytes = 0;
+        for (part, unsure) in found {
+            let is_sure = |at: usize| unsure.binary_search_by_key(&at, |(at, _)| *at).is_err();
+            let rows = part.theirs.iter();
+            let rows = rows.filter_map(|their| Some((*their, *row_of.get(*their)?)));
+            let rows: Vec<(usize, usize)> = rows.collect();
+            for (their, our) in &rows {
+                let cells = other.rows.get_mut(*their);
+                let cells = cells.map(|row| std::mem::take(&mut row.cells));
+                let cells = cells.into_iter().flatten().enumerate();
+                let is_new = |at: usize| *our >= before || !is_shared.contains(&at);
+                for (at, cell) in cells.filter(|(at, _)| is_new(*at) && is_sure(*at)) {
+                    bytes += self.put(*our, columns.get(at).copied().flatten(), cell);
+                }
             }
-            if let Some(cell) = row.cells.get_mut(column) {
-                bytes += raw.bytes();
-                *cell = raw;
+            let rows = rows.into_iter().map(|(_, our)| our).collect();
+            self.doubt(rows, unsure, &columns);
+        }
+        bytes
+    }
+
+    /// The places of each column that both have.
+    fn shared_with(&self, other: &Self) -> Vec<(usize, usize)> {
+        let mut places: HashMap<&str, usize> = HashMap::new();
+        for (at, column) in self.columns.iter().enumerate() {
+            places.entry(&column.name).or_insert(at);
+        }
+        let theirs = other.columns.iter().enumerate();
+        theirs
+            .filter_map(|(theirs, column)| Some((*places.get(&*column.name)?, theirs)))
+            .collect()
+    }
+
+    /// Makes a row of each of theirs that is none yet. Returns which row each of them is.
+    fn add_rows(&mut self, theirs: &mut [RawRow], found: &[Found]) -> Vec<usize> {
+        let same = found
+            .iter()
+            .flat_map(|(part, _)| part.theirs.iter().zip(&part.ours));
+        let same: HashMap<usize, usize> = same.map(|(their, our)| (*their, *our)).collect();
+        let row_of = theirs.iter_mut().enumerate().map(|(their, row)| {
+            same.get(&their).copied().unwrap_or_else(|| {
+                self.rows.push(RawRow {
+                    title: std::mem::take(&mut row.title),
+                    ..RawRow::default()
+                });
+                self.rows.len() - 1
+            })
+        });
+        row_of.collect()
+    }
+
+    /// Notes of some rows what nobody knows. `places` are those that the columns have here.
+    fn doubt(&mut self, rows: Vec<usize>, unsure: Vec<(usize, usize)>, places: &[Option<usize>]) {
+        let mut columns = Vec::new();
+        for (at, values) in unsure {
+            match places.get(at).copied().flatten() {
+                Some(column) => columns.push((column, values)),
+                None => self.left_out += values,
+            }
+        }
+        if !columns.is_empty() {
+            self.unsure.push(Unsure { rows, columns });
+        }
+    }
+
+    /// Finds the page of each of these rows by its title, and by what the two say: the place among `pages`. Where nobody can know it,
+    /// a row keeps only what its page says as well. Returns how much more memory the table takes, too.
+    pub(super) fn find_pages(
+        &mut self,
+        rows: &[usize],
+        pages: &[RawRow],
+    ) -> (Vec<Option<usize>>, usize) {
+        let theirs: Vec<&RawRow> = rows.iter().filter_map(|row| self.rows.get(*row)).collect();
+        let ours: Vec<&RawRow> = pages.iter().collect();
+        let shared: Vec<_> = (0..self.columns.len()).map(|at| (at, at)).collect();
+        let places: Vec<_> = (0..self.columns.len()).map(Some).collect();
+        let (mut page_of, mut bytes) = (vec![None; rows.len()], 0);
+        for (part, unsure) in found(&ours, &theirs, &shared) {
+            for (page, row) in part.ours.iter().zip(&part.theirs) {
+                if let Some(slot) = page_of.get_mut(*row) {
+                    *slot = Some(*page);
+                }
+            }
+            let of_part = part.theirs.iter().filter_map(|at| rows.get(*at));
+            let of_part: Vec<usize> = of_part.copied().collect();
+            for (at, row) in of_part.iter().enumerate() {
+                let page = part.ours.get(at).and_then(|page| pages.get(*page));
+                bytes += self.only_of_page(*row, page, &unsure);
+            }
+            self.doubt(of_part, unsure, &places);
+        }
+        (page_of, bytes)
+    }
+
+    /// Leaves in these columns of a row what its page says, and nothing else.
+    fn only_of_page(
+        &mut self,
+        row: usize,
+        page: Option<&RawRow>,
+        unsure: &[(usize, usize)],
+    ) -> usize {
+        let mut bytes = 0;
+        for (column, _) in unsure {
+            let cells = self.rows.get_mut(row).map(|row| &mut row.cells);
+            if let Some(cell) = cells.and_then(|cells| cells.get_mut(*column)) {
+                *cell = Raw::default();
+            }
+            if let Some(own) = page.and_then(|page| page.cells.get(*column)) {
+                bytes += self.put(row, Some(*column), own.clone());
             }
         }
         bytes
     }
 
-    /// Adds the columns that only another table of the same database has. `same` says which of its rows each of these is.
-    pub(super) fn add(&mut self, mut other: Self, same: &[Option<usize>]) -> usize {
-        let mut bytes = 0;
-        let known: HashSet<String> = self.columns.iter().map(|it| it.name.clone()).collect();
-        let columns = other.columns.iter().enumerate();
-        let missing = columns.filter(|(_, column)| !known.contains(&column.name));
-        let missing: Vec<(usize, String)> = missing
-            .map(|(at, column)| (at, column.name.clone()))
-            .collect();
-        for (row, theirs) in same.iter().enumerate() {
-            let Some(theirs) = theirs.and_then(|theirs| other.rows.get_mut(theirs)) else {
-                continue;
-            };
-            let cells = missing.iter().filter_map(|(at, name)| {
-                let raw = std::mem::take(theirs.cells.get_mut(*at)?);
-                Some((name.clone(), Hint::Unknown, raw))
-            });
-            let cells: Vec<_> = cells.collect();
-            bytes += self.tell(row, cells);
+    /// How many values no row has, because nobody knows which one it is: by the places of the columns.
+    fn unclear(&self) -> Vec<(usize, usize)> {
+        let mut lost: HashMap<usize, usize> = HashMap::new();
+        for Unsure { rows, columns } in &self.unsure {
+            let mut missing: HashMap<usize, usize> = columns.iter().copied().collect();
+            let cells = rows.iter().filter_map(|row| self.rows.get(*row));
+            let cells = cells.flat_map(|row| row.cells.iter().enumerate());
+            for (at, _) in cells.filter(|(_, cell)| !cell.is_empty()) {
+                if let Some(missing) = missing.get_mut(&at) {
+                    *missing = missing.saturating_sub(1);
+                }
+            }
+            for (at, missing) in missing {
+                *lost.entry(at).or_default() += missing;
+            }
         }
-        bytes
+        let mut lost: Vec<_> = lost.into_iter().filter(|(_, lost)| *lost > 0).collect();
+        lost.sort_unstable();
+        lost
     }
 }
 
@@ -178,6 +324,9 @@ pub struct Table {
     rows: Vec<Vec<Raw>>,
     /// How many values there was no column for.
     pub left_out: usize,
+    /// The names of columns, and how many values of each are left out because nobody can tell which row has them: several are called
+    /// the same and say the same otherwise.
+    pub unclear: Vec<(String, usize)>,
 }
 
 /// A name that no other column has.
@@ -228,10 +377,16 @@ fn options(cells: &[&Raw], kind: ColumnKind, find: Find<'_>) -> Vec<Choice> {
 impl Table {
     /// What a database has, once it is known where every page is.
     pub(super) fn of(raw: RawTable, find: Find<'_>) -> Self {
+        let unclear = raw.unclear().into_iter().filter_map(|(at, values)| {
+            let column = raw.columns.get(at)?;
+            Some((column.name.clone(), values))
+        });
+        let unclear = unclear.collect();
         let RawTable {
             columns,
             rows,
             left_out,
+            unsure: _,
         } = raw;
         let is_guessed =
             !columns.is_empty() && columns.iter().all(|column| column.hint == Hint::Unknown);
@@ -267,6 +422,7 @@ impl Table {
             names: columns.into_iter().map(|column| column.name).collect(),
             rows: rows.into_iter().map(|row| row.cells).collect(),
             left_out,
+            unclear,
         }
     }
 
@@ -308,78 +464,6 @@ pub struct RowSays {
     pub rest: Vec<(String, String)>,
 }
 
-/// Only the letters and digits of a title, which are the same in the name of a file, in a table and on a page.
-fn plain(title: &str) -> String {
-    let letters = title.chars().filter(|c| c.is_alphanumeric());
-    letters.flat_map(char::to_lowercase).collect()
-}
-
-/// Finds the page of each row by its title: the place among `pages`, each once. Of several with one title the one goes first that says
-/// more of the same.
-pub(super) fn matched(
-    rows: &[RawRow],
-    pages: &[(String, String)],
-    agreeing: impl Fn(usize, usize) -> usize,
-) -> Vec<Option<usize>> {
-    let mut by_title = ByTitle::of(pages);
-    let found = rows.iter().enumerate();
-    let found = found.map(|(row, said)| by_title.take(&said.title, |page| agreeing(row, page)));
-    found.collect()
-}
-
-/// The pages that no row has yet, by their titles.
-#[derive(Default)]
-struct ByTitle {
-    /// The first one is at the end.
-    pages: HashMap<String, Vec<usize>>,
-    /// A page is there by its title and by the name of its file, and can be taken by one of them.
-    taken: HashSet<usize>,
-    /// How many were looked at. Very many rows can have one title, and as many pages.
-    looked_at: usize,
-}
-
-impl ByTitle {
-    fn of(pages: &[(String, String)]) -> Self {
-        let mut by_title = Self::default();
-        for (at, (title, name)) in pages.iter().enumerate().rev() {
-            let (title, name) = (plain(title), plain(name));
-            // The name of a file can be all that there is, and it is cut.
-            if name != title {
-                by_title.pages.entry(name).or_default().push(at);
-            }
-            by_title.pages.entry(title).or_default().push(at);
-        }
-        by_title
-    }
-
-    /// Takes the page with this title that agrees most. Of a thousand a few are compared, and one that is gone is never seen again.
-    fn take(&mut self, title: &str, agrees: impl Fn(usize) -> usize) -> Option<usize> {
-        let same = self.pages.get_mut(&plain(title))?;
-        let mut free = Vec::new();
-        while free.len() < MOST_COMPARED
-            && let Some(page) = same.pop()
-        {
-            self.looked_at += 1;
-            if !self.taken.contains(&page) {
-                free.push(page);
-            }
-        }
-        let best = match free.as_slice() {
-            [only] => *only,
-            several => several
-                .iter()
-                .copied()
-                .rev()
-                .max_by_key(|page| agrees(*page))?,
-        };
-        same.extend(free.into_iter().rev().filter(|page| *page != best));
-        self.taken.insert(best);
-        Some(best)
-    }
-}
-
-const MOST_COMPARED: usize = 50;
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,39 +498,58 @@ mod tests {
         assert_eq!(table.row(1, &nowhere).values.len(), 2);
     }
 
-    #[test]
-    fn a_row_finds_its_page_by_its_title() {
-        let table = RawTable::of_csv("Name\nTea: green\nTea: green\nGone\n\"A long, long name\"\n");
-        let page = |title: &str, name: &str| (title.to_owned(), name.to_owned());
-        let pages = [
-            page("Tea: green", "Tea green"),
-            page("Tea: green", "Tea green"),
-            page("A long, long name", "A long long"),
-            page("Other", "Other"),
-        ];
-        let found = matched(&table.rows, &pages, |row, page| {
-            usize::from(row + page == 1)
-        });
-        assert_eq!(found, [Some(1), Some(0), None, Some(2)]);
+    /// What each row of a table says in its columns.
+    fn cells(table: &RawTable) -> Vec<Vec<&str>> {
+        let rows = table.rows.iter();
+        rows.map(|row| row.cells.iter().map(|cell| &*cell.text).collect())
+            .collect()
     }
 
-    /// Counted, and not timed: each row looks at no more pages than it compares, and at each that is taken once.
     #[test]
-    fn rows_with_one_title_do_not_look_at_all_pages_again() {
-        const MANY: usize = 5_000;
-        let pages: Vec<_> = (0..MANY)
-            .map(|at| (String::new(), format!("{at}")))
-            .collect();
-        let mut by_title = ByTitle::of(&pages);
-        for row in 0..3 * MANY {
-            // The first of those that are there, as all agree alike.
-            let expected = (row < MANY).then_some(row);
-            assert_eq!(by_title.take("", |_| 0), expected);
-        }
-        assert!(
-            by_title.looked_at <= (MOST_COMPARED + 1) * MANY,
-            "{}",
-            by_title.looked_at
-        );
+    fn a_table_gets_what_only_the_other_one_has() {
+        // Another order, a row that the first one hides, and two that are the same wherever both say something.
+        let mut table = RawTable::of_csv("Name,Amount\nTea,1\nTea,2\nSoup,5\nSoup,5\n");
+        let more = "Name,Note,Amount,Kind\nSoup,x,5,k\nTea,b,2,\nTea,c,3,\nTea,a,1,\nSoup,y,5,k\n";
+        table.add(RawTable::of_csv(more));
+        let expected: [&[&str]; 5] = [
+            &["1", "a"],
+            &["2", "b"],
+            &["5", "", "k"],
+            &["5", "", "k"],
+            &["3", "c"],
+        ];
+        assert_eq!(cells(&table), expected);
+        assert_eq!(table.unclear(), [(1, 2)]);
+        // The page of a row knows what it is.
+        let note = |text: &str| ("Note".to_owned(), Hint::Unknown, Raw::of(text.to_owned()));
+        table.tell(2, [note("y")]);
+        assert_eq!(table.unclear(), [(1, 1)]);
+        let table = Table::of(table, &nowhere);
+        assert_eq!(table.unclear, [("Note".to_owned(), 1)]);
+    }
+
+    #[test]
+    fn a_row_finds_its_page_by_its_title() {
+        let text =
+            "Name,N\nTea: green,1\nTea: green,2\nGone\n\"A long, long name\"\nTwo,a\nTwo,b\n";
+        let mut table = RawTable::of_csv(text);
+        let page = |title: &str, said: &str| RawRow {
+            title: title.to_owned(),
+            id: None,
+            cells: vec![Raw::of(said.to_owned())],
+        };
+        let pages = [
+            page("Tea: green", "2"),
+            page("Tea green", "1"),
+            page("A long, long name", ""),
+            page("Other", ""),
+            page("Two", "c"),
+        ];
+        let (found, _) = table.find_pages(&[0, 1, 2, 3, 4, 5], &pages);
+        assert_eq!(found, [Some(1), Some(0), None, Some(2), Some(4), None]);
+        // Nobody knows which of the two it is, so it has what its page says.
+        let expected: [&[&str]; 6] = [&["1"], &["2"], &[], &[], &["c"], &[""]];
+        assert_eq!(cells(&table), expected);
+        assert_eq!(table.unclear(), [(0, 1)]);
     }
 }
