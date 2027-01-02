@@ -631,7 +631,13 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   What the app writes as text it reads back as the same value: a number only by `numbers.ts`, which is tried in many languages.
   What a request says is in `web/src/api/{values,rows,views}.ts`.
   Filters and order are the person's own (`OwnSetup`) until they are saved. What only a database looks like is in `databases.css`, which comes with its code: a class of
-  Tailwind that nothing else has is in what every first page loads. Tests play `DatabaseServer` (`testing/server.ts`).
+  Tailwind that nothing else has is in what every first page loads. Tests play `DatabaseServer` (`web/src/test/databases/server.ts`).
+- **A database in the text of a page** is the block `databaseBlock`, which has the id of a page and perhaps of a view, and never a row or a name. The editor makes a place for it
+  (`editor/ui/rows/places.ts`) and nothing else; `features/page/text-databases.tsx` draws the one `DatabaseView` there, by portals, so the session, the tree and the panel are
+  those of the page. `InText` (`features/databases/context.ts`) is all that differs there: the first rows alone (`table/few.ts`), a view for each place, and a way to all of them. A second one on the
+  page is usual: no fixed `id`, every drag says whose it is, and a `Desk` that is on the screen is held (`Living.hold`), or opening one would end the writes of another.
+  What is pressed in such a block is no step of the text (`OWN_KEYS`). All of its code is in one file that the first database fetches (`features/page/database-parts.ts`).
+  A view that is copied or imported is called by `view_in` (`crates/doc/src/blocks/copy.rs`), for the database and for each text that shows it: so neither has to ask the other.
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.

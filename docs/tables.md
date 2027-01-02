@@ -9,7 +9,7 @@ What a program can do with it is in [databases.md](databases.md).
 
 - **New database** beside **New page** in the sidebar.
 - **New database inside** in the menu of a page or a space in the tree.
-- `/database` in the text of a page: it is made inside that page, with a link to it where you wrote.
+- `/database` in the text of a page, and **New database**: it is made inside that page, and its rows stand where you wrote.
 
 It opens as a table with one column, **Status**. Type a name and press <kbd>Enter</kbd>, and the next one can be typed. The **+** behind the last
 column adds one more: give it a name, or choose its kind alone. In a wide table it is quicker under **View** > **Columns** > **Add a column…**. **The kind of a
@@ -67,7 +67,8 @@ toast about that has **Undo**. The same menu is on a row that is open beside the
 
 **To put a row in another place**, drag it by its name: a line shows where it would go, and near the upper or the lower edge the table scrolls.
 <kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> does the same, and so does the menu, with **Move up**, **Move down**, **Move to the top** and **Move to the bottom**. That
-is the way on a phone. One row goes at a time, also if several are marked, and <kbd>Ctrl</kbd> <kbd>Z</kbd> puts it back.
+is the way on a phone. If several rows are marked and you drag one of them, all of them go along. In a view with groups, and with the menu,
+one row goes at a time. <kbd>Ctrl</kbd> <kbd>Z</kbd> puts them back.
 
 - **Where the view has groups**, a row that is dragged into another one gets its value, as a card does on the board. **Move to group** in the menu does it too.
 - **Where something sorts the rows**, a row cannot be put between two others. You are told by what they are sorted, and **Remove the sorting** shows you, and you
@@ -99,6 +100,26 @@ person, the other one keeps it.
 Each row is on the days of its date, in a month or in a week. Drag it to another day, or carry it there with <kbd>Space</kbd> and the arrows: one that takes three
 days still takes three. **+** on a day makes a row there. A line above the days says how many rows have no date, and lists them. The week begins as it does where your browser says you are. On a phone the days are small, with a dot where
 something is, and what is on them stands below. Press a day to add something there.
+
+## In the text of a page
+
+The rows of a database can stand in the text of any page, among its lines. Write `/database` there:
+
+- **New database** makes one inside of the page.
+- **Existing database** shows one that there is, which you choose by its name. It stays where it is in the sidebar.
+
+It is the same table, board or calendar as on its own page, and is changed in the same way. A table has its first rows there, and **Open all** leads to the
+others. Each place has a view of its own: show the same database twice, once as a table and once as a board. The view that you choose is for you. **… > Show “Board” here
+to everybody** has the page show it to all who read it.
+
+With the keyboard, go to the block with the arrows, press <kbd>Enter</kbd> to go into the rows, and <kbd>Esc</kbd> to come back to the text. <kbd>Ctrl</kbd> <kbd>Z</kbd>
+in the rows takes back what you did in the rows, and in the text what you wrote.
+
+The page holds no row and no name of it. So everybody sees what they can open: somebody who cannot open the database reads that there is one, and not what it is called. If the database
+is in the trash, that is said there. On a public page, in an older version and in an export it is a link, and so it is in the text of the database itself.
+
+In Markdown it is a link to the database, alone in its paragraph, with `database` behind the address: `[Tasks](zettel:page/… "database")`. The id of a view can follow that
+word.
 
 ## With other people
 

@@ -5,7 +5,7 @@ import type { PageId, RowList, SearchRows } from "@/api/types";
 import { testId } from "@/test/ids";
 import { random } from "@/test/random";
 
-import { searchRows, type StoredRow } from "../testing/search";
+import { searchRows, type StoredRow } from "@/test/databases/search";
 import {
   aDatabase,
   amount,
@@ -18,7 +18,7 @@ import {
   points,
   status,
   todo,
-} from "../testing/things";
+} from "@/test/databases/things";
 import { RowsStore } from "./store";
 
 interface Flight {

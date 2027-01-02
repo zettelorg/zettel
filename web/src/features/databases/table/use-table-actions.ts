@@ -182,8 +182,10 @@ export function useTableActions({ table, grid, paste, active, put, onSent }: Aro
     if (editing === null && !(grid.isUsed && isHere)) grid.go(only(cell));
   };
   const onNew: TableContext["onNew"] = (set, title, onward) => {
-    const { id } = desk.add(sheet, placeOf(set), title);
+    const { id, made } = desk.add(sheet, placeOf(set), title);
     table.keep(rowKey(set, id));
+    // It is called by its page from then on.
+    void made.then((page) => page !== null && table.keep(rowKey(set, page)));
     grid.done({ line: newKey(set), column: TITLE }, onward === "away" ? "away" : "stay");
     // The row goes on in its next cell. Otherwise the next one is typed.
     if (onward === "next") {

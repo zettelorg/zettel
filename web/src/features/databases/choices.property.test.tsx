@@ -8,7 +8,7 @@ import { testId } from "@/test/ids";
 import { random } from "@/test/random";
 
 import { openTasks } from "./testing/open";
-import { aRow, doing, done, status, todo } from "./testing/things";
+import { aRow, doing, done, status, todo } from "@/test/databases/things";
 
 const W = "/api/workspaces/{workspace_id}";
 const VALUES = `PATCH ${W}/pages/{page_id}/properties` as const;

@@ -9,7 +9,17 @@ import { apiFailure } from "@/test/api-mock";
 import { valueIn } from "@/api/values";
 
 import { cellOf, names, openTasks, theTable } from "./testing/open";
-import { amount, aRow, aView, doing, done, inOption, points, status, todo } from "./testing/things";
+import {
+  amount,
+  aRow,
+  aView,
+  doing,
+  done,
+  inOption,
+  points,
+  status,
+  todo,
+} from "@/test/databases/things";
 
 vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", async () => {
   const { fakeAdapter } = await import("@/test/drag");

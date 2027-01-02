@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 
 import { nodeOf } from "@/api/page-node";
 import type { Database, Page, PageId, Row, ViewId } from "@/api/types";
-import { addressOf, openApp, pageText, plan, settle, shownEditor } from "@/editor/testing/app";
-import { DatabaseServer } from "@/features/databases/testing/server";
+import { addressOf, openApp, pageText, plan, settle, shownEditor } from "./testing/app";
+import { DatabaseServer } from "@/test/databases/server";
 import {
   aRow,
   aView,
@@ -16,7 +16,7 @@ import {
   status,
   tasks,
   todo,
-} from "@/features/databases/testing/things";
+} from "@/test/databases/things";
 import { apiFailure } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
 import { listOf } from "@/test/lists";
@@ -133,7 +133,7 @@ describe("a database in the text of a page", () => {
     const { put, user, editor } = await open();
     put(tasks.id);
     await firstTable();
-    const shownToAll = () => editor.state.doc.lastChild?.attrs["viewId"];
+    const shownToAll = (): unknown => editor.state.doc.lastChild?.attrs["viewId"];
     await user.click(screen.getByRole("tab", { name: "Board" }));
     expect(shownToAll()).toBeNull();
     await user.click(screen.getByRole("button", { name: "Actions for Tasks" }));
@@ -210,7 +210,9 @@ describe("the keyboard", () => {
     put(tasks.id);
     const table = await firstTable();
     await waitFor(() => expect(namesIn(table)).toHaveLength(3));
-    act(() => void editor.commands.insertContentAt(1, "Mine "));
+    act(() => {
+      editor.commands.insertContentAt(1, "Mine ");
+    });
     const lines = () => editor.state.doc.firstChild?.textContent;
     expect(lines()).toBe("Mine first");
     act(() => within(table).getByRole("gridcell", { name: "Row 1" }).focus());

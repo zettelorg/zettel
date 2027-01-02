@@ -4,6 +4,7 @@ import { panel } from "./support/comments.ts";
 import { cellOf, makeDatabase, rowOf, table } from "./support/databases.ts";
 import { pageAddress, teamSpace } from "./support/pages.ts";
 import { closeComments, type Deed, DEEDS } from "./view-stays-deeds.ts";
+import { rowsInText } from "./view-stays-rows.ts";
 import {
   arrive,
   block,
@@ -318,6 +319,11 @@ export function viewStays(): void {
     await expect(page.getByText("Row 40. is row 60 of 60 now.")).toBeAttached();
     await page.evaluate(TWO_FRAMES);
     expect(await above.boundingBox(), "a row is sent to the bottom").toEqual(was);
+  });
+
+  test("a database in the text, which arrives late", async ({ page }) => {
+    await arrive(page);
+    await rowsInText(page);
   });
 
   test("any of it, in any order", async ({ page }) => {

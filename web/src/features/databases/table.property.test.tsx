@@ -8,8 +8,8 @@ import { drag } from "@/test/drag";
 import { random } from "@/test/random";
 
 import { openTasks } from "./testing/open";
-import type { DatabaseServer } from "./testing/server";
-import { amount, aRow, aView, notes, points, tasks, words } from "./testing/things";
+import type { DatabaseServer } from "@/test/databases/server";
+import { amount, aRow, aView, notes, points, tasks, words } from "@/test/databases/things";
 
 vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", async () => {
   const { fakeAdapter } = await import("@/test/drag");

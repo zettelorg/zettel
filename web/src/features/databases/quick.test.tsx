@@ -6,7 +6,7 @@ import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 
 import { cellOf, names, openTasks } from "./testing/open";
-import type { DatabaseServer } from "./testing/server";
+import type { DatabaseServer } from "@/test/databases/server";
 import {
   amount,
   aRow,
@@ -18,7 +18,7 @@ import {
   status,
   tasks,
   todo,
-} from "./testing/things";
+} from "@/test/databases/things";
 
 const W = "/api/workspaces/{workspace_id}";
 const D = `${W}/databases/{page_id}` as const;

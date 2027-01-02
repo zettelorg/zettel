@@ -5,8 +5,8 @@ import type { MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 
 import { names, openTasks, reload } from "./testing/open";
-import type { DatabaseServer } from "./testing/server";
-import { status } from "./testing/things";
+import type { DatabaseServer } from "@/test/databases/server";
+import { status } from "@/test/databases/things";
 
 const W = "/api/workspaces/{workspace_id}";
 const MAKE = `POST ${W}/databases/{page_id}/rows` as const;
