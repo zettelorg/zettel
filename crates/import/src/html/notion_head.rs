@@ -1,5 +1,7 @@
 //! What a page of Notion says of itself above its text: its title, its icon and its properties. A database has its table there.
 
+use std::collections::HashSet;
+
 use super::dom::{DOCUMENT, Dom, NodeData, NodeId};
 use super::hoist::Hoisted;
 use super::instructions;
@@ -110,12 +112,47 @@ fn table(dom: &Dom, id: NodeId) -> HeadTable {
 
 /// The words of an element, without signs that Notion draws itself.
 pub(super) fn text(dom: &Dom, id: NodeId) -> String {
+    text_but(dom, id, |_| false)
+}
+
+/// The words of a cell. Notion puts an `@` before a day, and that one is no part of it. Any other is.
+fn text_of_cell(dom: &Dom, cell: NodeId) -> String {
+    let days = dom.subtree(cell).filter(|id| dom.tag(*id) == "time");
+    let signs = days.filter_map(|day| {
+        let mut inner = dom.subtree(day);
+        inner.find(|id| {
+            matches!(
+                dom.node(*id).map(|node| &node.data),
+                Some(NodeData::Text(_))
+            )
+        })
+    });
+    let signs: HashSet<NodeId> = signs.collect();
+    words(dom, cell, |_| false, |id| signs.contains(&id))
+}
+
+/// The words of an element without those of some that are in it.
+pub(super) fn text_but(dom: &Dom, id: NodeId, is_other: impl Fn(NodeId) -> bool) -> String {
+    words(dom, id, is_other, |_| false)
+}
+
+fn words(
+    dom: &Dom,
+    id: NodeId,
+    is_other: impl Fn(NodeId) -> bool,
+    has_sign: impl Fn(NodeId) -> bool,
+) -> String {
     let mut text = String::new();
     let is_shown = |id: NodeId| {
-        !matches!(dom.tag(id), "style" | "script" | "svg") && !dom.has_class(id, "property-icon")
+        !matches!(dom.tag(id), "style" | "script" | "svg")
+            && !dom.has_class(id, "property-icon")
+            && !is_other(id)
     };
     for inner in dom.subtree_pruned(id, is_shown) {
         match dom.node(inner).map(|node| &node.data) {
+            Some(NodeData::Text(piece)) if has_sign(inner) => {
+                text.push_str(piece.strip_prefix('@').unwrap_or(piece));
+            }
             Some(NodeData::Text(piece)) => text.push_str(piece),
             Some(NodeData::Element { .. }) if dom.tag(inner) == "br" => text.push('\n'),
             _ => {}
@@ -127,7 +164,9 @@ pub(super) fn text(dom: &Dom, id: NodeId) -> String {
 
 /// What a cell says.
 fn raw(dom: &Dom, cell: NodeId) -> Raw {
-    if let Some(ticked) = ticked(dom, cell) {
+    if let Some(ticked) = ticked(dom, cell)
+        && text(dom, cell).is_empty()
+    {
         let text = if ticked { "Yes" } else { "No" };
         return Raw {
             text: text.to_owned(),
@@ -135,31 +174,51 @@ fn raw(dom: &Dom, cell: NodeId) -> Raw {
         };
     }
     let all = || dom.subtree(cell);
-    let options = all().filter(|id| dom.has_any_class(*id, &["selected-value", "status-value"]));
+    let options = all().filter(|id| is_option(dom, *id));
     let options: Vec<(String, String)> = options.map(|id| option(dom, id)).collect();
     let links = all().filter(|id| dom.tag(*id) == "a");
     let links = links.filter_map(|id| dom.attribute(id, "href"));
     let links: Vec<String> = links.map(str::to_owned).collect();
     let names: Vec<&str> = options.iter().map(|(name, _)| &**name).collect();
     let mut words = match names.is_empty() {
-        true => text(dom, cell),
+        true => text_of_cell(dom, cell),
         false => names.join(", "),
     };
-    if all().any(|id| dom.tag(id) == "time") {
-        words = words.replace('@', "");
-    }
-    // A cell has no links in its text, so the address of one on the web stands behind it.
-    for link in &links {
+    // What somebody has written beside its options is a part of it, and then it is no list of options.
+    let beside = match names.is_empty() {
+        true => String::new(),
+        false => text_but(dom, cell, |id| is_option(dom, id)),
+    };
+    let options = match beside.is_empty() {
+        true => options,
+        false => {
+            words = format!("{words} {beside}");
+            Vec::new()
+        }
+    };
+    // A cell has no links in its text and no pictures, so the address of one on the web stands behind it.
+    let pictures = all().filter(|id| dom.tag(*id) == "img" && !dom.has_any_class(*id, &ICONS));
+    let pictures = pictures.filter_map(|id| dom.attribute(id, "src"));
+    for link in links.iter().map(String::as_str).chain(pictures) {
         let is_web = link.starts_with("http://") || link.starts_with("https://");
-        if is_web && !words.contains(&**link) && in_address(link).is_none() {
+        if is_web && !words.contains(link) && in_address(link).is_none() {
             words.push_str(&format!(" ({link})"));
         }
     }
     Raw {
-        text: words,
+        text: words.trim().to_owned(),
         options,
         links,
+        has_more: text_but(dom, cell, |id| dom.tag(id) == "a")
+            .contains(|c: char| !c.is_whitespace() && c != ','),
     }
+}
+
+/// The pictures that Notion puts beside a name.
+const ICONS: [&str; 2] = ["icon", "user-icon"];
+
+fn is_option(dom: &Dom, id: NodeId) -> bool {
+    dom.has_any_class(id, &["selected-value", "status-value"])
 }
 
 /// Whether the checkbox in a cell is ticked, if there is one.

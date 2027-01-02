@@ -1,5 +1,8 @@
 //! What becomes of pages of Notion, whatever is in them.
 
+mod order;
+mod words;
+
 use anyhow::Result;
 use zettel_api::{ImportWarning as W, WarningCount};
 use zettel_test_support::notion::{Packed, export, html, markdown};

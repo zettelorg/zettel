@@ -12,7 +12,7 @@ use zettel_db::imports::{
 };
 use zettel_import::{
     CellValue, Choice, Color, Column, ColumnKind, NotionExport, NotionKind, NotionTable as Table,
-    notion_color,
+    NotionTableDamage as TableDamage, notion_color,
 };
 
 use super::super::blocks::nearest_color;
@@ -70,6 +70,24 @@ pub(super) fn of<R>(
     beside: Beside<'_>,
     tally: &mut Tally,
 ) -> (ImportedProperties, Vec<(String, String)>) {
+    let sheet = export.sheet(index(note));
+    let says = sheet.map(|sheet| sheet.says.clone()).unwrap_or_default();
+    for (name, _) in &says {
+        tally.tell(W::PropertyAsText, name, 1);
+    }
+    let (properties, rest) = in_database(export, note, beside, tally);
+    let title = sheet.and_then(|sheet| sheet.long_title.clone());
+    let title = title.map(|title| ("Title".to_owned(), title));
+    let beside_it = title.into_iter().chain(says).chain(rest);
+    (properties, beside_it.collect())
+}
+
+fn in_database<R>(
+    export: &NotionExport<R>,
+    note: ItemOrdinal,
+    beside: Beside<'_>,
+    tally: &mut Tally,
+) -> (ImportedProperties, Vec<(String, String)>) {
     let mut properties = ImportedProperties::default();
     let kind = export.sheet(index(note)).map(|sheet| sheet.kind);
     let Some(page) = beside.places.page(note) else {
@@ -99,6 +117,9 @@ pub(super) fn of<R>(
             }
             for (at, value) in says.values {
                 let column = columns.get(at);
+                if let Some((name, pages)) = gone(&value, column, beside) {
+                    tally.tell(W::RelationsLeftOut, name, pages);
+                }
                 let cell = cell(value, column, beside);
                 match column.zip(cell) {
                     Some((column, cell)) => properties.values.push(ImportedValue {
@@ -119,6 +140,20 @@ pub(super) fn of<R>(
     }
 }
 
+/// The pages of a relation that are not imported, and what the column is called.
+fn gone<'c>(
+    value: &CellValue,
+    column: Option<&'c Column>,
+    beside: Beside<'_>,
+) -> Option<(&'c str, usize)> {
+    let CellValue::Pages(pages) = value else {
+        return None;
+    };
+    let there = |page: &&usize| beside.places.page(ordinal(**page)).is_none();
+    let gone = pages.iter().filter(there).count();
+    (gone > 0).then_some((column?.name.as_str(), gone))
+}
+
 fn option(choice: &Choice) -> ImportedOption {
     ImportedOption {
         name: choice.name.clone(),
@@ -135,6 +170,9 @@ fn database<R>(
     let columns = table.columns.iter().map(|column| {
         if column.was_other {
             tally.tell(W::PropertyAsText, column.name.as_str(), 1);
+        }
+        if let Some(name) = &column.was_called {
+            tally.tell(W::TitleShortened, name, 1);
         }
         // The database that it leads to, if the export has it: that of the first page that it names.
         let leads_to = column.leads_to.and_then(|place| {
@@ -156,6 +194,14 @@ fn database<R>(
     let columns = columns.collect();
     if table.is_guessed {
         tally.add(W::PropertyKindGuessed, table.columns.len());
+    }
+    if let Some(name) = &table.titles {
+        tally.tell(W::LayoutLost, &format!("the name of the titles: {name}"), 1);
+    }
+    match table.damage {
+        TableDamage::None => {}
+        TableDamage::Letters => tally.once(W::InvalidUtf8),
+        TableDamage::Lost => tally.once(W::DamagedContent),
     }
     tally.add(W::PropertiesLeftOut, table.left_out);
     for (column, values) in &table.unclear {

@@ -60,7 +60,7 @@ pub use limits::{Limits, RATIO_FLOOR_BYTES};
 pub use listed::Listed;
 pub use notion::{
     CellValue, Choice, Column, ColumnKind, NotionExport, NotionKind, NotionLead, NotionSheet,
-    NotionText, RowSays, Table as NotionTable,
+    NotionText, RowSays, Table as NotionTable, TableDamage as NotionTableDamage,
 };
 pub use program::Program;
 pub use report::{SkipReason, UnresolvedLink, UnresolvedReason};

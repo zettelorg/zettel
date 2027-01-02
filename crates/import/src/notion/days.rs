@@ -54,7 +54,7 @@ fn day(text: &str) -> Option<Date> {
         is_it.then_some(number)
     })?;
     let year = year.trim();
-    if year.len() != 4 || !digits(year) || !digits(day) {
+    if day.len() > 2 || year.len() != 4 || !digits(year) || !digits(day) {
         return None;
     }
     Date::from_calendar_date(
@@ -100,7 +100,8 @@ fn offset(zone: &str) -> UtcOffset {
 }
 
 fn when(text: &str) -> Option<When> {
-    let text = text.trim().trim_start_matches('@');
+    let text = text.trim();
+    let text = text.strip_prefix('@').unwrap_or(text);
     if let Some(day) = day(text) {
         return Some(When { day, time: None });
     }
@@ -242,6 +243,11 @@ mod tests {
     }
 
     proptest! {
+        #![proptest_config(ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        })]
+
         /// One cell that nobody can read ends no import.
         #[test]
         fn no_cell_is_too_odd(first in odd(), last in odd()) {

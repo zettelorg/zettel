@@ -6,9 +6,12 @@
 
 use std::collections::HashMap;
 
+use percent_encoding::percent_decode_str;
+use zettel_api::Icon;
+
 use super::dom::{DOCUMENT, Dom, NodeData, NodeId};
 use super::kind::Kind;
-use super::notion_head::text;
+use super::notion_head::{text, text_but};
 use crate::notion::{id_of, in_address};
 use crate::text::shorten;
 use crate::tree::NoteId;
@@ -189,6 +192,12 @@ impl Work<'_> {
             "properties",
         ];
         for child in self.dom.all_children(id) {
+            // Words where the icon should be are words.
+            let is_odd =
+                self.dom.has_class(child, "page-header-icon") && !is_icon(&text(self.dom, child));
+            if is_odd {
+                continue;
+            }
             if self.dom.has_any_class(child, &KNOWN) || self.dom.is_blank(child) {
                 self.dom.cut_out(child);
             }
@@ -209,6 +218,16 @@ impl Work<'_> {
         if !database.is_own {
             self.lost_layout("view of a database");
         }
+        // What somebody has called this view of it stands above, as it did there.
+        let called = text_but(self.dom, id, |it| self.dom.tag(it) == "table");
+        if !called.is_empty() && called != database.title {
+            let heading = self.dom.element("h3");
+            let words = self.dom.words(called);
+            self.dom.append(heading, words);
+            self.dom.put_behind(id, heading);
+            self.dom.cut_out(id);
+            self.dom.put_behind(heading, id);
+        }
         self.dom.rename(id, "div");
         self.dom.say_only(id, database.title);
         self.dom.set(id, "class", DATABASE);
@@ -223,7 +242,7 @@ impl Work<'_> {
         // The first box has the icon and nothing else, if there is one.
         if let [icon, _, ..] = boxes.as_slice() {
             let sign = text(self.dom, *icon);
-            if sign.chars().count() <= 10 {
+            if is_icon(&sign) {
                 self.dom.set(id, ICON, &sign);
                 self.dom.cut_out(*icon);
             }
@@ -252,9 +271,25 @@ impl Work<'_> {
         }
     }
 
+    /// Words of a block that has no place for them become a paragraph behind it.
+    fn say_behind(&mut self, id: NodeId, words: String) {
+        if words.is_empty() {
+            return;
+        }
+        let paragraph = self.dom.element("p");
+        let words = self.dom.words(words);
+        self.dom.append(paragraph, words);
+        self.dom.put_behind(id, paragraph);
+    }
+
     /// One that stands alone is a block of its own, as from Markdown.
     fn equation(&mut self, id: NodeId) {
         if let Some(source) = self.source(id) {
+            let dom = &*self.dom;
+            let beside = text_but(dom, id, |it| {
+                dom.has_any_class(it, &["notion-text-equation-token", "katex"])
+            });
+            self.say_behind(id, beside);
             self.dom.say_only(id, source);
             self.dom.rename(id, "pre");
             self.dom.set(id, "class", "language-math");
@@ -265,6 +300,12 @@ impl Work<'_> {
     fn file(&mut self, id: NodeId) {
         for child in self.dom.all_children(id) {
             if self.dom.tag(child) == "a" {
+                let address = self.dom.attribute(child, "href").unwrap_or_default();
+                let name = percent_decode_str(address).decode_utf8_lossy().into_owned();
+                let words = text(self.dom, child);
+                if !name.contains(&words) && !address.contains(&words) {
+                    self.say_behind(id, words);
+                }
                 self.dom.set(child, "class", FILE);
             }
         }
@@ -384,6 +425,9 @@ impl Work<'_> {
             found.map(|found| text(self.dom, found)).unwrap_or_default()
         };
         let (title, about) = (of("bookmark-title"), of("bookmark-description"));
+        const KNOWN: [&str; 3] = ["bookmark-title", "bookmark-description", "bookmark-href"];
+        let beside = text_but(self.dom, id, |it| self.dom.has_any_class(it, &KNOWN));
+        let shown = of("bookmark-href");
         let title = if title.is_empty() {
             address.to_owned()
         } else {
@@ -391,12 +435,12 @@ impl Work<'_> {
         };
         self.dom.say_only(id, title);
         self.dom.unset(id, "class");
-        if !about.is_empty() {
-            let paragraph = self.dom.element("p");
-            let words = self.dom.words(about);
-            self.dom.append(paragraph, words);
-            self.dom.put_behind(id, paragraph);
+        // Each comes directly behind it, so the last one is first. The address is shown there as well.
+        self.say_behind(id, beside);
+        if !address.contains(shown.trim_end_matches('…')) {
+            self.say_behind(id, shown);
         }
+        self.say_behind(id, about);
     }
 
     /// Notion puts empty lines there.
@@ -478,6 +522,11 @@ impl Work<'_> {
             self.dom.append(span, part);
         }
     }
+}
+
+/// Whether a page or a callout can have this before it, or there is nothing at all.
+fn is_icon(sign: &str) -> bool {
+    sign.is_empty() || Icon::try_from(sign.to_owned()).is_ok()
 }
 
 fn shown_rows(dom: &Dom, id: NodeId) -> ShownRows {
