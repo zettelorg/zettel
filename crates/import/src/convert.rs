@@ -130,7 +130,8 @@ fn is_read<R>(content: Content, note: &Note, archive: &Archive<R>, max_body_byte
                 true => max_body_bytes.min(map::MOST_BYTES),
                 false => max_body_bytes,
             };
-            size.is_some_and(|size| size <= most)
+            // A map without a file is an empty page. The plan has left out every drawing without one.
+            size.is_none_or(|size| size <= most)
         }
     }
 }
