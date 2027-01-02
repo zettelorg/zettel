@@ -42,6 +42,7 @@ pub use page_ids::{PageIds, PageIdsError};
 pub use page_tree::{TreeFrom, WantedTree};
 pub(crate) use read::{NodeRow, linking_part, nodes, read_nodes, read_page, tagged_part};
 pub(crate) use relabel::relabel;
+pub(crate) use trash::trash_unshared;
 pub use way::Way;
 pub(crate) use way::{WayRow, way};
 

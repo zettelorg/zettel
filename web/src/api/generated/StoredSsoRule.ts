@@ -10,6 +10,6 @@ import type { Timestamp } from "./Timestamp";
  */
 export type StoredSsoRule = { id: SsoRuleId, rule: SsoRule, standing: SsoRuleStanding, 
 /**
- * `null` if the account is gone.
+ * `null` if nobody knows.
  */
 made_by: DisplayName | null, made_at: Timestamp, };

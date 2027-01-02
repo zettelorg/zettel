@@ -9,7 +9,7 @@ import type { Person } from "./Person";
  */
 export type OrphanedAccess = { access_list_id: AccessListId, place: OrphanPlace, 
 /**
- * `null` when it is not known, or once that account is deleted.
+ * `null` when it is not known.
  */
 last_owner: Person | null, 
 /**

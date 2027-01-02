@@ -262,6 +262,22 @@
         ],
         "type": "object"
       },
+      "AccountDeletion": {
+        "description": "What would become of the workspaces of an account if it were deleted now.",
+        "properties": {
+          "workspaces": {
+            "description": "By name.",
+            "items": {
+              "$ref": "#/components/schemas/LeftWorkspace"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "workspaces"
+        ],
+        "type": "object"
+      },
       "AccountRole": {
         "description": "What an account may do on the whole server, and who says so.",
         "enum": [
@@ -2767,6 +2783,7 @@
           "workspace_deleted",
           "user_disabled",
           "user_enabled",
+          "user_deleted",
           "user_made_admin",
           "user_admin_removed",
           "reset_link_created",
@@ -2801,6 +2818,7 @@
           "member_removed_by_group",
           "member_disconnected",
           "member_given_up",
+          "member_deleted",
           "member_left",
           "owner_recovered",
           "group_created",
@@ -2857,7 +2875,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` for the command line and for what happened by itself, or once the account is deleted."
+                "description": "`null` for the command line and for what happened by itself."
               },
               {
                 "type": "null"
@@ -4100,7 +4118,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -4115,7 +4133,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -4826,7 +4844,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -4841,7 +4859,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -5048,7 +5066,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -5070,7 +5088,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -5377,7 +5395,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -5392,7 +5410,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -6250,7 +6268,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -7605,7 +7623,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/Person",
-                    "description": "`null` once that account is deleted."
+                    "description": "`null` if nobody knows."
                   },
                   {
                     "type": "null"
@@ -7836,6 +7854,30 @@
           "version",
           "at",
           "blocks"
+        ],
+        "type": "object"
+      },
+      "LeftWorkspace": {
+        "description": "A workspace that somebody leaves with their account.",
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/WorkspaceAfter"
+          },
+          "id": {
+            "$ref": "#/components/schemas/WorkspaceId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/WorkspaceName"
+          },
+          "slug": {
+            "$ref": "#/components/schemas/WorkspaceSlug"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "after"
         ],
         "type": "object"
       },
@@ -10027,7 +10069,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -10049,7 +10091,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -10192,7 +10234,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -10207,7 +10249,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -11448,7 +11490,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` when it is not known, or once that account is deleted."
+                "description": "`null` when it is not known."
               },
               {
                 "type": "null"
@@ -11508,7 +11550,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -11523,7 +11565,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -11713,7 +11755,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -12143,7 +12185,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/Person",
-                    "description": "`null` once that account is deleted."
+                    "description": "`null` if nobody knows."
                   },
                   {
                     "type": "null"
@@ -12503,7 +12545,7 @@
         "type": "object"
       },
       "Person": {
-        "description": "A name to show next to something. Never an email address.",
+        "description": "A name to show next to something. Never an email address. Whoever has deleted their account is called `Deleted person`.",
         "properties": {
           "display_name": {
             "$ref": "#/components/schemas/DisplayName"
@@ -13822,7 +13864,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -14808,7 +14850,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -14993,7 +15035,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -15008,7 +15050,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -15401,7 +15443,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/DisplayName",
-                "description": "Who made the secret. `null` once that account is deleted."
+                "description": "Who made the secret. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -15698,7 +15740,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Editor",
-                "description": "Who did that. `null` if nobody knows, or that account is gone."
+                "description": "Who did that. `null` if nobody knows."
               },
               {
                 "type": "null"
@@ -17451,7 +17493,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/DisplayName",
-                "description": "`null` if the account is gone."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -18532,7 +18574,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` once that account is deleted."
+                "description": "`null` if nobody knows."
               },
               {
                 "type": "null"
@@ -19276,6 +19318,15 @@
         "format": "web-address",
         "maxLength": 2048,
         "minLength": 1,
+        "type": "string"
+      },
+      "WorkspaceAfter": {
+        "description": "What becomes of a workspace when somebody in it deletes their account.",
+        "enum": [
+          "stays",
+          "goes",
+          "needs_owner"
+        ],
         "type": "string"
       },
       "WorkspaceEvent": {
@@ -20975,6 +21026,68 @@
       }
     },
     "/api/admin/users/{user_id}": {
+      "delete": {
+        "description": "Nobody can take it back: `PATCH /api/admin/users/{user_id}` with `disable` can be undone. What becomes of their pages is\nsaid at `DELETE /api/me`.\n\n`conflict`: this is your own account. `last_owner`: they are the only owner of a workspace that others are in. Somebody\nthere has to be made an owner first. `last_admin`: this server would have no admin.",
+        "operationId": "delete_account",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The account is deleted"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes the account of somebody else, for good.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-effect": "destroy",
+        "x-token": "none"
+      },
       "patch": {
         "description": "Neither a role that ends nor a disabled account disconnects it from its\nsign-in provider: after a break-in, only a password reset does, or the person.\nDisabling signs it out everywhere and stops its API tokens. A change of the\nrole also takes back what the provider's group gave, until the next sign-in\nthere, or for a few minutes if the server asks the provider again. `last_admin`: no enabled admin would be left, not counting those who are\none only through the provider. `conflict`: nobody can disable themselves or\nmake themselves an admin.",
         "operationId": "change_account",
@@ -21055,6 +21168,64 @@
         ],
         "x-audience": "instance_admin",
         "x-effect": "share",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/users/{user_id}/deletion": {
+      "get": {
+        "description": "Workspaces that go on without the person are left out.",
+        "operationId": "get_account_deletion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDeletion"
+                }
+              }
+            },
+            "description": "The workspaces that would go or need another owner"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "What stands in the way of deleting an account, and what would go with it.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
         "x-token": "none"
       }
     },
@@ -22245,6 +22416,60 @@
       }
     },
     "/api/me": {
+      "delete": {
+        "description": "Every session, API token and public link of it ends at once, and so does its connection to a sign-in provider. Its email\naddress can have a new account. What you wrote in shared spaces stays, and is by a deleted person from then on. Your\nprivate pages go to the trash, but for those that you shared with somebody, and are gone for good after 30 days, as is a\nworkspace that nobody else is in.\n\n`reauthenticate`: this session is older than 15 minutes. `last_owner`: you are the only owner of a workspace that others\nare in. Make somebody else an owner there first. `last_admin`: this server would have no admin.",
+        "operationId": "delete_own_account",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The account is deleted"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes your account, for good.",
+        "tags": [
+          "me"
+        ],
+        "x-audience": "session",
+        "x-effect": "destroy",
+        "x-token": "none"
+      },
       "patch": {
         "operationId": "change_profile",
         "parameters": [
@@ -22316,6 +22541,53 @@
         ],
         "x-audience": "session",
         "x-effect": "change",
+        "x-token": "none"
+      }
+    },
+    "/api/me/deletion": {
+      "get": {
+        "operationId": "get_own_deletion",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDeletion"
+                }
+              }
+            },
+            "description": "Each workspace that you are in"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "What becomes of your workspaces if you delete your account now.",
+        "tags": [
+          "me"
+        ],
+        "x-audience": "session",
         "x-token": "none"
       }
     },

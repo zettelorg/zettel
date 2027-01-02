@@ -4,6 +4,7 @@ import type {
   PageId,
   SpaceId,
   TagId,
+  UserId,
   VersionId,
   WorkspaceId,
 } from "./types";
@@ -15,7 +16,9 @@ import type {
 export const keys = {
   session: ["session"],
   devices: ["devices"],
+  ownDeletion: ["own-deletion"],
   adminUsers: ["admin", "users"],
+  userDeletion: (user: UserId) => ["admin", "user-deletion", user],
   adminWorkspaces: ["admin", "workspaces"],
   adminAudit: ["admin", "audit"],
   adminSso: ["admin", "sso"],

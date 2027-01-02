@@ -52,7 +52,7 @@ level: AccessLevel,
  */
 updated_at: Timestamp, 
 /**
- * Who did that. `null` if nobody knows, or that account is gone.
+ * Who did that. `null` if nobody knows.
  */
 edited_by: Editor | null, 
 /**

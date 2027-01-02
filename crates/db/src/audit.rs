@@ -66,6 +66,10 @@ pub enum WorkspaceAudit<'a> {
     MemberGivenUp {
         user: UserId,
     },
+    /// Their account was deleted.
+    MemberDeleted {
+        user: UserId,
+    },
     MemberLeft {
         user: UserId,
     },
@@ -354,6 +358,7 @@ impl WorkspaceAudit<'_> {
                 detailed(A::MemberDisconnected, user.0, &rule.to_string())
             }
             Self::MemberGivenUp { user } => plain(A::MemberGivenUp, user.0),
+            Self::MemberDeleted { user } => plain(A::MemberDeleted, user.0),
             Self::MemberLeft { user } => plain(A::MemberLeft, user.0),
             Self::OwnerRecovered { user } => plain(A::OwnerRecovered, user.0),
             Self::GroupCreated { group, name } => detailed(A::GroupCreated, group.0, name.as_str()),

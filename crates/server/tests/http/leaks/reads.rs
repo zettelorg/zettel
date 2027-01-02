@@ -210,6 +210,10 @@ impl Reading<'_> {
         } else if path.contains("{space_id}") {
             let spaces = truth.spaces.iter();
             spaces.map(|it| vec![("{space_id}", it.id)]).collect()
+        } else if path.contains("{user_id}") {
+            // Only for an admin of the server, who may know of every account.
+            let some = truth.accounts.iter().take(3);
+            some.map(|id| vec![("{user_id}", *id)]).collect()
         } else {
             return None;
         })

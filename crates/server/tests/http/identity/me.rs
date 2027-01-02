@@ -4,7 +4,7 @@ use anyhow::Result;
 use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use zettel_api::{
-    ApiErrorCode, Me, SessionDevice, SessionId, SessionInfo, SessionList, TokenScope,
+    ApiErrorCode, ChangeKey, Me, SessionDevice, SessionId, SessionInfo, SessionList, TokenScope,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PASSWORD, World};
@@ -129,6 +129,8 @@ async fn an_api_token_may_do_nothing_here() -> Result<()> {
     let token = world.a.api_token(&db, ana, TokenScope::Admin).await?;
     for (method, uri) in [
         (Method::PATCH, "/api/me".to_owned()),
+        (Method::DELETE, "/api/me".to_owned()),
+        (Method::GET, "/api/me/deletion".to_owned()),
         (Method::PUT, "/api/me/password".to_owned()),
         (Method::GET, "/api/me/sessions".to_owned()),
         (Method::DELETE, "/api/me/sessions".to_owned()),
@@ -163,5 +165,35 @@ async fn an_attempt_counts_here_even_if_the_server_is_too_busy_to_check_it() -> 
     }
     let answer = change_password(&app, ana, PASSWORD, "battery staple").await?;
     assert_eq!(answer.refused_as()?, (429, ApiErrorCode::RateLimited));
+    db.close().await
+}
+
+/// The browser is signed out with it, the request is not done twice, and the address can have a new account.
+#[tokio::test]
+async fn whoever_deletes_their_account_is_out_and_the_second_request_says_so() -> Result<()> {
+    let db = TestDb::new().await?;
+    let world = World::create(&db).await?;
+    let app = App::new(&db);
+    let ana = &world.outsider;
+    let old = "UPDATE sessions SET created_at = now() - interval '1 hour' WHERE user_id = $1::uuid";
+    db.run(old, &[&ana.id.0.to_string()]).await?;
+    let stale = app.call(Method::DELETE, "/api/me").cookie(ana).send();
+    let stale = stale.await?.refused_as()?;
+    assert_eq!(stale, (403, ApiErrorCode::Reauthenticate));
+
+    let fresh = cookie_from(&sign_in(&app, &ana.email, PASSWORD).await?)?;
+    let key = ChangeKey::generate();
+    let delete = || {
+        let call = app.call(Method::DELETE, "/api/me").key(key);
+        call.header(header::COOKIE, fresh.clone()).send()
+    };
+    assert_eq!(delete().await?.status, StatusCode::NO_CONTENT);
+    assert!(!is_signed_in(&app, &fresh).await?);
+    assert!(!is_still_signed_in(&app, ana).await?);
+    assert_eq!(
+        delete().await?.refused_as()?,
+        (409, ApiErrorCode::AlreadyDone)
+    );
+    assert_eq!(sign_in(&app, &ana.email, PASSWORD).await?.status, 401);
     db.close().await
 }

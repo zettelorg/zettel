@@ -1298,6 +1298,7 @@ own server.
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
 | Who is a server admin                     | **Users**, then _Make server admin…_ or _Remove server admin…_                                                                                   | whoever opened the setup link                |
 | Whether an account can be used            | **Users**, then _Disable account…_ or _Enable account…_                                                                                          | it can                                       |
+| That an account is deleted                | **Users**, then _Delete account…_. Whoever it is for can do it as well: [what goes and what stays](#deleting-an-account)                         |                                              |
 | A new password for somebody               | **Users**, then _Make a reset link…_. It is good for 24 hours                                                                                    | nobody has one                               |
 | Another workspace                         | the menu with the workspaces, then _New workspace…_. It is for other people: a topic gets a space                                                | the one that was made with the first account |
 | All workspaces                            | **Workspaces**: who made each, its members and how much room its files take. _Delete workspace…_ ends one                                        |                                              |
@@ -1316,6 +1317,8 @@ ztl admin change-account <USER> --change remove_admin
 ztl admin change-account <USER> --change disable
 ztl admin change-account <USER> --change enable
 ztl admin create-reset-link <USER>
+ztl admin account-deletion <USER>
+ztl admin delete-account <USER>
 ztl workspaces create --name "Family" --slug family
 ztl admin list-all-workspaces
 ztl admin list-instance-audit
@@ -1323,6 +1326,30 @@ ztl admin sso-overview
 ```
 
 What belongs to one workspace, such as its members, groups, invites and API tokens, is under **Settings** in that workspace.
+
+### Deleting an account
+
+Everybody can delete their own account: **Your account → Profile → Delete account…**. It takes a sign-in of the last 15 minutes. A server admin can delete any other one
+under **Users**. It cannot be undone. To keep somebody out and have the choice later, disable the account instead.
+
+**At once** every session, API token and public link of the account ends, and so does its connection to the sign-in provider. Its name, email address and password are erased, and the
+address can have a new account.
+
+| What they leave behind                                                  | What becomes of it                                                                                                                                |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pages in spaces that others can open, with their history and comments   | They stay, by "Deleted person"                                                                                                                    |
+| Private pages                                                           | They are in the trash, and gone for good after 30 days                                                                                            |
+| Private pages that they shared with somebody, and the pages above those | They stay. An admin of the workspace takes them over under **Settings → Pages without an owner**                                                  |
+| A workspace that nobody else is in                                      | Nobody can open it, and it is gone for good after 30 days. A server admin can delete it before, under **Workspaces**                              |
+| A workspace that others are in, without another owner                   | The account cannot be deleted. Somebody else has to be made an owner first: by them, or by an admin of the workspace once the account is disabled |
+
+Within those 30 days an admin of the workspace can take over the private space as well, and bring pages back from its trash. Nothing that somebody can open again goes by itself.
+
+What people wrote stays as it is, also a name that stands in the text of a page or in a comment, or that a line of the audit log tells of a public link that changed hands. Backups that were
+made before still have all of it. The only admin of a server cannot be deleted: make somebody else one first.
+
+Somebody whom the sign-in provider still has can get a new, empty account by signing in there again, if [`ZETTEL_OIDC_NEW_ACCOUNTS`](#zettel_oidc_new_accounts) or an invite lets them in. So take them out at
+the provider first.
 
 ### The limits
 

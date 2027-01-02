@@ -10,6 +10,8 @@
 //! the next one is smaller: see `patience.rs`.
 //!
 //! - A deleted **workspace** has `workspaces.deleted_at` and no members.
+//! - A **private space** of a deleted account has `spaces.goes_at`. Of what is in the trash there, the pages go that nobody
+//!   can open.
 //! - Deleted **pages** have an access list with `access_lists.deleted_at`, that nobody is on.
 
 mod patience;
@@ -36,6 +38,11 @@ enum Deleted {
         workspace: Uuid,
         list: Uuid,
     },
+    /// What a deleted account left in the trash of its private space.
+    Private {
+        workspace: Uuid,
+        space: Uuid,
+    },
 }
 
 /// Some pages that have none below them any more: a page has to go after those, because they refer to it. The
@@ -50,6 +57,18 @@ macro_rules! lowest_pages {
         )
     };
 }
+
+/// The pages of the space `$2` that are in the trash, and that nobody can open any more.
+const NOBODYS_PAGES: &str = lowest_pages!(
+    "p.space_id = $2 AND p.trashed_at IS NOT NULL AND p.access_list_id NOT IN (
+       WITH RECURSIVE open AS (
+         SELECT l.id FROM access_lists l
+          WHERE l.workspace_id = $1 AND l.space_id = $2
+            AND EXISTS (SELECT 1 FROM access_grants g WHERE g.workspace_id = $1 AND g.access_list_id = l.id)
+         UNION
+         SELECT l.id FROM open o JOIN access_lists l ON l.workspace_id = $1 AND l.inherits_from = o.id
+       ) SELECT id FROM open)"
+);
 
 /// Deletes up to `$2` rows of a workspace, of those that `$which` chooses.
 macro_rules! some_of {
@@ -100,23 +119,32 @@ impl Deleted {
     /// Everything that is left to remove, what was deleted first at the beginning, and workspaces before pages.
     async fn all(db: &Db) -> Result<Vec<Self>, DbError> {
         let found = sqlx::query_as(
-            "SELECT workspace_id, list FROM (
-               SELECT id AS workspace_id, NULL::uuid AS list, deleted_at FROM workspaces WHERE deleted_at IS NOT NULL
+            "SELECT workspace_id, list, space FROM (
+               SELECT id AS workspace_id, NULL::uuid AS list, NULL::uuid AS space, deleted_at
+                 FROM workspaces WHERE deleted_at IS NOT NULL
                UNION ALL
-               SELECT workspace_id, id, deleted_at FROM access_lists WHERE deleted_at IS NOT NULL
-             ) AS deleted ORDER BY list IS NOT NULL, deleted_at",
+               SELECT workspace_id, id, NULL, deleted_at FROM access_lists WHERE deleted_at IS NOT NULL
+               UNION ALL
+               SELECT workspace_id, NULL, id, goes_at FROM spaces WHERE goes_at <= now()
+             ) AS deleted ORDER BY list IS NOT NULL OR space IS NOT NULL, deleted_at",
         );
-        let found: Vec<(Uuid, Option<Uuid>)> = statement(found.fetch_all(&db.pool)).await?;
-        let deleted = found.into_iter().map(|(workspace, list)| match list {
-            None => Self::Workspace(workspace),
-            Some(list) => Self::Pages { workspace, list },
-        });
+        let found: Vec<(Uuid, Option<Uuid>, Option<Uuid>)> =
+            statement(found.fetch_all(&db.pool)).await?;
+        let deleted = found
+            .into_iter()
+            .map(|(workspace, list, space)| match (list, space) {
+                (None, None) => Self::Workspace(workspace),
+                (Some(list), _) => Self::Pages { workspace, list },
+                (None, Some(space)) => Self::Private { workspace, space },
+            });
         Ok(deleted.collect())
     }
 
     fn workspace(self) -> Uuid {
         match self {
-            Self::Workspace(workspace) | Self::Pages { workspace, .. } => workspace,
+            Self::Workspace(workspace)
+            | Self::Pages { workspace, .. }
+            | Self::Private { workspace, .. } => workspace,
         }
     }
 
@@ -133,6 +161,11 @@ impl Deleted {
             )
             .bind(workspace)
             .bind(list),
+            Self::Private { workspace, space } => sqlx::query(
+                "SELECT 1 FROM spaces WHERE workspace_id = $1 AND id = $2 AND goes_at <= now() FOR UPDATE",
+            )
+            .bind(workspace)
+            .bind(space),
         };
         Ok(statement(marked.fetch_optional(conn)).await?.is_some())
     }
@@ -150,6 +183,10 @@ impl Deleted {
             Self::Pages { workspace, list } => {
                 let lowest = lowest_pages!("p.access_list_id = $2");
                 remove_pages(conn, lowest, (workspace, Some(list)), size).await?
+            }
+            Self::Private { workspace, space } => {
+                remove_pages(conn, NOBODYS_PAGES, (workspace, Some(space)), size).await?
+                    || leave_space(conn, workspace, space).await?
             }
             Self::Workspace(id) => {
                 let lowest = lowest_pages!("$2::uuid IS NULL");
@@ -180,12 +217,12 @@ impl Deleted {
 async fn remove_pages(
     conn: &mut PgConnection,
     lowest: &'static str,
-    (workspace, list): (Uuid, Option<Uuid>),
+    (workspace, which): (Uuid, Option<Uuid>),
     size: Size,
 ) -> Result<bool, DbError> {
     let pages = sqlx::query_scalar(lowest)
         .bind(workspace)
-        .bind(list)
+        .bind(which)
         .bind(size.pages());
     let pages: Vec<Uuid> = statement(pages.fetch_all(&mut *conn)).await?;
     if pages.is_empty() {
@@ -208,6 +245,27 @@ async fn remove_pages(
         .bind(&pages);
     statement(empty.execute(conn)).await?;
     Ok(true)
+}
+
+/// Once nothing is left to remove of a private space: it goes as well, or stays as it is for whoever can open something in
+/// it or takes it over. Always `false`.
+async fn leave_space(
+    conn: &mut PgConnection,
+    workspace: Uuid,
+    space: Uuid,
+) -> Result<bool, DbError> {
+    for sql in [
+        "DELETE FROM spaces s WHERE s.workspace_id = $1 AND s.id = $2
+            AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.workspace_id = $1 AND p.space_id = $2)
+            AND NOT EXISTS (SELECT 1 FROM access_lists l
+                              JOIN access_grants g ON g.workspace_id = $1 AND g.access_list_id = l.id
+                             WHERE l.workspace_id = $1 AND l.space_id = $2)",
+        "UPDATE spaces SET goes_at = NULL WHERE workspace_id = $1 AND id = $2",
+    ] {
+        let sql = sqlx::query(sql).bind(workspace).bind(space);
+        statement(sql.execute(&mut *conn)).await?;
+    }
+    Ok(false)
 }
 
 /// Once all pages are gone. `false` when the workspace is gone too.
@@ -330,6 +388,10 @@ mod tests {
         for live in [
             Deleted::Workspace(workspace),
             Deleted::Pages { workspace, list },
+            Deleted::Private {
+                workspace,
+                space: pages.private.id.0,
+            },
         ] {
             assert!(!live.step(&db, Size::default()).await?, "{live:?}");
             assert_eq!(rows().await?, before, "{live:?}");

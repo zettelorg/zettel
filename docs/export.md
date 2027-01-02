@@ -204,7 +204,7 @@ version.
 | `icon`                     | Its icon, or `null`.                                                                                                            |
 | `tags`                     | The ids of its tags. The manifest has their names and colours.                                                                  |
 | `created_at`, `updated_at` | Times.                                                                                                                          |
-| `created_by`               | The id of the account that made it, or `null` once that is deleted.                                                             |
+| `created_by`               | The id of the account that made it, also after that was deleted, or `null` if nobody knows.                                     |
 | `edited_by`                | Who edited it last, and through what, as the tree of the API says it to this reader, or `null`.                                 |
 | `files`                    | Its files whose bytes are in the archive: what `GET …/files` says of each (`id`, `name`, `kind`, `size_bytes`), and its `path`. |
 | `properties`               | What it has of its properties: what `GET …/pages/{page_id}/properties` says, each with its kind, its options and its `value`.   |
