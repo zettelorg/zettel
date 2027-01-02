@@ -69,13 +69,19 @@ async fn the_copy_of_a_page_shows_the_copy_of_its_database() -> Result<()> {
     .await?;
     let id = made["id"].as_str().context("no id")?;
     ask(format!("/databases/{id}/views"), json!({ "name": "Board" })).await?;
-    let original = stage.db.texts(named).await?.concat();
+    let original: String = stage
+        .db
+        .texts(named, &[])
+        .await?
+        .into_iter()
+        .flatten()
+        .collect();
     let (database, view) = original.split_once(' ').context("no view")?;
     let text = format!("[Tasks](zettel:page/{database} \"database {view}\")");
     stage.write(page, append(&text)).await?.json::<Value>()?;
     let copied: DuplicatedPage = copy(&stage, page, "all").await?.json()?;
-    let all = stage.db.texts(named).await?;
-    let [_, of_copy] = &all[..] else {
+    let all = stage.db.texts(named, &[]).await?;
+    let [_, Some(of_copy)] = &all[..] else {
         anyhow::bail!("{all:?}");
     };
     let shown = serde_json::to_value(stage.blocks(copied.id).await?.blocks)?;
