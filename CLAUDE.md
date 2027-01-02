@@ -610,6 +610,9 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   nothing else to do (`editor/ui/lazy.ts`). A menu that opens while typing has its names from the start, and its signs from
   `format/formatParts.ts`. Tables and the simple marks are our own (`schema/table.ts`, `schema/simpleMarks.ts`), because Tiptap's bring
   Markdown and column widths along.
+- **The first load** has a cap as well (`web/scripts/bundle-size.ts`), and it lists by name every file that a screen needs. A small
+  module or an icon that most screens load goes in `screensShare` or `formsShare` of `web/vite.config.ts`, or it is a file and a request of its own.
+  The router's memory of scrolling is not in the build: `web/src/app/scroll-to-top.ts` stands in for it.
 - **Help with a text** is in the editor (`editor/ui/help`, a file of its own that the first help fetches), which knows only `TextHelp`: `features/text-help` asks the server.
   A suggestion is on the page only after a press, as the step `help`. **After Replace the page is what was before the marked letters, exactly the suggestion, and what was
   behind them**: `plan.ts` decides the final blocks first, and `apply.ts` changes the page from the end to the beginning. `replaced.test.ts` holds it with what `Masked::changed` really
