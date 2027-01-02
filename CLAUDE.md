@@ -562,7 +562,8 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   a time, and a worker that takes too long is ended. Of its own pages the app
   frames that one and no other. Where blocks are only read (`features/blocks`: an older version, a visitor's page) both are
   shown by that same code (`ui/shown`), which only a text with such a block fetches. `docs/html-blocks.md` says it for people.
-- **A formula** is read by a worker (`ui/shown/formula/worker.ts`), and the page gets elements of MathML as data: `allowed.ts` has the list of what one may be drawn with.
+- **A formula** is read by a worker (`ui/shown/formula/worker.ts`), and the page gets elements of MathML as data: `allowed.ts` has the list of what one may be drawn with, and
+  `library.test.ts` beside it draws every command of the library: whatever is left out is in `test/refused-in-formulas.ts`, with its reason.
   In a line it is the mark `math` on its source, which `editor/ui/formula/drawing.ts` stands in for while nobody is in it; on its own it is code in the language `math`.
 - **What a person has folded** is never in the document: `flat/outlinePlugin.ts` hides what is below a closed toggle or heading, opens it for a caret, and `ui/pageFolds.ts` keeps
   both in this browser.
