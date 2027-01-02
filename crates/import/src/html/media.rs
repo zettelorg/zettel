@@ -78,40 +78,56 @@ impl<'a> Converter<'a> {
     /// Where the image is: the first of these places that says anything, and is not only there until a script has loaded the
     /// image. Nothing that says so may be forgotten here, because an image without an address is none, and goes without a word.
     fn image_address(&self, id: NodeId) -> &'a str {
-        let first = self.addresses(id).next();
-        let real = self.addresses(id).find(|it| !self.is_placeholder(it));
-        real.or(first).unwrap_or_default()
+        let waits = self.late_addresses(id).next().is_some();
+        let all = || self.addresses(id).chain(self.late_addresses(id));
+        let real = all().find(|it| !self.is_placeholder(it, waits));
+        real.or_else(|| all().next()).unwrap_or_default()
     }
 
-    /// All addresses that an image has, the one that a browser takes first.
-    fn addresses(&self, id: NodeId) -> impl Iterator<Item = &'a str> {
+    /// What an attribute says, if that is anything.
+    fn said(&self, id: NodeId, name: &str) -> Option<&'a str> {
+        let address = self.dom.attribute(id, name)?;
+        (!address.trim().is_empty()).then_some(address)
+    }
+
+    fn largest(&self, id: NodeId, name: &str) -> Option<&'a str> {
+        srcset::largest(self.said(id, name)?)
+    }
+
+    /// The `<source>` elements beside an image in a `<picture>`.
+    fn sources(&self, id: NodeId) -> impl Iterator<Item = NodeId> {
         let dom = self.dom;
-        let said = move |id, name| {
-            let address = dom.attribute(id, name)?;
-            (!address.trim().is_empty()).then_some(address)
-        };
-        let largest = move |id, name| srcset::largest(said(id, name)?);
-        // A web page that loads its images late has a script that takes the address from there.
-        let late = move |id| [said(id, "data-src"), largest(id, "data-srcset")];
         let picture = dom.node(id).and_then(|node| node.parent);
         let picture = picture.filter(|parent| dom.tag(*parent) == "picture");
-        let sources = move || {
-            let beside = picture
-                .into_iter()
-                .flat_map(move |picture| dom.children(picture));
-            beside.filter(move |beside| dom.tag(*beside) == "source")
-        };
-        let own = [said(id, "src"), largest(id, "srcset")].into_iter();
-        let beside = sources().map(move |source| largest(source, "srcset"));
-        let late_beside =
-            sources().flat_map(move |source| late(source).into_iter().chain([said(source, "src")]));
-        let all = own.chain(beside).chain(late(id)).chain(late_beside);
-        all.flatten()
+        let beside = picture
+            .into_iter()
+            .flat_map(move |picture| dom.children(picture));
+        beside.filter(move |beside| dom.tag(*beside) == "source")
+    }
+
+    /// The addresses that a browser knows, the one that it takes first.
+    fn addresses(&self, id: NodeId) -> impl Iterator<Item = &'a str> {
+        let own = [self.said(id, "src"), self.largest(id, "srcset")];
+        let beside = self
+            .sources(id)
+            .map(|source| self.largest(source, "srcset"));
+        own.into_iter().chain(beside).flatten()
+    }
+
+    /// Those that a script takes when the image comes into view, and one in a place where nobody looks for it.
+    fn late_addresses(&self, id: NodeId) -> impl Iterator<Item = &'a str> {
+        let late = |id| [self.said(id, "data-src"), self.largest(id, "data-srcset")];
+        let beside = self.sources(id).flat_map(move |source| {
+            let [one, other] = late(source);
+            [one, other, self.said(source, "src")]
+        });
+        late(id).into_iter().chain(beside).flatten()
     }
 
     /// Whether an address is that of a picture which only keeps the place of another one: it is tiny, or it is called so, or it is
     /// written into the page in a way that none can be read from.
-    fn is_placeholder(&self, address: &str) -> bool {
+    /// `waits` says whether the page loads the picture later: otherwise a small file is a small picture.
+    fn is_placeholder(&self, address: &str, waits: bool) -> bool {
         if is_data(address) {
             return address.len() <= TINY_ADDRESS || EmbeddedImage::parse(address).is_err();
         }
@@ -125,7 +141,7 @@ impl<'a> Converter<'a> {
             return true;
         }
         match self.links.resolve(address) {
-            Address::File(file) => self.links.size_of(&file.entry) <= Some(TINY_FILE),
+            Address::File(file) => waits && self.links.size_of(&file.entry) <= Some(TINY_FILE),
             Address::Note { .. }
             | Address::SkippedNote(_)
             | Address::Elsewhere { .. }

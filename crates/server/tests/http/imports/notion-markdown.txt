@@ -3,13 +3,12 @@ What the report says:
 1 folder
 3 page
 5 row
-2 formula_as_text
 1 link_unresolved
 10 property_kind_guessed
 
 # "Imported from Notion" the root made
     # "The garden: what we grow" a0000000000000000000000000000001 imported
-      paragraph {"text":[{"marks":[],"text":"A first line","type":"text"},{"type":"line_break"},{"marks":[],"text":"and a second one. ","type":"text"},{"marks":[{"type":"bold"}],"text":"Bold","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"italic"}],"text":"slanted","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"strike"}],"text":"gone","type":"text"},{"marks":[],"text":" and ","type":"text"},{"marks":[{"type":"code"}],"text":"code","type":"text"},{"marks":[],"text":". ","type":"text"},{"marks":[{"type":"code"}],"text":"$a^2$","type":"text"},{"marks":[],"text":" is a formula.","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"A first line","type":"text"},{"type":"line_break"},{"marks":[],"text":"and a second one. ","type":"text"},{"marks":[{"type":"bold"}],"text":"Bold","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"italic"}],"text":"slanted","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"strike"}],"text":"gone","type":"text"},{"marks":[],"text":" and ","type":"text"},{"marks":[{"type":"code"}],"text":"code","type":"text"},{"marks":[],"text":". ","type":"text"},{"marks":[{"type":"math"}],"text":"a^2","type":"text"},{"marks":[],"text":" is a formula.","type":"text"}]}
       page_link {"page_id":"<a0000000000000000000000000000002>"}
       page_link {"page_id":"<a0000000000000000000000000000003>"}
       paragraph {"text":[{"marks":[],"text":"See ","type":"text"},{"marks":[{"href":"zettel:page/<a0000000000000000000000000000002>","type":"link"}],"text":"the tools","type":"text"},{"marks":[],"text":", nothing (Gone%20a000000000000000000000000000000f.md) and ","type":"text"},{"marks":[{"href":"https://example.org/a","type":"link"}],"text":"the web","type":"text"},{"marks":[],"text":".","type":"text"}]}
@@ -21,19 +20,21 @@ What the report says:
         paragraph {"text":[{"marks":[],"text":"in rows","type":"text"}]}
       bulleted {"text":[{"marks":[],"text":"Folded once","type":"text"}]}
         paragraph {"text":[{"marks":[],"text":"Hidden below.","type":"text"}]}
-      code {"language":"latex","long_lines":"scroll","text":"x = 1"}
+      code {"language":"math","long_lines":"scroll","text":"x = 1"}
       code {"language":"python","long_lines":"scroll","text":"<aside>\nprint(\"# no heading\")"}
       image {"align":"start","alt":"A map","file_id":"<map.png>"}
       file {"file_id":"<plan.pdf>","name":"plan.pdf"}
+      file {"file_id":"<birds.mp3>","name":"birds.mp3"}
       divider {}
       quote {"text":[{"marks":[],"text":"Said by nobody","type":"text"}]}
       file {"file_id":"<seeds.csv>","name":"seeds.csv"}
+      - file "birds.mp3" audio/mpeg 10 39410d7c8cf9dab636981c5c70580829
       - file "map.png" image/png 33 7b19cb59d01885dc74f780d3be2d2918
       - file "plan.pdf" application/pdf 17 bc46105e27b085349c27f7952ada0512
       - file "seeds.csv" application/octet-stream 8 e5ebd4c02cefbe7955977c67ada242b7
       - names <a0000000000000000000000000000002>
       - names <a0000000000000000000000000000003>
-      - warned [{"count": 2, "warning": "formula_as_text"}, {"count": 1, "warning": "link_unresolved"}]
+      - warned [{"count": 1, "warning": "link_unresolved"}]
         # "Tools" a0000000000000000000000000000002 imported
           paragraph {"text":[{"marks":[],"text":"A spade, and back to ","type":"text"},{"marks":[{"href":"zettel:page/<a0000000000000000000000000000001>","type":"link"}],"text":"the garden","type":"text"},{"marks":[],"text":".","type":"text"}]}
           paragraph {"text":[{"marks":[],"text":"Status: this is no property","type":"text"}]}

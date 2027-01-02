@@ -6,7 +6,7 @@
  * The page is empty after `damaged_content`, `missing_file` and `unusable_file`, and has only text, addresses
  * and alternative texts after `markup_too_complex`. After `…_lost`, `unsupported_element`, `unknown_callout`,
  * `custom_task_state`, `nesting_flattened` and `invalid_utf8` the text is there and looks different.
- * `…_as_link` and `formula_as_text` say what something became. What `…_removed`, `missing_image` and
+ * `…_as_link` says what something became, and `formula_as_text` that a formula is too long to be drawn and stays as code. What `…_removed`, `missing_image` and
  * `missing_attachment` are about is gone. `parent_not_imported` and `parent_unusable`: the page moves up to the
  * nearest one that is imported. `nested_too_deep`: the note is more than 62 levels down, so its page is beside
  * those of the 62nd. `title_…`, `malformed_…`, `invalid_…` and `shared_file` are about what the

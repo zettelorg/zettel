@@ -5,7 +5,6 @@ What the report says:
 4 row
 1 formatting_lost
 1 layout_lost
-2 formula_as_text
 3 color_changed
 1 link_unresolved
 3 property_as_text
@@ -13,7 +12,7 @@ What the report says:
 # "Imported from Notion" the root made
     # "The garden: what we grow" a0000000000000000000000000000001 imported
       paragraph {"text":[{"marks":[],"text":"All of it in one place.","type":"text"}]}
-      paragraph {"text":[{"marks":[],"text":"A first line","type":"text"},{"type":"line_break"},{"marks":[],"text":"and a second one. ","type":"text"},{"marks":[{"type":"bold"}],"text":"Bold","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"italic"}],"text":"slanted","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"underline"}],"text":"under","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"strike"}],"text":"gone","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"code"}],"text":"code","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"background":null,"text":"rose","type":"color"}],"text":"red","type":"text"},{"marks":[],"text":" and ","type":"text"},{"marks":[{"background":"blue","text":null,"type":"color"}],"text":"on blue","type":"text"},{"marks":[],"text":". ","type":"text"},{"marks":[{"type":"code"}],"text":"a^2","type":"text"},{"marks":[],"text":" is a formula. Ask @Ana on @May 4, 2026.","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"A first line","type":"text"},{"type":"line_break"},{"marks":[],"text":"and a second one. ","type":"text"},{"marks":[{"type":"bold"}],"text":"Bold","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"italic"}],"text":"slanted","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"underline"}],"text":"under","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"strike"}],"text":"gone","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"code"}],"text":"code","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"background":null,"text":"rose","type":"color"}],"text":"red","type":"text"},{"marks":[],"text":" and ","type":"text"},{"marks":[{"background":"blue","text":null,"type":"color"}],"text":"on blue","type":"text"},{"marks":[],"text":". ","type":"text"},{"marks":[{"type":"math"}],"text":"a^2","type":"text"},{"marks":[],"text":" is a formula. Ask @Ana on @May 4, 2026.","type":"text"}]}
       paragraph {"text":[{"page_id":"<a0000000000000000000000000000002>","type":"page_link"}]}
       paragraph {"text":[{"marks":[],"text":"See ","type":"text"},{"marks":[{"href":"zettel:page/<a0000000000000000000000000000002>","type":"link"}],"text":"the tools","type":"text"},{"marks":[],"text":", nothing and ","type":"text"},{"marks":[{"href":"https://example.org/a","type":"link"}],"text":"the web","type":"text"},{"marks":[],"text":".","type":"text"}]}
       heading {"level":"two","text":[{"marks":[{"background":null,"text":"green","type":"color"}],"text":"Work","type":"text"}]}
@@ -32,11 +31,15 @@ What the report says:
       numbered {"text":[{"marks":[],"text":"Two","type":"text"}]}
       paragraph {"text":[{"marks":[],"text":"Above","type":"text"}]}
         paragraph {"text":[{"marks":[],"text":"and below it.","type":"text"}]}
-      code {"language":"latex","long_lines":"scroll","text":"x = 1"}
+      code {"language":"math","long_lines":"scroll","text":"x = 1"}
       code {"language":"python","long_lines":"scroll","text":"print(\"# no heading\")"}
       image {"align":"start","alt":"","file_id":"<map.png>","width":50}
       paragraph {"text":[{"marks":[{"type":"italic"}],"text":"A map","type":"text"}]}
       file {"file_id":"<plan.pdf>","name":"plan.pdf"}
+      file {"file_id":"<birds.mp3>","name":"birds.mp3"}
+      database {"page_id":"<a0000000000000000000000000000003>"}
+      heading {"level":"three","text":[{"marks":[],"text":"Of another workspace","type":"text"}]}
+      table {"rows":[{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"Name","type":"text"}]}]},{"cells":[{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"Hoe","type":"text"}]}]}]}
       paragraph {"text":[{"marks":[{"href":"https://example.org/seeds","type":"link"}],"text":"Seeds","type":"text"}]}
       paragraph {"text":[{"marks":[],"text":"All about seeds.","type":"text"}]}
       paragraph {"text":[{"marks":[],"text":"Left","type":"text"}]}
@@ -44,10 +47,12 @@ What the report says:
       table {"rows":[{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"Bed","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"North","type":"text"}]}]}]}
       quote {"text":[{"marks":[],"text":"Said by nobody","type":"text"}]}
       divider {}
+      - file "birds.mp3" audio/mpeg 10 39410d7c8cf9dab636981c5c70580829
       - file "map.png" image/png 33 7b19cb59d01885dc74f780d3be2d2918
       - file "plan.pdf" application/pdf 17 bc46105e27b085349c27f7952ada0512
       - names <a0000000000000000000000000000002>
-      - warned [{"count": 1, "warning": "formatting_lost"}, {"count": 1, "warning": "layout_lost"}, {"count": 2, "warning": "formula_as_text"}, {"count": 3, "warning": "color_changed"}, {"count": 1, "warning": "link_unresolved"}]
+      - names <a0000000000000000000000000000003>
+      - warned [{"count": 1, "warning": "formatting_lost"}, {"count": 1, "warning": "layout_lost"}, {"count": 3, "warning": "color_changed"}, {"count": 1, "warning": "link_unresolved"}]
         # "Tools" a0000000000000000000000000000002 imported
           paragraph {"text":[{"marks":[],"text":"A spade, and back to ","type":"text"},{"marks":[{"href":"zettel:page/<a0000000000000000000000000000001>","type":"link"}],"text":"the garden","type":"text"},{"marks":[],"text":".","type":"text"}]}
           - names <a0000000000000000000000000000001>

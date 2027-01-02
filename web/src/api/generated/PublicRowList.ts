@@ -4,7 +4,7 @@ import type { PublicRow } from "./PublicRow";
 import type { PublicRowsGroup } from "./PublicRowsGroup";
 
 /**
- * Rows of a database that a public link shows, as one of its views has them. In groups, the first 25 of each of the first 40
+ * Rows of a database that a public link shows, as one of its views has them. In groups, the first 10 of each of the first 20
  * groups, one group after the other.
  */
 export type PublicRowList = { 

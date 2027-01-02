@@ -20,6 +20,7 @@ export type WireLimits = {
   document_bytes: 16777216;
   file_name_chars: 255;
   filter_tests: 50;
+  formula_chars: 5000;
   help_before_chars: 4000;
   help_text_chars: 20000;
   id_alphabet: "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";

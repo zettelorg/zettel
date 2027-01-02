@@ -157,6 +157,7 @@ impl Work<'_> {
             "table" | "div" if has("collection-content") => self.rows(id),
             "h4" if has("collection-title") => self.dom.rename(id, "h3"),
             "p" => self.paragraph(id),
+            "br" if self.is_behind_rows(id) => return self.dom.cut_out(id),
             "div" if has("checkbox") => self.checkbox(id, has("checkbox-on")),
             "div" if has("column-list") => self.lost_layout("columns"),
             "div" if has("indented") => self.below(id),
@@ -392,6 +393,15 @@ impl Work<'_> {
             self.dom.append(paragraph, words);
             self.dom.put_behind(id, paragraph);
         }
+    }
+
+    /// Notion puts empty lines there.
+    fn is_behind_rows(&self, id: NodeId) -> bool {
+        let before = self.dom.node(id).and_then(|node| node.previous);
+        before.is_some_and(|before| {
+            self.dom
+                .has_any_class(before, &["collection-content", DATABASE])
+        })
     }
 
     /// The parser ends a paragraph where a box begins that is in it, and makes an empty one of its end.
