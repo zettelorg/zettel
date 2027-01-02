@@ -1,13 +1,12 @@
 import { useEffect, useEffectEvent, type KeyboardEvent } from "react";
 
-import { errorMessage } from "@/api/errors";
 import type { GroupKey, PageId, PropertyValue } from "@/api/types";
 import { isTicked } from "@/api/values";
-import { TITLE, valueText } from "@/features/properties";
+import { TITLE } from "@/features/properties";
 import { atLeastLevel } from "@/features/sharing";
-import { showToast } from "@/ui";
 
 import { useShown } from "../context";
+import type { Put } from "../use-put";
 import type { TableContext } from "./context";
 import { type Cell, HEADER, only } from "./cursor";
 import { gridAction, type GridAction } from "./keys";
@@ -20,6 +19,9 @@ interface Around {
   table: TableLines;
   grid: GridState;
   paste: ReturnType<typeof usePaste>;
+  put: Put;
+  /** A row was sent to another place from its menu. */
+  onSent: (id: PageId) => void;
   /** The line with the keyboard. */
   active: Line | undefined;
 }
@@ -35,9 +37,9 @@ const openMenu = (cell: Element | null) =>
 type Bare = "clear" | "open" | "menu" | "undo" | "redo";
 
 /** What the keys, the pointer and the clipboard do in a table. */
-export function useTableActions({ table, grid, paste, active }: Around) {
+export function useTableActions({ table, grid, paste, active, put, onSent }: Around) {
   const shown = useShown();
-  const { view, own, desk, sheet, rows, editable, isTouched, placeOf, say } = shown;
+  const { desk, sheet, rows, editable, isTouched, placeOf } = shown;
   const { lines, columns, fold } = table;
   const { cursor, editing, box } = grid;
 
@@ -62,28 +64,20 @@ export function useTableActions({ table, grid, paste, active }: Around) {
     // The line for a new row is one cell, whichever column somebody has come down from.
     else grid.edit(line.is === "new" ? { ...cell, column: TITLE } : cell, start);
   };
-  const isByHand = (own.sorts ?? view.sorts).length === 0;
   /** Moves a row by one place, where the order is the one that people give by hand, and says where it is then. */
   const shiftRow = ({ id, set }: { id: PageId; set: GroupKey }, by: 1 | -1) => {
-    if (!editable || !isByHand) return;
+    if (!editable) return;
+    if (!put.isOrdered) {
+      put.refuse();
+      return;
+    }
     // Another press can come before this one has been drawn.
-    const now = sheet.view();
-    const { ids = [], count = 0 } = now.sets.find(({ key }) => key === set) ?? {};
+    const { sets } = sheet.view();
+    const { ids = [] } = sets.find(({ key }) => key === set) ?? {};
     const at = ids.indexOf(id);
     const after = ids[by === 1 ? at + 1 : at - 2];
     if (at < 0 || (by === 1 ? after === undefined : at === 0)) return;
-    const spot = after === undefined ? "start" : { after };
-    const title = valueText(now.valueOf(id, TITLE)) || "Untitled";
-    say(`${title} is row ${at + by + 1} of ${count} now.`);
-    desk
-      .move(sheet, id, { set, to: null, from: null, spot, isOrdered: true })
-      .catch((error: unknown) =>
-        showToast({
-          title: `“${title}” was not moved`,
-          description: errorMessage(error),
-          tone: "danger",
-        }),
-      );
+    put.put({ id, from: set, set, spot: after === undefined ? "start" : { after }, sets });
   };
 
   const shiftActive = (by: 1 | -1) => {
@@ -195,6 +189,25 @@ export function useTableActions({ table, grid, paste, active }: Around) {
       grid.go(only({ line: rowKey(set, id), column: columns[1]?.id ?? TITLE }));
     }
   };
+  /** To one end of its list, or into another group. */
+  const sendRow = (id: PageId, from: GroupKey, set: GroupKey, spot: "start" | "end") => {
+    const { sets } = sheet.view();
+    // It goes out of sight as a rule, and what is in view stays.
+    if (put.put({ id, from, set, spot, sets })) onSent(id);
+  };
+  const movesOf: TableContext["movesOf"] = (row) => {
+    const { id, set } = row;
+    const groups = rows.sets.flatMap(({ key }) =>
+      key === set || put.nameOf(key) === "" ? [] : [{ key, name: put.nameOf(key) }],
+    );
+    return {
+      inOrder: put.isOrdered
+        ? { by: (by) => shiftRow(row, by), toEnd: (spot) => sendRow(id, set, set, spot) }
+        : { sortedBy: put.sortedBy ?? "", unsort: put.unsort },
+      groups,
+      intoGroup: (key) => sendRow(id, set, key, "end"),
+    };
+  };
   const events = {
     // In the header the arrows go through the names, and do not open a menu.
     onKeyDownCapture: (event: KeyboardEvent) => {
@@ -204,5 +217,5 @@ export function useTableActions({ table, grid, paste, active }: Around) {
       if (cursor?.at.line !== HEADER) onKeyDown(event);
     },
   };
-  return { events, onCell, onReach, onNew, onShift: isByHand ? shiftRow : null };
+  return { events, onCell, onReach, onNew, movesOf };
 }

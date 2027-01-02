@@ -1,9 +1,9 @@
-import { FileText } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { errorMessage } from "@/api/errors";
 import type { TrashedPage } from "@/api/types";
 import { RowTitle, When } from "@/features/settings";
+import { signOf } from "@/features/tree";
 import { useRowWindow } from "@/lib/rowWindow";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { Button, FormError, Icon } from "@/ui";
@@ -20,7 +20,7 @@ function PageCell({ page }: { page: TrashedPage }) {
   return (
     <span className="flex min-w-0 items-center gap-3">
       <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center text-ink-muted">
-        {page.icon ?? <Icon icon={FileText} />}
+        {page.icon ?? <Icon icon={signOf(page.kind)} />}
       </span>
       <RowTitle
         title={shownTitle(page)}

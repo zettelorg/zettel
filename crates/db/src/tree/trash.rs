@@ -4,8 +4,8 @@ use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, MovedPage, Page, PageId, PageRestore, PartOf, RestorePlace,
-    SeveralPages, SpaceId, TrashCursor, TrashPart, TrashedPage, TrashedPages, UserId,
+    AccessLevel, ApiErrorCode, MovedPage, Page, PageId, PageKind, PageRestore, PartOf,
+    RestorePlace, SeveralPages, SpaceId, TrashCursor, TrashPart, TrashedPage, TrashedPages, UserId,
 };
 
 use super::announce::{announce_gone, announce_new, with_lists};
@@ -40,7 +40,9 @@ macro_rules! trash_lines {
     ($which:literal) => {
         concat!(
             readable_cte!(),
-            "SELECT p.id, p.title, p.icon, ",
+            "SELECT p.id, p.title, p.icon,
+                    EXISTS (SELECT 1 FROM databases d WHERE d.workspace_id = $1 AND d.page_id = p.id)
+                      AS is_database, ",
             readable_level!("p.access_list_id"),
             " AS level, p.trashed_at, ",
             account!("p.trashed_by"),
@@ -75,6 +77,7 @@ struct TrashRow {
     id: Uuid,
     title: String,
     icon: Option<String>,
+    is_database: bool,
     level: i16,
     trashed_at: OffsetDateTime,
     trashed_by: Option<Uuid>,
@@ -98,6 +101,7 @@ impl TryFrom<TrashRow> for TrashedPage {
             id: PageId(row.id),
             title: decode(row.title)?,
             icon: row.icon.map(decode).transpose()?,
+            kind: PageKind::new(row.is_database),
             at: row.trashed_at.into(),
             by: person(row.trashed_by, row.trasher_name)?,
             level,

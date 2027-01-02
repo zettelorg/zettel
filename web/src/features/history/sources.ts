@@ -4,7 +4,7 @@ import { routeUrl } from "@/api/route";
 import type { Editor, UserId } from "@/api/types";
 import { useMe } from "@/app/session";
 import type { BlockSources } from "@/features/blocks";
-import { pagePath, useTree } from "@/features/tree";
+import { pagePath, signOf, useTree } from "@/features/tree";
 
 import type { Where } from "./queries";
 
@@ -33,7 +33,12 @@ export function useBlockSources(
         const node = tree?.byId.get(id);
         return node === undefined
           ? null
-          : { title: node.title, icon: node.icon, href: pagePath(slug, node) };
+          : {
+              title: node.title,
+              icon: node.icon,
+              sign: signOf(node.kind),
+              href: pagePath(slug, node),
+            };
       },
       person: (id) => names.get(id) ?? null,
       // A member's text names people by their accounts.

@@ -2,6 +2,7 @@
 import type { AccessLevel } from "./AccessLevel";
 import type { Icon } from "./Icon";
 import type { PageId } from "./PageId";
+import type { PageKind } from "./PageKind";
 import type { PageTitle } from "./PageTitle";
 import type { Person } from "./Person";
 import type { RestorePlace } from "./RestorePlace";
@@ -11,7 +12,7 @@ import type { Timestamp } from "./Timestamp";
  * A line of the trash. Pages that went there together with one above them are not listed, unless
  * the reader cannot see that one.
  */
-export type TrashedPage = { id: PageId, title: PageTitle, icon: Icon | null, at: Timestamp, 
+export type TrashedPage = { id: PageId, title: PageTitle, icon: Icon | null, kind: PageKind, at: Timestamp, 
 /**
  * `null` if nobody knows.
  */

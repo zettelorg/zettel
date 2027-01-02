@@ -40,6 +40,7 @@ describe("the menu of a page", () => {
       "Export",
       "Other names…",
       "Move to…",
+      "Turn into a database…",
       "Version history",
       "Move to trash",
     ]);

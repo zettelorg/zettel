@@ -2,7 +2,7 @@ import { ChevronsLeftRight, ChevronsRightLeft, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import type { GroupKey, PageId, Property } from "@/api/types";
-import { readTitle, TextEditor, TITLE, valueText } from "@/features/properties";
+import { readTitle, TextEditor } from "@/features/properties";
 import { atLeastLevel } from "@/features/sharing";
 import { Button, Icon, IconButton } from "@/ui";
 
@@ -180,7 +180,7 @@ export function BoardView() {
   const [ownFolds, setOwnFolds] = useState<readonly GroupKey[] | null>(null);
   const folded = ownFolds ?? view.folded;
   const [wanted, setFocused] = useState<string | null>(null);
-  const carrying = useCarrying(rows.sets, (id) => valueText(rows.valueOf(id, TITLE)) || "Untitled");
+  const carrying = useCarrying(rows.sets);
   const { now } = carrying;
   // Under the pointer the card stays where it was taken, and a line says where it would go. With the keys it goes along.
   const columns = now?.by === "keys" ? withCarried(rows.sets, now.id, now.from, now.to) : rows.sets;
