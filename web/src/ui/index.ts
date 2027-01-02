@@ -57,6 +57,7 @@ export {
   type MenuProps,
   type MenuSubProps,
 } from "./Menu";
+export { Lost, NoDialog, type LostProps, type NoDialogProps } from "./Lost";
 export { MenuChoice, type MenuChoiceProps } from "./MenuChoice";
 export { Palette, type PaletteGroup, type PaletteProps, type PaletteTarget } from "./Palette";
 export { PasswordField, type PasswordFieldProps } from "./PasswordField";

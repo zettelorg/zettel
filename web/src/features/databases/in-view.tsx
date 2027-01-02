@@ -1,7 +1,5 @@
 import {
   type KeyboardEvent,
-  lazy,
-  Suspense,
   useEffect,
   useEffectEvent,
   useId,
@@ -25,7 +23,7 @@ import type { Undone } from "./history";
 import { NoRows } from "./no-rows";
 import { fromStart } from "./setup/from-filters";
 import { firstTest } from "./setup/tests";
-import { TableView } from "./table/table-view";
+import { Layout } from "./layouts";
 import { OwnBar, Toolbar } from "./toolbar";
 import { questionOf, rowsDependOn, useDeskView, useSheet } from "./use-database";
 import type { Setup } from "./use-setup";
@@ -33,11 +31,6 @@ import { useToday } from "./use-today";
 import { ViewTabs } from "./view-tabs";
 import { RowsState, Waiting } from "./waiting";
 import { WaitingChanges } from "./waiting-changes";
-
-const BoardView = lazy(async () => ({ default: (await import("./board/board-view")).BoardView }));
-const CalendarView = lazy(async () => ({
-  default: (await import("./calendar/calendar-view")).CalendarView,
-}));
 
 /** What is looked at of a key that was pressed, whether React or the browser tells of it. */
 type Key = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "defaultPrevented"> & {
@@ -106,24 +99,6 @@ function Unsaved({ desk }: { desk: Desk }) {
       onDrop={({ change, key }) => desk.drop(change, key)}
     />
   );
-}
-
-function Body({ layout }: { layout: View["layout"] }) {
-  switch (layout) {
-    case "table":
-      return <TableView />;
-    case "board":
-      return <BoardView />;
-    case "calendar":
-      return <CalendarView />;
-  }
-}
-
-/** Beside a layout, whose code can come later than the rows: this is there when that is. */
-function Arrived({ onArrived }: { onArrived: () => void }) {
-  const arrived = useEffectEvent(onArrived);
-  useEffect(() => arrived(), []);
-  return null;
 }
 
 export interface InViewProps {
@@ -230,10 +205,7 @@ export function InView(props: InViewProps) {
         }}
       >
         {rows.state.is === "ready" || rows.sets.length > 0 ? (
-          <Suspense fallback={<Waiting />}>
-            <Body layout={view.layout} />
-            <Arrived onArrived={() => inText?.onDrawn()} />
-          </Suspense>
+          <Layout layout={view.layout} onDrawn={() => inText?.onDrawn()} />
         ) : (
           <Waiting />
         )}

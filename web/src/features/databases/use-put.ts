@@ -6,7 +6,7 @@ import { showToast } from "@/ui";
 
 import { useShown } from "./context";
 import { nameOfGroup } from "./group-name";
-import { standsAt } from "./rows/place";
+import { standsAt, togetherAt } from "./rows/place";
 import type { SheetView } from "./rows/sheet";
 import type { ShownSet, Spot } from "./rows/shown";
 import { aboutIn } from "./setup/tests";
@@ -121,11 +121,8 @@ export function usePut() {
       refuse();
       return false;
     }
-    const was = sets.find(({ key }) => key === set)?.ids.filter((id) => !ids.includes(id)) ?? [];
-    const at = spot === "start" ? 0 : spot === "end" ? was.length : was.indexOf(spot.after) + 1;
-    const now = was.toSpliced(at, 0, ...ids);
-    if (now.every((id, place) => sets.find(({ key }) => key === set)?.ids[place] === id))
-      return false;
+    const { isMoved, above } = togetherAt(sets, set, ids, spot);
+    if (!isMoved) return false;
     // All of them go, or none: what says that they have moved has to be so for each.
     if (ids.some((id) => sheet.view().rowOf(id) === undefined)) {
       say("One of these rows is not here any more.");
@@ -146,7 +143,11 @@ export function usePut() {
         tone: "danger",
       }),
     );
-    say(`${ids.length} rows are rows ${at + 1} to ${at + ids.length} now.`);
+    say(
+      above === null
+        ? `${ids.length} rows are the last rows now.`
+        : `${ids.length} rows are rows ${above + 1} to ${above + ids.length} now.`,
+    );
     return true;
   };
   return { put, putMany, nameOf, titleOf, isOrdered, sortedBy, unsort, refuse };

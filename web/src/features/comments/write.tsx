@@ -1,4 +1,4 @@
-import { Suspense, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import type { Inline, ThreadId } from "@/api/types";
 import { CommentField, type Opening } from "@/editor";
@@ -36,22 +36,21 @@ export function Writing(props: WritingProps) {
   const { place, label, action, initial, reader, opening, problem = null, onSend, onClose } = props;
   const desk = useDesk();
   return (
-    <Suspense fallback={<div className="cm-field-wait" aria-hidden="true" />}>
-      <CommentField
-        place={placeName(desk.where, place)}
-        page={desk.where.page_id}
-        thread={threadOf(place)}
-        label={label}
-        action={action}
-        initial={initial}
-        pages={reader.pages}
-        people={reader.sources.person}
-        opening={opening}
-        problem={problem ?? desk.problem(place)}
-        onSend={(said, words) => onSend({ said, words })}
-        onClose={onClose}
-      />
-    </Suspense>
+    <CommentField
+      waiting={<div className="cm-field-wait" aria-hidden="true" />}
+      place={placeName(desk.where, place)}
+      page={desk.where.page_id}
+      thread={threadOf(place)}
+      label={label}
+      action={action}
+      initial={initial}
+      pages={reader.pages}
+      people={reader.sources.person}
+      opening={opening}
+      problem={problem ?? desk.problem(place)}
+      onSend={(said, words) => onSend({ said, words })}
+      onClose={onClose}
+    />
   );
 }
 

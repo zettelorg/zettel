@@ -1,9 +1,10 @@
-import { lazy, Suspense } from "react";
+import { later } from "@/lib/later";
+import { NoDialog } from "@/ui";
 
 import type { HistoryDialogProps } from "./history-dialog";
 
 const dialog = () => import("./history-dialog");
-const Dialog = lazy(async () => ({ default: (await dialog()).HistoryDialog }));
+const useDialog = later(dialog);
 
 /**
  * Fetches the code of the history ahead of its dialog, when somebody points at a way into it. It
@@ -19,9 +20,7 @@ export function preparePageHistory(): void {
  * server refuses everybody else. Its code is fetched when it is first shown.
  */
 export function PageHistory(props: HistoryDialogProps) {
-  return (
-    <Suspense>
-      <Dialog {...props} />
-    </Suspense>
-  );
+  const code = useDialog();
+  if (code.is === "here") return <code.parts.HistoryDialog {...props} />;
+  return code.is === "lost" ? <NoDialog what="The history" onClose={props.onClose} /> : null;
 }

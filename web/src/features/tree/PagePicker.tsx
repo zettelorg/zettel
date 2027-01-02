@@ -1,10 +1,11 @@
 import { Plus } from "lucide-react";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import type { PageId, ParentRef } from "@/api/types";
 import { makesSpaces, whoMakesSpaces } from "@/api/spaces";
 import { useMe, useWorkspace } from "@/app/session";
-import { Button, cx, Icon } from "@/ui";
+import { later } from "@/lib/later";
+import { Button, cx, Icon, NoDialog } from "@/ui";
 
 import type { RowList } from "./drop-target";
 import { patchTree, subtreesOf } from "./model";
@@ -17,9 +18,13 @@ import { itemProps, TreeList, type RowSlot } from "./TreeList";
 import { TreeStatus } from "./TreeStatus";
 
 // Another feature's, and that one reads this one: fetched when somebody first asks for it.
-const NewSpaceDialog = lazy(async () => ({
-  default: (await import("@/features/spaces")).NewSpaceDialog,
-}));
+const useSpaceCode = later(() => import("@/features/spaces"));
+
+function NewSpaceDialog({ onClose }: { onClose: () => void }) {
+  const code = useSpaceCode();
+  if (code.is === "here") return <code.parts.NewSpaceDialog onClose={onClose} />;
+  return code.is === "lost" ? <NoDialog what="The form for a space" onClose={onClose} /> : null;
+}
 
 /** Below the places, for whoever misses one. The dialog is above the one that this is in, which stays. */
 function AnotherSpace() {
@@ -38,11 +43,7 @@ function AnotherSpace() {
       >
         New space…
       </Button>
-      {making && (
-        <Suspense>
-          <NewSpaceDialog onClose={() => setMaking(false)} />
-        </Suspense>
-      )}
+      {making && <NewSpaceDialog onClose={() => setMaking(false)} />}
     </div>
   );
 }

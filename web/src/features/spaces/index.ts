@@ -1,2 +1,2 @@
 export { SpacesPage } from "./pages";
-export { NewSpaceDialog } from "./space-forms";
+export { NewSpaceDialog, type NewSpaceDialogProps } from "./space-forms";

@@ -2,15 +2,16 @@ import "./line.css";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { MessageSquare } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import type { PageId, PageNode } from "@/api/types";
 import { type CommentFieldProps, loadCommentField } from "@/editor";
 import { atLeastLevel } from "@/features/sharing";
 import { commentDraftsOf } from "@/api/comment-drafts";
 import { fetched } from "@/lib/fetched-code";
+import { later } from "@/lib/later";
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
-import { Button, cx, Icon, VisuallyHidden } from "@/ui";
+import { Button, cx, Icon, Lost, VisuallyHidden } from "@/ui";
 
 import { threadsQuery, useWhere } from "./queries";
 import type { PageCommentsState } from "./use-comments";
@@ -22,7 +23,7 @@ import { countWords } from "./words";
  * when a page has comments or somebody asks for them.
  */
 const code = fetched(() => import("./root"));
-const Root = lazy(async () => ({ default: (await code()).CommentsRoot }));
+const useRoot = later(code);
 
 /** Fetches that code ahead, when somebody points at a way into it. */
 const prepare = (): void => {
@@ -151,6 +152,24 @@ export function PageComments(props: PageCommentsProps) {
   );
 }
 
+interface ThreadsProps extends PageCommentsProps {
+  writesAtOnce: boolean;
+  /** What stands there until their code has come. */
+  waiting: ReactNode;
+}
+
+/** The threads and the panel. If their code does not come, the page is there without them. */
+function Threads({ waiting, ...props }: ThreadsProps) {
+  const root = useRoot();
+  if (root.is === "here") return <root.parts.CommentsRoot {...props} />;
+  if (root.is === "coming") return waiting;
+  return (
+    <section aria-label="Comments on this page" className="cm-onpage">
+      <Lost code={root}>Could not load the comments.</Lost>
+    </section>
+  );
+}
+
 function UnderTitle(props: PageCommentsProps) {
   const { node, trashed, comments } = props;
   const asked = useInfiniteQuery(threadsQuery(useWhere(node.id), "open"));
@@ -178,13 +197,7 @@ function UnderTitle(props: PageCommentsProps) {
         </button>
       </section>
     ) : null;
-  if (isNeeded || isDrawn) {
-    return (
-      <Suspense fallback={line}>
-        <Root {...props} writesAtOnce={isWanted} />
-      </Suspense>
-    );
-  }
+  if (isNeeded || isDrawn) return <Threads {...props} writesAtOnce={isWanted} waiting={line} />;
   if (asked.isError && asked.data === undefined) {
     return (
       <section aria-label="Comments on this page" className="cm-onpage">

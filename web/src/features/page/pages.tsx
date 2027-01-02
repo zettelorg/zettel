@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useParams, useRouter } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 import type { Page, PageId, PageNode, PageState, UserId } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
@@ -28,6 +28,7 @@ import { focusStill } from "@/lib/focus";
 import { usePageDirectory } from "./directory";
 import { Edited } from "./edited";
 import { PageHeader } from "./header";
+import { DatabasePage, TextDatabases } from "./later-databases";
 import { usePageLinks } from "./links";
 import { PagePresence, SaveIndicator } from "./live";
 import { Missing } from "./missing";
@@ -38,10 +39,6 @@ import { TrashedBanner } from "./trashed";
 import { usePageMenu } from "./use-page-menu";
 import { useVisit } from "./use-visit";
 import { pageView, type PageView } from "./view";
-
-const databaseParts = () => import("./database-parts");
-const DatabasePage = lazy(async () => ({ default: (await databaseParts()).DatabasePage }));
-const TextDatabases = lazy(async () => ({ default: (await databaseParts()).TextDatabases }));
 
 /** How long a title has to rest before the address follows it. */
 const ADDRESS_FOLLOWS_AFTER_MS = 1000;
@@ -201,9 +198,7 @@ function LivePage({ node, maker }: LivePageProps) {
         {node.kind === "database" && (
           <>
             <div className="mt-6 mb-8">
-              <Suspense>
-                <DatabasePage node={node} editable={editable} {...beside} />
-              </Suspense>
+              <DatabasePage node={node} editable={editable} {...beside} />
             </div>
             {/* The rows come first: they are what a database is opened for. */}
             {talk}
@@ -211,29 +206,23 @@ function LivePage({ node, maker }: LivePageProps) {
         )}
         {/* The code of the editor is fetched when a page is first asked for. Until it is there,
             nothing stands in its place: its own skeleton follows at once. */}
-        <Suspense>
-          <PageBody
-            workspace={workspace.id}
-            page={node.id}
-            level={node.level}
-            pages={pages}
-            links={links}
-            comments={comments.text}
-            help={help}
-            databases={(places) => (
-              <Suspense>
-                <TextDatabases places={places} page={node.id} editable={editable} beside={beside} />
-              </Suspense>
-            )}
-            maker={maker}
-            mention={mention}
-          />
-        </Suspense>
+        <PageBody
+          workspace={workspace.id}
+          page={node.id}
+          level={node.level}
+          pages={pages}
+          links={links}
+          comments={comments.text}
+          help={help}
+          databases={(places) => (
+            <TextDatabases places={places} page={node.id} editable={editable} beside={beside} />
+          )}
+          maker={maker}
+          mention={mention}
+        />
         {/* The editor says that the text cannot be read. What can be done about it follows. */}
         {save.is === "stopped" && save.why === "unreadable" && (
-          <Suspense>
-            <Recovery page={node.id} level={node.level} unsent={save.unsent} />
-          </Suspense>
+          <Recovery page={node.id} level={node.level} unsent={save.unsent} />
         )}
         {/* What is in a database is one of its rows, and is up there. */}
         {node.kind === "page" && <Subpages node={node} editable={editable} />}
