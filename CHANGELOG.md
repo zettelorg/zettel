@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.3](https://github.com/zettelorg/zettel/compare/0.3.2...0.3.3) (2027-01-02)
+
+
+### Features
+
+* search by meaning with a model of one's own, such as Ollama ([#108](https://github.com/zettelorg/zettel/issues/108)) ([c031c6d](https://github.com/zettelorg/zettel/commit/c031c6d677182bc5855e9634a98b6fdf878cb900))
+
 ## [0.3.2](https://github.com/zettelorg/zettel/compare/0.3.1...0.3.2) (2027-01-01)
 
 
