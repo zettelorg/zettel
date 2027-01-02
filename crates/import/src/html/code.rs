@@ -107,7 +107,7 @@ impl<'a> Converter<'a> {
                 self.active(id);
                 return;
             }
-            Kind::Image => {
+            Kind::Image if self.is_image(id) => {
                 self.formatting_lost("image in code");
                 code.images.push(id);
             }
@@ -130,6 +130,7 @@ impl<'a> Converter<'a> {
             | Kind::Styled
             | Kind::Head
             | Kind::Link
+            | Kind::Image
             | Kind::Group
             | Kind::Phrase
             | Kind::Picture

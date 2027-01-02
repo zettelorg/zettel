@@ -31,7 +31,7 @@ fn code(language: Option<CodeLanguage>, text: String) -> Block {
     Block::Code(CodeBlock { language, text })
 }
 
-fn line(text: String, link: Option<LinkTarget>) -> Vec<Inline> {
+pub(crate) fn line(text: String, link: Option<LinkTarget>) -> Vec<Inline> {
     let run = TextRun {
         text,
         marks: Marks::default(),
@@ -40,7 +40,7 @@ fn line(text: String, link: Option<LinkTarget>) -> Vec<Inline> {
     vec![Inline::Text(run)]
 }
 
-fn block(kind: TextKind, line: Vec<Inline>, children: Vec<Block>) -> Block {
+pub(crate) fn block(kind: TextKind, line: Vec<Inline>, children: Vec<Block>) -> Block {
     Block::Text(TextBlock {
         kind,
         line,
@@ -100,7 +100,7 @@ pub(crate) fn web_page(note: &Note, links: &Links<'_>) -> ConvertedNote {
         | Address::SkippedNote(_)
         | Address::Elsewhere { .. }
         | Address::File(_)
-        | Address::SamePage
+        | Address::SamePage(_)
         | Address::MissingAttachment
         | Address::Unknown
         | Address::Unsafe => None,
@@ -131,7 +131,7 @@ pub(crate) fn rendered(note: &Note, links: &Links<'_>) -> ConvertedNote {
         Address::Elsewhere { .. }
         | Address::File(_)
         | Address::External(_)
-        | Address::SamePage
+        | Address::SamePage(_)
         | Address::MissingAttachment
         | Address::Unknown
         | Address::Unsafe => (shorten(other), None, Some(UnresolvedReason::NotInExport)),
@@ -157,7 +157,7 @@ pub(crate) fn rendered(note: &Note, links: &Links<'_>) -> ConvertedNote {
 /// A drawing, a mind map or a spreadsheet: the words in it that can be found, and then the original as a file.
 /// `content` is empty if it is too long to be looked at.
 pub(crate) fn drawing(note: &Note, content: &str, links: &Links<'_>) -> Option<ConvertedNote> {
-    let original = links.note_file(note)?;
+    let original = original(note, links)?;
     let words = if note.note_type == NoteType::MindMap {
         mind_map(content)
     } else if note.note_type == NoteType::Canvas {
@@ -166,8 +166,13 @@ pub(crate) fn drawing(note: &Note, content: &str, links: &Links<'_>) -> Option<C
         Vec::new()
     };
     let (mut blocks, _moved) = flatten(words);
-    blocks.push(Block::File(Arc::new(with_ending(&original))));
+    blocks.push(Block::File(original));
     Some(converted(blocks, Warning::DrawingAsText))
+}
+
+/// The content of a note as a file.
+pub(crate) fn original(note: &Note, links: &Links<'_>) -> Option<Arc<FileRef>> {
+    Some(Arc::new(with_ending(&*links.note_file(note)?)))
 }
 
 /// The title of the note names the file, and does not say what it is.
