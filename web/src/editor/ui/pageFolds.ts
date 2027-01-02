@@ -37,9 +37,13 @@ function stored(): Pages {
  */
 export const pageFolds = (page: PageId): KeptFolds => ({
   read: () => stored().find(([one]) => one === page)?.[1] ?? [],
-  write: (ids) => {
-    const others = stored().filter(([one]) => one !== page);
-    const now: Pages = ids.length === 0 ? others : [[page, [...ids]], ...others];
+  change: (closed, opened) => {
+    // What is stored now, and not what this tab has read once: another one may have folded something since.
+    const pages = stored();
+    const others = pages.filter(([one]) => one !== page);
+    const before = pages.find(([one]) => one === page)?.[1] ?? [];
+    const ids = [...new Set([...before, ...closed])].filter((id) => !opened.includes(id));
+    const now: Pages = ids.length === 0 ? others : [[page, ids], ...others];
     writeStored(NAME, now.length === 0 ? null : JSON.stringify(now.slice(0, MOST_PAGES)));
   },
 });
