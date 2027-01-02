@@ -5,7 +5,7 @@ use std::ops::Not;
 use zettel_api::SearchResponse;
 use zettel_meaning::ruler;
 
-use super::searches::Mark;
+use super::searches::{Mark, Marks, best};
 
 /// How far the nearness of a page can be from what another processor says.
 ///
@@ -146,11 +146,41 @@ fn only_a_clear_change_is_one() {
     ] {
         let (now, before) = (mark(now.0, now.1), mark(14, 16));
         assert_eq!(now.is_worse_than(&before), is_worse, "{now:?}");
-        assert_eq!(now.is_better_than(&before), is_better, "{now:?}");
+        assert_eq!(before.or_better(&now) != before, is_better, "{now:?}");
     }
     let fewer_words = Mark {
         by_words: 1,
         ..mark(14, 16)
     };
     assert!(mark(14, 16).is_worse_than(&fewer_words));
+}
+
+#[test]
+fn what_is_written_down_gets_lower_in_nothing() {
+    let marks = |[queries, by_words, surely, at_most]: [u32; 4]| {
+        let mark = Mark {
+            queries,
+            by_words,
+            surely,
+            at_most,
+        };
+        Marks::from([("question".to_owned(), mark)])
+    };
+    let before = [25, 1, 14, 16];
+    for (now, written) in [
+        // More by words, and a range that is lower, wider or higher, and nearly the same.
+        ([25, 2, 13, 15], [25, 2, 14, 16]),
+        ([25, 2, 13, 18], [25, 2, 14, 16]),
+        ([25, 2, 15, 17], [25, 2, 14, 16]),
+        // More for sure than was possible, and fewer by words.
+        ([25, 0, 17, 18], [25, 1, 17, 18]),
+        ([25, 2, 17, 17], [25, 2, 17, 17]),
+        ([25, 0, 13, 13], before),
+        // Other queries are another measure.
+        ([20, 0, 9, 9], [20, 0, 9, 9]),
+    ] {
+        let found = best(&marks(now), &marks(before));
+        assert_eq!(found, marks(written), "{now:?}");
+    }
+    assert_eq!(best(&marks(before), &Marks::new()), marks(before));
 }

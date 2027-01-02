@@ -205,9 +205,20 @@ impl Mark {
         self.by_words < before.by_words || self.at_most < before.surely
     }
 
-    /// Something is sure now that was not even possible.
-    pub(super) fn is_better_than(&self, before: &Self) -> bool {
-        self.by_words > before.by_words || self.surely > before.at_most
+    /// What was there, with whatever is better now. Each of the two is judged for itself: more that is found by words says
+    /// nothing about the range, which is another one only if more is sure now than was possible.
+    pub(super) fn or_better(self, now: &Self) -> Self {
+        let (surely, at_most) = if now.surely > self.at_most {
+            (now.surely, now.at_most)
+        } else {
+            (self.surely, self.at_most)
+        };
+        Self {
+            queries: self.queries,
+            by_words: self.by_words.max(now.by_words),
+            surely,
+            at_most,
+        }
     }
 }
 
@@ -243,13 +254,16 @@ fn written(sheet: &str) -> Marks {
     lines.collect()
 }
 
-/// What is to be written down: what is better now, and otherwise what was there. So nothing gets lower because it is nearly the same.
-fn best(now: &Marks, before: &Marks) -> Marks {
+/// What is to be written down: what is better now, and otherwise what was there. So nothing gets lower because it is nearly the
+/// same. Of a kind with other queries than before, and of a new one, it is what there is now.
+pub(super) fn best(now: &Marks, before: &Marks) -> Marks {
     let marks = now.iter().map(|(kind, now)| {
         let before = before.get(kind);
         let kept = before.filter(|before| now.queries == before.queries);
-        let mark = kept.filter(|before| !now.is_better_than(before));
-        (kind.clone(), *mark.unwrap_or(now))
+        (
+            kind.clone(),
+            kept.map_or(*now, |before| before.or_better(now)),
+        )
     });
     marks.collect()
 }
