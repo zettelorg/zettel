@@ -59,6 +59,14 @@ fn paragraphs_are_lines_of_a_comment_and_names_are_people_and_pages() {
 }
 
 #[test]
+fn a_formula_is_text_in_a_comment_on_a_line_of_its_own_and_in_one() {
+    let names = names(PageId::generate(), UserId::generate());
+    for markdown in ["$$x^2$$", "so $$x^2$$"] {
+        assert_eq!(read(markdown, &names).unwrap(), [text(markdown)]);
+    }
+}
+
+#[test]
 fn what_no_comment_has_is_named_and_not_left_out() {
     let nobody = Names::default();
     let file = FileId::generate().0;

@@ -111,6 +111,11 @@ pub(super) struct State<'n> {
 }
 
 impl<'n> State<'n> {
+    /// What the text is read as.
+    pub(super) fn reading(&self) -> &'n Reading {
+        self.reading
+    }
+
     pub(super) fn new(names: &'n Names, reading: &'n Reading) -> Self {
         Self {
             names,
