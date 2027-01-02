@@ -147,6 +147,7 @@ impl<R> Reading<R> {
                 icon: said.and_then(|said| said.head.icon.clone()),
                 times: said.and_then(|said| times(&said.head)),
                 is_too_deep,
+                is_unread: said.is_some_and(|said| said.is_unread),
                 long_title: short.is_some().then_some(title),
                 title_links: said.map_or_else(Vec::new, |said| said.head.title_links.clone()),
                 says: said
@@ -173,10 +174,19 @@ impl<R> Reading<R> {
                 icon: None,
                 times: None,
                 is_too_deep: false,
+                is_unread: false,
                 long_title: None,
                 title_links: Vec::new(),
                 says: Vec::new(),
             });
+        }
+        let mut by_title: HashMap<(usize, String), Option<usize>> = HashMap::new();
+        for (place, (one, sheet)) in made.iter().zip(&sheets).enumerate() {
+            if let (NotionKind::Database(_), Some(above)) = (sheet.kind, one.parent) {
+                self.held.add(96 + one.title.len())?;
+                let same = by_title.entry((above, one.title.clone()));
+                same.and_modify(|same| *same = None).or_insert(Some(place));
+            }
         }
         let tree = NoteTree::made(made, self.held.bytes());
         let find = |id: &str| tree.place(&NoteId::parse(id).ok()?);
@@ -189,6 +199,7 @@ impl<R> Reading<R> {
             tree,
             sheets,
             tables,
+            by_title,
             most_of_page: self.most_of_page,
             hidden,
         })

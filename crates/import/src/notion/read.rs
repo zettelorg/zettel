@@ -31,6 +31,8 @@ const READING: usize = 4;
 pub(super) struct Said {
     pub(super) title: Option<String>,
     pub(super) head: PageHead,
+    /// Its head takes more work than it may, so what it says stays on the page.
+    pub(super) is_unread: bool,
     /// What may be its properties, in Markdown.
     top: String,
 }
@@ -195,9 +197,12 @@ impl<R: Read + Seek> Reading<R> {
                 Ok(mut head) => Said {
                     title: Some(std::mem::take(&mut head.title)),
                     head,
-                    top: String::new(),
+                    ..Said::default()
                 },
-                Err(NoHead::TooComplex) => Said::default(),
+                Err(NoHead::TooComplex) => Said {
+                    is_unread: true,
+                    ..Said::default()
+                },
                 Err(NoHead::NoRoom) => return Err(MetaError::TooManyDetails.into()),
             },
             Format::Markdown => {
@@ -206,19 +211,14 @@ impl<R: Read + Seek> Reading<R> {
                 let top = body.split("\n\n").next().unwrap_or_default();
                 Said {
                     title: title.map(plain_title),
-                    head: PageHead::default(),
                     top: cut(top, TOP).unwrap_or(top).to_owned(),
+                    ..Said::default()
                 }
             }
         };
         let mut bytes =
             size_of::<Said>() + said.top.len() + said.title.as_ref().map_or(0, String::len);
-        for (name, class, raw) in &said.head.properties {
-            bytes += name.len() + class.len() + 96 + raw.bytes();
-        }
-        for (_, cells) in said.head.table.iter().flat_map(|table| &table.rows) {
-            bytes += 96 + cells.iter().map(Raw::bytes).sum::<usize>();
-        }
+        bytes += said.head.bytes;
         self.held.add(bytes)?;
         Ok(said)
     }

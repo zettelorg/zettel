@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { PageId } from "@/api/types";
-
 import { useWorkspace } from "@/app/session";
 import { TITLE, useKnown } from "@/features/properties";
 import { useMediaQuery } from "@/lib/useMediaQuery";
@@ -22,7 +20,7 @@ import { useColumnEvents } from "./use-column-events";
 import { type GridState, useGrid } from "./use-grid";
 import { type TableLines, useLines } from "./use-lines";
 import { usePaste } from "./use-paste";
-import { useRowDrag } from "./use-row-drag";
+import { type Marked, useRowDrag } from "./use-row-drag";
 import { useScrolling } from "./use-scrolling";
 import { useTableActions } from "./use-table-actions";
 
@@ -111,20 +109,20 @@ export function TableView() {
     known,
     placeOf,
   });
-  const marked = useMemo(
-    () =>
-      lines
-        .slice(Math.max(0, range?.lines[0] ?? 0), (range?.lines[1] ?? -1) + 1)
-        .flatMap((line) => (line.is === "row" ? [line.id] : [])),
-    [lines, range?.lines],
-  );
+  const marked = useMemo((): Marked => {
+    const all = lines.slice(Math.max(0, range?.lines[0] ?? 0), (range?.lines[1] ?? -1) + 1);
+    return {
+      ids: all.flatMap((line) => (line.is === "row" ? [line.id] : [])),
+      count: all.filter(({ is }) => is === "row" || is === "missing").length,
+    };
+  }, [lines, range?.lines]);
   const kept = useKeptFocus(box, (_, table_) =>
     editing === null ? table_.querySelector<HTMLElement>("[data-active]") : null,
   );
   const events = useColumnEvents(columns, grid.focus);
   const put = usePut();
   const actions = useTableActions({ table, grid, paste, active: activeLine, put, onSent });
-  const pressed = useRef<readonly PageId[]>([]);
+  const pressed = useRef<Marked>({ ids: [], count: 0 });
   const drag = useRowDrag({
     lines,
     put,
@@ -159,7 +157,7 @@ export function TableView() {
     placeOf,
     onNew: actions.onNew,
     onFold: table.fold,
-    marked,
+    marked: marked.ids,
     movesOf: actions.movesOf,
     drag,
     onBack: grid.focus,

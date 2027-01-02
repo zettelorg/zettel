@@ -242,6 +242,46 @@ fn rows_with_one_title_keep_their_own_values() -> Result<()> {
     Ok(())
 }
 
+/// A head that takes more work than it may ends nothing, and nothing of it is gone: it stays on the page, and that is told.
+#[test]
+fn a_head_that_nobody_reads_stays_on_the_page() -> Result<()> {
+    let (begin, end) = (
+        "<table class=\"properties\"><tr><th>name</th><td>",
+        "</td></tr></table>",
+    );
+    let head = format!(
+        "{}{}{}",
+        begin.repeat(30),
+        "inner words ".repeat(150_000),
+        end.repeat(30)
+    );
+    let html = format!(
+        "<article id=\"{A}\"><header><h1 class=\"page-title\">Whole title</h1>{head}</header><div class=\"page-body\">{}</div></article>",
+        "<p>body words</p>".repeat(20)
+    );
+    let mut export = open(
+        plain(&[
+            (&format!("Short {A}.html"), &html),
+            (&format!("B {B}.html"), "<p>b</p>"),
+        ])?,
+        &Limits {
+            max_expansion_ratio: 10_000,
+            ..Limits::default()
+        },
+    )?;
+    assert_eq!(titles(&export), ["Short", "B"]);
+    assert!(export.sheet(0).is_some_and(|sheet| sheet.is_unread));
+    let NotionText::Html(page) = export.text(0, 1 << 28)? else {
+        anyhow::bail!("it is HTML");
+    };
+    let text = page.document.plain_text();
+    for words in ["Whole title", "name", "inner words", "body words"] {
+        assert!(text.contains(words), "{words}: {text:.200}");
+    }
+    assert!(!page.warnings.is_empty());
+    Ok(())
+}
+
 /// The id of a page can be in the files twice, and none is as good as one that is odd.
 #[test]
 fn no_two_pages_have_one_id() -> Result<()> {

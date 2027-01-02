@@ -130,9 +130,7 @@ impl Dom {
 
     /// The children of a node, to change them one after the other.
     pub(super) fn all_children(&self, id: NodeId) -> Vec<NodeId> {
-        let children: Vec<NodeId> = self.children(id).collect();
-        self.work.charge(children.len());
-        children
+        self.children(id).collect()
     }
 
     /// Takes out all that is in a node, and puts this text there.

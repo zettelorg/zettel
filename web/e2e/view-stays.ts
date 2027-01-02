@@ -36,6 +36,8 @@ interface Press {
   at: (page: Page) => Locator;
   /** What the pointer has to be on first: some buttons are there only then. */
   over?: (page: Page) => Locator;
+  /** What is done in place of a press on it. */
+  by?: (page: Page) => Promise<void>;
   /** It leads to another page once it is let go of: what is asked for, and nothing to look at here. */
   leads?: true;
   /** Whoever may only read does not have it, or it does nothing for them. */
@@ -139,6 +141,18 @@ export const PRESSES: Press[] = [
   },
   { on: "a quote", at: quote, then: hasFocus },
   {
+    on: "nothing in the text, which has the keyboard after the menu of a block",
+    forWriters: true,
+    at: quote,
+    by: async (page) => {
+      await quote(page).hover();
+      await press(page.getByRole("button", { name: "Block actions", exact: true }));
+      await expect(page.getByRole("menu").first()).toBeVisible();
+      await page.keyboard.press("Escape");
+    },
+    then: hasFocus,
+  },
+  {
     on: "the list of the headings",
     at: (page) => block(page, "contents"),
     then: selects("contents"),
@@ -173,13 +187,13 @@ const step = (what: string, act: () => Promise<number[]>): Promise<number[] | st
 /** Presses one after the other on the open page, and answers with what moved. `before` makes each the first press. */
 async function pressAll(page: Page, presses: readonly Press[], before?: () => Promise<void>) {
   const moved: Record<string, unknown> = {};
-  for (const { on, over, at, leads, reflows, then, after } of presses) {
+  for (const { on, over, at, by, leads, reflows, then, after } of presses) {
     moved[on] = await step(on, async () => {
       await before?.();
       await goTo((over ?? at)(page));
       if (over) await over(page).hover();
       const moves = await movesDuring(page, async () => {
-        await press(at(page), leads ? "beside" : "there");
+        await (by ? by(page) : press(at(page), leads ? "beside" : "there"));
         await then(page);
       });
       await after?.(page);

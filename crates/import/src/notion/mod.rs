@@ -19,7 +19,7 @@ mod same;
 mod tables;
 mod text;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, Write};
 use std::sync::Arc;
 
@@ -65,6 +65,8 @@ pub struct NotionSheet {
     pub times: Option<(OffsetDateTime, OffsetDateTime)>,
     /// It is beside the page that it would be below.
     pub is_too_deep: bool,
+    /// Its head takes more work than it may: its title is that of its file, and what else it says stays on the page.
+    pub is_unread: bool,
     /// Its whole title, if that is too long for one.
     pub long_title: Option<String>,
     /// Where the links in its title lead on the web. A title here has none.
@@ -107,6 +109,8 @@ pub struct NotionExport<R> {
     /// For each note of the tree.
     sheets: Vec<NotionSheet>,
     tables: Vec<Table>,
+    /// The databases, by the page that each is below and its title. `None` if several are called so.
+    by_title: HashMap<(usize, String), Option<usize>>,
     most_of_page: u64,
     hidden: usize,
 }
@@ -330,19 +334,18 @@ impl<R> Beside<'_, R> {
 
     /// The one below this page that is called so, if there is only one.
     fn by_title(&self, title: &str) -> Option<usize> {
-        let export = self.export;
-        let notes = export.tree.notes().iter().enumerate();
-        let mut same = notes.filter(|(place, note)| {
-            &*note.title == title
-                && matches!(export.kind(*place), Some(NotionKind::Database(_)))
-                && export.above(*place) == Some(self.place)
-        });
-        let (place, _) = same.next().filter(|_| !title.is_empty())?;
-        same.next().is_none().then_some(place)
+        // A page can show very many, in an export of very many pages.
+        let known = self.export.by_title.get(&(self.place, title.to_owned()));
+        known.copied().flatten().filter(|_| !title.is_empty())
     }
 }
 
 impl<R> Pages for Beside<'_, R> {
+    fn has_head(&self) -> bool {
+        let sheet = self.export.sheets.get(self.place);
+        sheet.is_none_or(|sheet| !sheet.is_unread)
+    }
+
     fn address(&self, address: &str) -> Option<String> {
         self.export.in_app(address)
     }
