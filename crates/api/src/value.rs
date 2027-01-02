@@ -21,7 +21,7 @@ use crate::parts::wire_list;
 use crate::property::{as_of_a_property, of_a_property};
 use crate::text::wire_text;
 use crate::{
-    Day, Icon, LinkHref, PageId, PageTitle, Person, Property, PropertyId, PropertyName,
+    Day, Icon, LinkHref, PageId, PageKind, PageTitle, Person, Property, PropertyId, PropertyName,
     PropertyOption, PropertyRef, Tag, WrongField,
 };
 
@@ -98,6 +98,10 @@ pub struct RelatedPage {
     pub id: PageId,
     pub title: PageTitle,
     pub icon: Option<Icon>,
+    /// An export from before this was said is read as if it named pages alone.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub kind: PageKind,
     pub state: RelatedState,
 }
 

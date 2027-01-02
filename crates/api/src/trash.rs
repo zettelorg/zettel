@@ -6,7 +6,7 @@ use utoipa::ToSchema;
 
 use crate::moments::moment_cursor;
 use crate::parts::wire_list;
-use crate::{AccessLevel, Icon, PageId, PageTitle, Person, Timestamp};
+use crate::{AccessLevel, Icon, PageId, PageKind, PageTitle, Person, Timestamp};
 
 /// What it takes to get a page out of the trash. `original`: it can go back to where it was. `choose`: the
 /// page above it is in the trash or gone, so it needs a new place. `not_allowed`: the reader may not
@@ -26,6 +26,7 @@ pub struct TrashedPage {
     pub id: PageId,
     pub title: PageTitle,
     pub icon: Option<Icon>,
+    pub kind: PageKind,
     pub at: Timestamp,
     /// `null` once that account is deleted.
     pub by: Option<Person>,

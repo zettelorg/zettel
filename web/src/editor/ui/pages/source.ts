@@ -26,11 +26,11 @@ const putting =
     });
   };
 
-const toEntry = ({ id, title, icon, place }: PageEntry): Entry => ({
+const toEntry = ({ id, title, icon, isDatabase = false, place }: PageEntry): Entry => ({
   id,
   label: title || UNTITLED,
   group: "Pages",
-  look: { is: "page", icon, place },
+  look: { is: "page", icon, isDatabase, place },
   shortcut: null,
   pick: putting("pageLink", () => ({ type: "pageLink", attrs: { pageId: id } })),
 });

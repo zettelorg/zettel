@@ -14609,6 +14609,10 @@
           "id": {
             "$ref": "#/components/schemas/PageId"
           },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind",
+            "description": "An export from before this was said is read as if it named pages alone."
+          },
           "state": {
             "$ref": "#/components/schemas/RelatedState"
           },
@@ -14619,6 +14623,7 @@
         "required": [
           "id",
           "title",
+          "kind",
           "state"
         ],
         "type": "object"
@@ -18552,6 +18557,9 @@
           "id": {
             "$ref": "#/components/schemas/PageId"
           },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
           "level": {
             "$ref": "#/components/schemas/AccessLevel"
           },
@@ -18565,6 +18573,7 @@
         "required": [
           "id",
           "title",
+          "kind",
           "at",
           "level",
           "restore"

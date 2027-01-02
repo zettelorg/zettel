@@ -29,7 +29,7 @@ export {
 export { pageIdOf, pagePath, pageRef } from "@/api/page-ref";
 export { favoritesQuery, recentQuery, spacesQuery } from "./queries";
 // For whatever lists pages outside the tree: a row's parts, and what things are called.
-export { PageGlyph, RowTitle } from "./row-parts";
+export { PageGlyph, RowTitle, signOf } from "./row-parts";
 export {
   called,
   isOwnSpace,
@@ -48,7 +48,7 @@ export { usePlace, usePlaceState, useSpaces, type Place, type PlaceState } from 
 export { useNewPagePlaces, type NewPagePlace } from "./use-new-page";
 export { usePageAnswers, type PageAnswer } from "./answers";
 export { useWorkspaceEvents } from "./workspace-events";
-export { leftOutOfCopy } from "./names";
+export { countedPages, leftOutOfCopy } from "./names";
 // A title that was typed and not saved: the field on the page keeps it as the one in the tree does.
 export {
   copyTitle,

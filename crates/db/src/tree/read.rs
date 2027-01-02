@@ -177,11 +177,7 @@ impl NodeRow {
         Ok(with_place!(place; PageNode {
             id: PageId(row.id),
             title: decode(row.title)?,
-            kind: if row.is_database {
-                PageKind::Database
-            } else {
-                PageKind::Page
-            },
+            kind: PageKind::new(row.is_database),
             sort_key: row.position.map(decode).transpose()?,
             other_names: names.collect::<Result<_, _>>()?,
             icon: row.icon.map(decode).transpose()?,

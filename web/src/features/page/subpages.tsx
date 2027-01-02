@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { FileText, Plus, Table2 } from "lucide-react";
+import { Plus } from "lucide-react";
 
 import type { PageNode } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { pageRef, useTree, useTreeActions } from "@/features/tree";
+import { pageRef, signOf, useTree, useTreeActions } from "@/features/tree";
 import { Icon } from "@/ui";
 
 import { UNTITLED } from "./names";
@@ -13,7 +13,7 @@ const row =
 
 function Glyph({ icon, kind }: Pick<PageNode, "icon" | "kind">) {
   if (icon === null) {
-    return <Icon icon={kind === "database" ? Table2 : FileText} className="text-ink-faint" />;
+    return <Icon icon={signOf(kind)} className="text-ink-faint" />;
   }
   return (
     <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center leading-none">

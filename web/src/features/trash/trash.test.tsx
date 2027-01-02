@@ -35,6 +35,14 @@ describe("the trash", () => {
     );
   });
 
+  it("shows a database with the sign that it has in the sidebar", async () => {
+    serve([plan, trashed(13, "Tasks", { kind: "database" })]);
+    renderApp(path);
+    const sign = (line: HTMLElement) => line.querySelector("svg")?.getAttribute("class");
+    expect(sign(await row("Tasks"))).toContain("lucide-table-2");
+    expect(sign(await row("Plan"))).toContain("lucide-file-text");
+  });
+
   it("offers no way to restore a page the reader may not change, and says why", async () => {
     serve();
     renderApp(path);

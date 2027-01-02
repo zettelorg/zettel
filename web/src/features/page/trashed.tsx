@@ -73,6 +73,7 @@ export function TrashedBanner({ node, state, asked }: TrashedBannerProps) {
       id: node.id,
       title: node.title,
       icon: node.icon,
+      kind: node.kind,
       at: state.at,
       by: state.by,
       level: node.level,
