@@ -13,6 +13,7 @@ mod days;
 mod names;
 mod plan;
 mod read;
+mod same;
 mod tables;
 mod text;
 

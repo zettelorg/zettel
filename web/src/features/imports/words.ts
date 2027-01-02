@@ -132,7 +132,7 @@ export const warningWords = {
   },
   properties_left_out: {
     group: "left_out",
-    what: "Columns, values, views and options that cannot be read, or that are more than there can be.",
+    what: "Columns, values, views and options that cannot be read, or that are more than there can be, and values of rows that cannot be told apart.",
   },
   view_parts_left_out: {
     group: "left_out",

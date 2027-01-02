@@ -58,7 +58,7 @@
  * of another kind, so the value or the column stays out. `property_without_database`: the export does not have the database
  * that the property of a value belongs to, so it is a property of the workspace. `option_added`: an existing property has
  * one more option now. `properties_left_out`: a value, a column, a view or an option that could not be read, one of more
- * than there can be, or an option for a database that whoever imports it may not edit. `view_parts_left_out`: a filter, a sort or the like of a view that names something of these.
+ * than there can be, a value of one of several rows that cannot be told apart, or an option for a database that whoever imports it may not edit. `view_parts_left_out`: a filter, a sort or the like of a view that names something of these.
  * `property_kind_guessed`: the file says nothing of the kinds of the columns of a database, so each is what all of its cells look
  * like, and text in doubt. `property_as_text`: a column of a kind that there is none of here, such as a formula, is text, and a
  * value that no cell can hold stands on its page. A report that is ready

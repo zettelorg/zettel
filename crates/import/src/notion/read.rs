@@ -9,8 +9,9 @@ use time::OffsetDateTime;
 use super::cells::{Hint, Raw};
 use super::days::days;
 use super::plan::{Draft, Format, Plan};
-use super::tables::{RawColumn, RawRow, RawTable, Table, matched};
-use super::text::{plain_title, without_title};
+use super::same::plain;
+use super::tables::{RawColumn, RawRow, RawTable, Table};
+use super::text::{at_top, plain_title, without_title};
 use super::{NotionExport, NotionKind, NotionSheet};
 use crate::archive::{Archive, EntryPath};
 use crate::error::ImportError;
@@ -34,6 +35,27 @@ struct Said {
     head: PageHead,
     /// What may be its properties, in Markdown.
     top: String,
+}
+
+impl Said {
+    /// What the page of a row says of its properties, by the places of the columns.
+    fn cells(&self, columns: &HashMap<&str, usize>) -> Vec<Raw> {
+        let of_head = self.head.properties.iter();
+        let of_head = of_head.filter_map(|(name, _, raw)| Some((*columns.get(&**name)?, raw)));
+        let of_head = of_head.map(|(at, raw)| (at, raw.clone()));
+        let of_top = at_top(&self.top, columns).into_iter();
+        let of_top = of_top.map(|(at, text)| (at, Raw::of(text)));
+        let mut cells = Vec::new();
+        for (at, raw) in of_head.chain(of_top) {
+            if cells.len() <= at {
+                cells.resize_with(at + 1, Raw::default);
+            }
+            if let Some(cell) = cells.get_mut(at).filter(|cell| cell.is_empty()) {
+                *cell = raw;
+            }
+        }
+        cells
+    }
 }
 
 /// The text of a file, and whether some of it is damaged. `None` if it cannot be read.
@@ -216,24 +238,7 @@ impl<R: Read + Seek> Reading<R> {
             (Some(head), None) => of_head(head),
             (Some(head), Some(more)) => {
                 let mut table = of_head(head);
-                let titles = more
-                    .rows
-                    .iter()
-                    .map(|row| (row.title.clone(), row.title.clone()));
-                let titles: Vec<_> = titles.collect();
-                let mut same = matched(&table.rows, &titles, |_, _| 0);
-                // A view of a database can hide rows, and the file with everything has them.
-                let known: HashSet<usize> = same.iter().flatten().copied().collect();
-                for (at, row) in more.rows.iter().enumerate() {
-                    if !known.contains(&at) {
-                        same.push(Some(at));
-                        table.rows.push(RawRow {
-                            title: row.title.clone(),
-                            ..RawRow::default()
-                        });
-                    }
-                }
-                let bytes = table.add(more, &same);
+                let bytes = table.add(more);
                 self.held.add(bytes)?;
                 table
             }
@@ -274,36 +279,12 @@ impl<R: Read + Seek> Reading<R> {
             .copied()
             .filter(|it| !taken.contains(it))
             .collect();
-        let called = |page: &usize| {
-            let name = self.plan.drafts.get(*page).map(|draft| draft.name.clone());
-            let name = name.unwrap_or_default();
-            let title = self.said.get(*page).and_then(|said| said.title.clone());
-            (title.unwrap_or_else(|| name.clone()), name)
-        };
-        let titles: Vec<_> = free.iter().map(called).collect();
         let without: Vec<usize> = (0..of_row.len())
             .filter(|row| of_row.get(*row) == Some(&None))
             .collect();
-        let rows = without.iter().filter_map(|row| {
-            let row = table.rows.get(*row)?;
-            Some(RawRow {
-                title: row.title.clone(),
-                ..RawRow::default()
-            })
-        });
-        let rows: Vec<RawRow> = rows.collect();
-        let agreeing = |row: usize, page: usize| {
-            let row = without.get(row).and_then(|row| table.rows.get(*row));
-            let top = free
-                .get(page)
-                .and_then(|page| self.said.get(*page))
-                .map(|said| &*said.top);
-            let (cells, top) = (row.map(|row| row.cells.as_slice()), top.unwrap_or_default());
-            let cells = cells.unwrap_or_default().iter();
-            let said = cells.filter(|cell| !cell.is_empty() && top.contains(cell.text.trim()));
-            said.count()
-        };
-        let found = matched(&rows, &titles, agreeing);
+        let pages_say = self.pages_say(table, &without, &free);
+        let (found, bytes) = table.find_pages(&without, &pages_say);
+        self.held.add(bytes)?;
         for (row, page) in without.iter().zip(found) {
             if let Some(slot) = of_row.get_mut(*row) {
                 *slot = page.and_then(|page| free.get(page)).copied();
@@ -315,6 +296,44 @@ impl<R: Read + Seek> Reading<R> {
             of_row.push(Some(page));
         }
         self.settle(database, table, &of_row)
+    }
+
+    /// What these pages are called, and if that is not enough to know the row of one, what each says in the columns of the table.
+    fn pages_say(&self, table: &RawTable, rows: &[usize], pages: &[usize]) -> Vec<RawRow> {
+        let rows = rows.iter().filter_map(|row| table.rows.get(*row));
+        let mut titles: HashMap<String, usize> = HashMap::new();
+        for row in rows {
+            *titles.entry(plain(&row.title)).or_default() += 1;
+        }
+        let called = pages.iter().map(|page| {
+            let name = self.plan.drafts.get(*page).map(|draft| &*draft.name);
+            let name = name.unwrap_or_default();
+            let title = self.said.get(*page).and_then(|said| said.title.as_deref());
+            let title = title.unwrap_or(name);
+            // The name of a file can be all that there is, and it is cut.
+            let is_known = titles.contains_key(&plain(title));
+            if is_known { title } else { name }.to_owned()
+        });
+        let called: Vec<String> = called.collect();
+        let mut of_pages: HashMap<String, usize> = HashMap::new();
+        for title in &called {
+            *of_pages.entry(plain(title)).or_default() += 1;
+        }
+        let columns = table.columns.iter().enumerate();
+        let columns: HashMap<&str, usize> =
+            columns.map(|(at, column)| (&*column.name, at)).collect();
+        let says = pages.iter().zip(called).map(|(page, title)| {
+            let known = plain(&title);
+            let is_row = titles.contains_key(&known);
+            let is_one = titles.get(&known) == Some(&1) && of_pages.get(&known) == Some(&1);
+            let said = self.said.get(*page).filter(|_| is_row && !is_one);
+            RawRow {
+                cells: said.map_or_else(Vec::new, |said| said.cells(&columns)),
+                title,
+                id: None,
+            }
+        });
+        says.collect()
     }
 
     fn settle(

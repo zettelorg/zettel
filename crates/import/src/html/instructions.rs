@@ -8,7 +8,7 @@
 use std::borrow::Cow;
 
 use super::foreign::{Around, Tag};
-use super::tags::{End, end_of_tag, names, php, starts_php};
+use super::tags::{End, Values, end_of_tag, names, php, starts_php};
 use super::work::Work;
 
 /// The element that PHP is put into. Unlike a `<pre>`, it does not end the paragraph around it.
@@ -28,7 +28,8 @@ const LEAST_GROWTH: usize = 64 * 1024;
 /// Longest name of an entity.
 const LONGEST_ENTITY: usize = 32;
 
-/// How many bytes may be looked at for each one of the markup. Each is looked at about six times at most.
+/// How many bytes may be looked at for each one of the markup. Each is looked at less than
+/// eight times, whichever five of the pieces that the tests are made of are repeated.
 const WORK_PER_BYTE: usize = 8;
 
 /// How many more copies of the markup there are for a while if anything in it changes, longer ones among them.
@@ -131,6 +132,7 @@ struct Reader<'a> {
     whole: usize,
     place: Place,
     around: Around,
+    values: Values,
     room: Room,
     /// Every search is charged here. Past the limit, the rest stays as it is.
     work: Work,
@@ -147,6 +149,7 @@ impl<'a> Reader<'a> {
             whole: html.len(),
             place: Place::Text,
             around: Around::default(),
+            values: Values::default(),
             room,
             work: Work::for_markup(html.len(), WORK_PER_BYTE),
         }
@@ -215,7 +218,14 @@ impl<'a> Reader<'a> {
         };
         let name = markup.get(start..length.unwrap_or(markup.len()))?;
         let name = name.split('/').next()?;
-        let end = end_of_tag(self.rest);
+        let end = match self.room {
+            Room::Enough => {
+                let place = self.whole - self.rest.len();
+                self.values.end_of_tag(place, self.rest)
+            }
+            // The first one without an end is the last that is looked at.
+            Room::TooLittle | Room::Lacked => end_of_tag(self.rest),
+        };
         self.work.charge(match end {
             End::At(bytes) | End::Never(bytes) => bytes,
         });
@@ -527,5 +537,20 @@ mod tests {
     fn code_without_an_end_is_not_searched_for_one_again() {
         let html = "<pre><?php a</pre>".repeat(20_000);
         assert_eq!(kept(&html), "<pre>&lt;?php a</pre>".repeat(20_000));
+    }
+
+    /// Each of these tags has no end, and that is known only at the end of all: the quote that could be the one of a value is closed
+    /// by the tag behind it, which opens another one.
+    #[test]
+    fn tags_without_an_end_are_not_read_to_the_end_each() {
+        for piece in ["<a \"=\"", "<a '='", "<a \"=\"'", "<a '='\"", "<a =\"<b ='"] {
+            let html = piece.repeat(200_000 / piece.len());
+            let mut reader = Reader::new(&html, Room::Enough);
+            reader.read();
+            assert!(!reader.work.is_exceeded(), "{piece}");
+            // Whatever stands behind them is found.
+            let kept = kept(&format!("{html}<?php a() ?>"));
+            assert!(kept.ends_with("[&lt;?php a() ?>]"), "{piece}");
+        }
     }
 }

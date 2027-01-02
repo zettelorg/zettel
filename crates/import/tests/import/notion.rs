@@ -197,6 +197,51 @@ fn a_row_is_found_by_its_page_and_has_its_values() -> Result<()> {
     Ok(())
 }
 
+/// Two rows with one title get no values of each other, in whatever order the two files have them.
+#[test]
+fn rows_with_one_title_keep_their_own_values() -> Result<()> {
+    let row = |id: &str, amount: &str| {
+        format!("<tr id=\"{id}\"><td class=\"cell-title\">Tea</td><td>{amount}</td></tr>")
+    };
+    let page = |rows: &str| {
+        format!(
+            "<article id=\"{C}\" class=\"page\"><header><h1 class=\"page-title\">T</h1></header><table class=\"collection-content\"><thead><tr><th class=\"typesTitle\">Name</th><th class=\"typesNumber\">Amount</th></tr></thead><tbody>{rows}</tbody></table></article>"
+        )
+    };
+    let (one, other) = (format!("T {C}.html"), format!("T {C}_all.csv"));
+    let notes = |export: &NotionExport<Cursor<Vec<u8>>>| {
+        let of = |row| {
+            let values = export.row(0, row).values.into_iter();
+            let texts = values.filter_map(|(_, value)| {
+                let CellValue::Text(text) = value else {
+                    return None;
+                };
+                Some(text.as_str().to_owned())
+            });
+            texts.collect::<String>()
+        };
+        [of(0), of(1)]
+    };
+    let csv = "Name,Amount,Note\nTea,2,second\nTea,1,\n";
+    let export = open(
+        plain(&[(&one, &page(&(row(A, "1") + &row(B, "2")))), (&other, csv)])?,
+        &Limits::default(),
+    )?;
+    assert_eq!(titles(&export), ["T", "Tea", "Tea"]);
+    assert_eq!(notes(&export), ["", "second"]);
+    assert!(export.tables()[0].unclear.is_empty());
+    // Nothing tells these two apart, so neither gets what the CSV has.
+    let csv = "Name,Amount,Note\nTea,1,second\nTea,1,\n";
+    let export = open(
+        plain(&[(&one, &page(&(row(A, "1") + &row(B, "1")))), (&other, csv)])?,
+        &Limits::default(),
+    )?;
+    assert_eq!(titles(&export), ["T", "Tea", "Tea"]);
+    assert_eq!(notes(&export), ["", ""]);
+    assert_eq!(export.tables()[0].unclear, [("Note".to_owned(), 1)]);
+    Ok(())
+}
+
 /// The id of a page can be in the files twice, and none is as good as one that is odd.
 #[test]
 fn no_two_pages_have_one_id() -> Result<()> {

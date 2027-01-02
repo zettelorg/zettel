@@ -158,6 +158,9 @@ fn database<R>(
         tally.add(W::PropertyKindGuessed, table.columns.len());
     }
     tally.add(W::PropertiesLeftOut, table.left_out);
+    for (column, values) in &table.unclear {
+        tally.tell(W::PropertiesLeftOut, column, *values);
+    }
     ImportedDatabase {
         columns,
         // It gets the first one that any database has.
