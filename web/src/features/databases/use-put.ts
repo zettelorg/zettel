@@ -1,4 +1,5 @@
 import { errorMessage } from "@/api/errors";
+import { limits } from "@/api/limits";
 import type { GroupKey, PageId, Property, RowsGroup } from "@/api/types";
 import { holdsSeveral, sayValue } from "@/api/values";
 import { TITLE, valueText } from "@/features/properties";
@@ -115,7 +116,7 @@ export function usePut() {
   /** The same for rows that stand one below the other and stay in their list. */
   const putMany = (
     ids: readonly PageId[],
-    { set, spot, sets }: Pick<PutRow, "set" | "spot" | "sets">,
+    { set, spot, sets, count }: Pick<PutRow, "set" | "spot" | "sets"> & { count: number },
   ) => {
     if (!isOrdered) {
       refuse();
@@ -123,6 +124,20 @@ export function usePut() {
     }
     const { isMoved, above } = togetherAt(sets, set, ids, spot);
     if (!isMoved) return false;
+    if (count > limits.several_pages) {
+      showToast({
+        title: `At most ${limits.several_pages} rows can be moved at once`,
+        description: `${count} are marked, and none of them was moved. Mark fewer.`,
+      });
+      return false;
+    }
+    if (count > ids.length) {
+      showToast({
+        title: "Not all of these rows are loaded yet",
+        description: "None of them was moved. Scroll through them once, and mark them again.",
+      });
+      return false;
+    }
     // All of them go, or none: what says that they have moved has to be so for each.
     if (ids.some((id) => sheet.view().rowOf(id) === undefined)) {
       say("One of these rows is not here any more.");

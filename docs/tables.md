@@ -67,7 +67,7 @@ toast about that has **Undo**. The same menu is on a row that is open beside the
 
 **To put a row in another place**, drag it by its name: a line shows where it would go, and near the upper or the lower edge the table scrolls.
 <kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> does the same, and so does the menu, with **Move up**, **Move down**, **Move to the top** and **Move to the bottom**. That
-is the way on a phone. If several rows are marked and you drag one of them, all of them go along. In a view with groups, and with the menu,
+is the way on a phone. If several rows are marked and you drag one of them, all of them go along, at most 100 at once. In a view with groups, and with the menu,
 one row goes at a time. <kbd>Ctrl</kbd> <kbd>Z</kbd> puts them back.
 
 - **Where the view has groups**, a row that is dragged into another one gets its value, as a card does on the board. **Move to group** in the menu does it too.

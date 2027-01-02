@@ -199,7 +199,7 @@ function Choose({ onChosen }: ChooseProps) {
         if (!isOpen) onChosen(null);
       }}
       title="Show a database here"
-      description="It stays the page that it is. Whoever cannot open it sees nothing of it here."
+      description="It stays the page that it is. Whoever cannot open it reads here that there is one, and not what it is called."
       initialFocus={field}
     >
       <TextField
