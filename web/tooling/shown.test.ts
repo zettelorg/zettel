@@ -134,13 +134,35 @@ describe("what reads code", () => {
   });
 });
 
+describe("what reads formulas", () => {
+  // A formula is a stranger's text as well: it can define words that stand for more words. So the library is in a
+  // worker, and what it makes comes to the page as data, through the list of what a formula may be drawn with.
+  it("has the library in one file, which only the worker takes, and whose answer goes through the list", () => {
+    expect(takers("temml")).toEqual([
+      "ui/shown/formula/answer.ts",
+      "ui/shown/formula/element.ts",
+      "ui/shown/formula/temml.d.ts",
+    ]);
+    // The page has the stylesheet of it, and no code. The last of the three has only its types.
+    expect(read("ui/shown/formula/element.ts")).toMatch(/^import "temml\/dist\/[\w-]+\.css";$/m);
+    expect(takers("ui/shown/formula/answer")).toEqual([
+      "test/formulas.ts",
+      "ui/shown/formula/worker.ts",
+    ]);
+    expect(takers("ui/shown/formula/worker")).toEqual(["ui/shown/formula/spawn.ts"]);
+    expect(takers("ui/shown/formula/allowed")).toEqual(["ui/shown/formula/answer.ts"]);
+    expect(naming(/createElementNS\(MATHML/)).toEqual(["ui/shown/formula/element.ts"]);
+  });
+});
+
 describe("a worker", () => {
-  // The search for titles has one of its own. The other two do what a stranger's text asks for.
-  it("is started in three places", () => {
+  // The search for titles has one of its own. The others do what a stranger's text asks for.
+  it("is started in four places", () => {
     expect(naming(/new Worker\(/)).toEqual([
       "lib/title-index/index.ts",
       "ui/shown/code/spawn.ts",
       "ui/shown/diagram/spawn.ts",
+      "ui/shown/formula/spawn.ts",
     ]);
   });
 
@@ -151,6 +173,7 @@ describe("a worker", () => {
     expect(naming(/import\.meta/, shown)).toEqual([
       "ui/shown/code/spawn.ts",
       "ui/shown/diagram/spawn.ts",
+      "ui/shown/formula/spawn.ts",
     ]);
   });
 });
@@ -200,6 +223,7 @@ describe("what shows a block that somebody wrote", () => {
       "features/blocks/shownParts.ts",
       "features/blocks/framed.tsx",
       "features/blocks/picture.tsx",
+      "features/blocks/set-formula.tsx",
     ];
     const blocks = shown.filter((path) => path.startsWith("features/blocks/"));
     const first = blocks.filter((path) => !later.includes(path));

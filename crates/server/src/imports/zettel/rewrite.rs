@@ -194,6 +194,7 @@ impl<'a, R> Rewrite<'a, R> {
             | Mark::Underline
             | Mark::Strike
             | Mark::Code
+            | Mark::Math
             | Mark::Color { .. } => true,
         }
     }

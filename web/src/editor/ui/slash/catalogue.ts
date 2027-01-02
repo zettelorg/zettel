@@ -38,6 +38,7 @@ export type BlockLook =
   | "file"
   | "html"
   | "mermaid"
+  | "math"
   | "linkPreview"
   | "embed"
   | "table"
@@ -78,7 +79,7 @@ const BASIC: Row[] = [
   ["callout", "Callout", null, "note info warning tip box", text({ kind: "callout" })],
   ["code", "Code block", "```", "snippet pre source", text({ kind: "code" })],
   ["divider", "Divider", "---", "hr rule line separator", { is: "divider" }],
-  ["contents", "Table of contents", null, "toc headings outline list", { is: "contents" }],
+  ["contents", "Contents", null, "toc outline index", { is: "contents" }],
 ];
 
 const MEDIA: Row[] = [
@@ -86,6 +87,7 @@ const MEDIA: Row[] = [
   ["file", "File", null, "attachment upload pdf", { is: "file" }],
   ["html", "HTML", null, "web script css javascript embed", text({ kind: "html" })],
   ["mermaid", "Diagram", null, "mermaid flowchart chart graph sequence", text({ kind: "mermaid" })],
+  ["math", "Formula", "$$", "math latex tex equation", text({ kind: "math" })],
   [
     "linkPreview",
     "Link preview",

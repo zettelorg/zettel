@@ -116,7 +116,6 @@ pub enum Changed {
     /// It is a toggle.
     FoldedCallout,
     FootnoteAsText,
-    FormulaAsText,
     HtmlAsText,
 }
 

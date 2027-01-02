@@ -9,7 +9,9 @@ use super::escape::{Position, longest_run, push_address, push_text};
 use super::names::Book;
 use super::spans::{Place, line, page_link, titled};
 use super::table::{MAX_FILLERS, table};
-use super::{HTML_BLOCK, ICON, Losses, Names, NamesFingerprint, Places, SEPARATOR, shown, toggle};
+use super::{
+    CONTENTS, HTML_BLOCK, ICON, Losses, Names, NamesFingerprint, Places, SEPARATOR, shown, toggle,
+};
 use crate::blocks::{Line, ListNumber, ListNumbers, ListPlace, OneLink, canonical};
 
 /// The largest number that a list item can have in Markdown.
@@ -512,6 +514,7 @@ fn is_lone_link(text: &[Inline]) -> bool {
             | Mark::Underline
             | Mark::Strike
             | Mark::Code
+            | Mark::Math
             | Mark::Color { .. }
             | Mark::Comment { .. } => None,
         }),

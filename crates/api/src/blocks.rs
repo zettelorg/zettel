@@ -397,6 +397,9 @@ pub enum Mark {
     Underline,
     Strike,
     Code,
+    /// The text is a formula in the notation of LaTeX, and is shown as what it says. In Markdown it stands between
+    /// `` $` `` and `` `$ ``. Text with this has no `code`.
+    Math,
     Link {
         href: LinkHref,
     },

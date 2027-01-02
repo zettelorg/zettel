@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { link, upload, visitor, write } from "./public-links-page.ts";
 import { claim } from "./support/app.ts";
@@ -32,15 +32,18 @@ function tone(): Buffer {
   return Buffer.concat([head, data]);
 }
 
-/** Plays it from its middle to its end, muted, which a browser lets a page do by itself. */
-const PLAY = `(sound) => new Promise((done, fail) => {
-  sound.muted = true;
-  sound.addEventListener("error", () => fail(new Error("It cannot be played")));
-  sound.addEventListener("ended", () => done(sound.duration));
-  sound.currentTime = 1.5;
-  sound.play().catch(fail);
-})`;
-const play = (sound: Locator) => sound.evaluate((element, script) => eval(script)(element), PLAY);
+/** Plays it from its middle to its end, muted, which a browser lets a page do by itself. Answers with how long it is. */
+async function play(page: Page, name: string): Promise<number> {
+  const length = await page.evaluate(`new Promise((done, fail) => {
+    const sound = document.querySelector('audio[aria-label="${name}"]');
+    sound.muted = true;
+    sound.addEventListener("error", () => fail(new Error("It cannot be played")));
+    sound.addEventListener("ended", () => done(sound.duration));
+    sound.currentTime = 1.5;
+    sound.play().catch(fail);
+  })`);
+  return Number(length);
+}
 
 test("a sound that was uploaded plays in the page, for who writes it and for a visitor", async ({
   page,
@@ -57,7 +60,7 @@ test("a sound that was uploaded plays in the page, for who writes it and for a v
   await page.goto(pageAddress(id));
   const player = page.getByLabel("memo.wav", { exact: true });
   await expect(player).toBeVisible();
-  expect(await play(player)).toBeCloseTo(2, 1);
+  expect(await play(page, "memo.wav")).toBeCloseTo(2, 1);
   await expect(page.getByText("This browser cannot play this file")).toHaveCount(1);
   await expect(page.getByRole("link", { name: "Download broken.mp3" })).toBeVisible();
   await expectAccessible(page);
@@ -67,7 +70,7 @@ test("a sound that was uploaded plays in the page, for who writes it and for a v
   await theirs.page.goto(address);
   const shared = theirs.page.getByLabel("memo.wav", { exact: true });
   await expect(shared).toBeVisible();
-  expect(await play(shared)).toBeCloseTo(2, 1);
+  expect(await play(theirs.page, "memo.wav")).toBeCloseTo(2, 1);
   expect(theirs.asked.filter((one) => one.includes(sound)).length).toBeGreaterThan(0);
   await theirs.page.context().close();
 });

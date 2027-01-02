@@ -15,6 +15,8 @@ pub enum Mark {
     Strike,
     /// Monospaced.
     Code,
+    /// A formula in the notation of LaTeX, with the signs around it that the program writes.
+    Math,
     /// Text colour.
     Color(Color),
     /// Background colour.
@@ -33,12 +35,13 @@ pub struct Marks {
 }
 
 /// The marks without a colour, in the order [`Marks::iter`] gives them.
-const PLAIN: [Mark; 5] = [
+const PLAIN: [Mark; 6] = [
     Mark::Bold,
     Mark::Italic,
     Mark::Underline,
     Mark::Strike,
     Mark::Code,
+    Mark::Math,
 ];
 
 impl Marks {
@@ -47,7 +50,12 @@ impl Marks {
         match mark {
             Mark::Color(color) => self.color = Some(color),
             Mark::Background(color) => self.background = Some(color),
-            Mark::Bold | Mark::Italic | Mark::Underline | Mark::Strike | Mark::Code => {
+            Mark::Bold
+            | Mark::Italic
+            | Mark::Underline
+            | Mark::Strike
+            | Mark::Code
+            | Mark::Math => {
                 self.plain |= bit(mark);
             }
         }
@@ -59,9 +67,12 @@ impl Marks {
         match mark {
             Mark::Color(color) => self.color == Some(color),
             Mark::Background(color) => self.background == Some(color),
-            Mark::Bold | Mark::Italic | Mark::Underline | Mark::Strike | Mark::Code => {
-                self.plain & bit(mark) != 0
-            }
+            Mark::Bold
+            | Mark::Italic
+            | Mark::Underline
+            | Mark::Strike
+            | Mark::Code
+            | Mark::Math => self.plain & bit(mark) != 0,
         }
     }
 

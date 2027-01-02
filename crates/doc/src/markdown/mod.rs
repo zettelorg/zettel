@@ -28,6 +28,8 @@
 //! | image, file, link to a page      | `![…](zettel:file/…)`, `[…](zettel:file/…)`, `[…](zettel:page/…)`, each alone in a paragraph |
 //! | the headings of the page         | `[TOC]` alone in a paragraph; `[[_TOC_]]` is read, too        |
 //! | HTML block                       | a fence with `html preview` behind it                         |
+//! | formula as a block              | a fence with `math` behind it; a paragraph between two `$$` is read, too |
+//! | formula in a line               | code between two `$`: `` $`x^2`$ ``. A `$` alone means nothing |
 //! | link preview, embed              | a paragraph that is one link, with `"preview"` or `"embed"` behind its address: `[…](https://… "preview")` |
 //! | mention                          | `[@Name](zettel:user/…)`                                      |
 //! | underlined text                  | `<u>…</u>`                                                    |
@@ -56,6 +58,7 @@ mod exchange;
 mod fence;
 mod files;
 mod foreign;
+mod formula;
 mod icon;
 mod inline;
 mod masked;

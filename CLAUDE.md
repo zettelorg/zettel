@@ -546,6 +546,10 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   a time, and a worker that takes too long is ended. Of its own pages the app
   frames that one and no other. Where blocks are only read (`features/blocks`: an older version, a visitor's page) both are
   shown by that same code (`ui/shown`), which only a text with such a block fetches. `docs/html-blocks.md` says it for people.
+- **A formula** is read by a worker (`ui/shown/formula/worker.ts`), and the page gets elements of MathML as data: `allowed.ts` has the list of what one may be drawn with.
+  In a line it is the mark `math` on its source, which `editor/ui/formula/drawing.ts` stands in for while nobody is in it; on its own it is code in the language `math`.
+- **What a person has folded** is never in the document: `flat/outlinePlugin.ts` hides what is below a closed toggle or heading, opens it for a caret, and `ui/pageFolds.ts` keeps
+  the closed headings in this browser.
 - **A frame of another site** is made in one place, `editor/ui/shown/embed/EmbedBlock.tsx`, after a press of its reader, and
   only at the address that `embedOf` makes of a link: the browser's copy of `zettel_doc::embeds`, held to the server's
   examples (`embeds.json`). No address of a frame is typed or stored, a press is kept nowhere, and where blocks are only

@@ -40,10 +40,11 @@ fn answer(kind: &str) -> Option<(&'static str, &'static str)> {
         "heading" => ("# Trip\n", "<h2 id=\"heading-1\">Trip</h2>"),
         "paragraph" => (
             "[**_<u>~~`all`~~</u>_**](https://example.org)\\\n\
-             [@Ana](zettel:user/0190b2f0-7c3a-7e4b-9a51-0242ac120001)[Other](Other.md)\n",
+             [@Ana](zettel:user/0190b2f0-7c3a-7e4b-9a51-0242ac120001)[Other](Other.md)$`x^2`$\n",
             "<p><strong><em><u><s><code><a href=\"https://example.org\" rel=\"noopener noreferrer\">\
              <span class=\"c-rose\">all</span></a></code></s></u></em></strong><br>\
-             <span class=\"mention\">@Ana</span><a href=\"Other.html\">Other</a></p>",
+             <span class=\"mention\">@Ana</span><a href=\"Other.html\">Other</a>\
+             <code class=\"math\">x^2</code></p>",
         ),
         "bulleted" => ("\n- <br>\n", "<ul><li>"),
         "numbered" => ("  4. <br>\n\n  5. <br>\n", "<ol><li value=\"4\">"),

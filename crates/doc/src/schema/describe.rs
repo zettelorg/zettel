@@ -153,7 +153,8 @@ fn mark(kind: MarkKind) -> MarkDescription {
         | MarkKind::Italic
         | MarkKind::Underline
         | MarkKind::Strike
-        | MarkKind::Code => &[],
+        | MarkKind::Code
+        | MarkKind::Math => &[],
         MarkKind::Link => &[attribute::HREF],
         MarkKind::Color => &[attribute::TEXT, attribute::BACKGROUND],
         MarkKind::Comment => &[attribute::THREAD_ID],
@@ -169,6 +170,7 @@ fn mark(kind: MarkKind) -> MarkDescription {
             | MarkKind::Underline
             | MarkKind::Strike
             | MarkKind::Code
+            | MarkKind::Math
             | MarkKind::Link
             | MarkKind::Color => vec![kind.name()],
             MarkKind::Comment => Vec::new(),
@@ -185,7 +187,7 @@ mod tests {
 
     /// The hash of the description of each version. **Never change a row that has shipped**: a
     /// changed description is a new version, with a new row.
-    const FROZEN: [(u32, &str); 5] = [
+    const FROZEN: [(u32, &str); 6] = [
         (
             1,
             "2743ee528cc06ed855c887c1fb60ce6d4ef11ce8208ddb8d1479c49e028c35c8",
@@ -210,6 +212,11 @@ mod tests {
             5,
             "4185be79eed81f001120b9b9d411297120bb1c751df928c0019afb806ed69425",
         ),
+        // A block lists the headings of its page, and words can be a formula.
+        (
+            6,
+            "479fd806abd876c49cf1454e5dd2e337aa5402e4eb5b388d8b0731c8ffdad2db",
+        ),
     ];
 
     #[test]
@@ -226,7 +233,7 @@ mod tests {
     #[test]
     fn the_description_reads_like_a_prosemirror_schema() {
         let json = serde_json::to_value(describe()).unwrap();
-        assert_eq!(json["version"], 5);
+        assert_eq!(json["version"], 6);
         assert_eq!(
             json["nodes"]["textBlock"],
             json!({

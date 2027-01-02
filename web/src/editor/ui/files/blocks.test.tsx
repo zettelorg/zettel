@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/errors";
 import type { StoredFile } from "@/api/types";
 
-import { UNPLAYED } from "@/ui/shown/media/Player";
+import { UNPLAYED } from "@/ui/media/Player";
 
 import { closePagesAfterEach, shown } from "../testing";
 import { NOT_HERE } from "./pieces";
@@ -232,7 +232,7 @@ describe("a file that is not on this page", () => {
     const film = { ...cat, id: fileNumber(7), name: "Trip.webm", kind: "video" } as const;
     const sound = { ...cat, id: fileNumber(8), name: "Memo.m4a", kind: "audio" } as const;
     const text = { ...cat, id: fileNumber(9), name: "Plan.pdf", kind: "document" } as const;
-    const { page } = openFiles(
+    const page = openFiles(
       pageOf(
         attachment({ fileId: film.id, name: film.name }),
         attachment({ id: "s", fileId: sound.id, name: sound.name }),

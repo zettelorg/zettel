@@ -98,6 +98,9 @@ pub fn canonical_marks(mut marks: Vec<Mark>) -> Vec<Mark> {
     };
     let is_comment = |mark: &Mark| matches!(mark, Mark::Comment { .. });
     marks.retain(|mark| *mark != NO_COLOR);
+    if marks.contains(&Mark::Math) {
+        marks.retain(|mark| *mark != Mark::Code);
+    }
     marks.sort();
     marks.dedup_by(|next, kept| {
         next == kept || discriminant(next) == discriminant(kept) && !is_comment(next)

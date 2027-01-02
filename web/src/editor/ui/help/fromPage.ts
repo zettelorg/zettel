@@ -17,7 +17,7 @@ import { displayKind, displayLevel } from "../../schema/kinds";
 /** A label that the server takes as one. Any other is left on the block. */
 const LANGUAGE = /^[A-Za-z0-9+#.-]{1,40}$/u;
 
-const SIMPLE = ["bold", "italic", "underline", "strike", "code"] as const;
+const SIMPLE = ["bold", "italic", "underline", "strike", "code", "math"] as const;
 
 /** In the order in which the server has them. */
 function marksOf(marks: readonly Mark[]): WireMark[] {

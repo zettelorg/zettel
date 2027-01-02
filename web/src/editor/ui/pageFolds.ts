@@ -9,7 +9,11 @@ const MOST_PAGES = 200;
 
 type Pages = [page: string, ids: string[]][];
 
-const isText = (value: unknown): value is string => typeof value === "string";
+/** The texts of a list, whatever it is. */
+function textsOf(list: unknown): string[] {
+  const all: unknown[] = Array.isArray(list) ? list : [];
+  return all.filter((one) => typeof one === "string");
+}
 
 /** What is kept, whatever is stored there: another version, or a person, can have written anything. */
 function stored(): Pages {
@@ -19,11 +23,11 @@ function stored(): Pages {
   } catch {
     return [];
   }
-  if (!Array.isArray(pages)) return [];
-  return pages.flatMap((entry: unknown): Pages => {
-    if (!Array.isArray(entry)) return [];
-    const [page, ids]: unknown[] = entry;
-    return isText(page) && Array.isArray(ids) ? [[page, ids.filter(isText)]] : [];
+  const all: unknown[] = Array.isArray(pages) ? pages : [];
+  return all.flatMap((entry): Pages => {
+    const both: unknown[] = Array.isArray(entry) ? entry : [];
+    const [page, ids] = both;
+    return typeof page === "string" ? [[page, textsOf(ids)]] : [];
   });
 }
 

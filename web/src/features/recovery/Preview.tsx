@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { Block, BlockContent, HeadingLevel, Inline, Mark } from "@/api/types";
 import { cx, Icon, tagFills, VisuallyHidden } from "@/ui";
 
-import { headingLevels, numbers, type LineContent, type Names } from "./text";
+import { CONTENTS, headingLevels, numbers, type LineContent, type Names } from "./text";
 
 /** How a piece of text looks. A comment and a colour are not drawn here: the words are what count. */
 const markClasses: Partial<Record<Mark["type"], string>> = {
@@ -13,6 +13,8 @@ const markClasses: Partial<Record<Mark["type"], string>> = {
   underline: "underline underline-offset-[3px]",
   strike: "line-through",
   code: "rounded-xs bg-sunken px-1 font-mono text-code",
+  // Its source, which is what there is to recover.
+  math: "font-mono text-code",
   // To read where it leads, not to follow: nothing leaves a page that is being recovered.
   link: "underline decoration-line-strong underline-offset-[3px]",
 };

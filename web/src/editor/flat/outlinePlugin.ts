@@ -144,7 +144,10 @@ export function flipToggle(index: number): Command {
     const id = toggle && isFoldable(toggle.node) ? idOf(toggle.node) : null;
     if (!toggle || id === null) return false;
     const { tr, selection } = state;
-    const below = blocks[foldEnd(blocks, index) - 1]?.end ?? toggle.end;
+    const last = foldEnd(blocks, index) - 1;
+    // A toggle can be closed before anything is in it. A heading with nothing below it has nothing to close.
+    if (last === index && !isToggle(toggle.node) && !closedToggles(state).has(id)) return false;
+    const below = blocks[last]?.end ?? toggle.end;
     // A caret in what is about to be hidden would open it again. Closed, it cannot be there.
     if (selection.head > toggle.end && selection.head < below) {
       tr.setSelection(TextSelection.create(tr.doc, toggle.end - 1));
@@ -165,7 +168,9 @@ export interface KeptFolds {
 }
 
 const isHeadingIn = (doc: Node): ReadonlySet<string> =>
-  new Set(doc.children.flatMap((node) => (isFoldable(node) && !isToggle(node) ? (idOf(node) ?? []) : [])));
+  new Set(
+    doc.children.flatMap((node) => (isFoldable(node) && !isToggle(node) ? (idOf(node) ?? []) : [])),
+  );
 
 /** Keeps the closed headings whenever this person has closed or opened one. */
 function keepFolds({ write }: KeptFolds) {

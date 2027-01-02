@@ -124,6 +124,7 @@ fn mark(mark: &Mark) -> String {
         | Mark::Underline
         | Mark::Strike
         | Mark::Code
+        | Mark::Math
         | Mark::Comment { .. }) => format!("{other:?}").to_lowercase(),
     }
 }
@@ -322,8 +323,8 @@ fn obsidian_says_more() {
     );
     is(
         "$$\nx^2\n$$\nand $a_b_c$",
-        "code Some(\"latex\") \"x^2\":\nparagraph: and [$a_b_c$|code]",
-        &[(C::FormulaAsText, 2)],
+        "code Some(\"math\") \"x^2\":\nparagraph: and [a_b_c|math]",
+        &[],
     );
     is(
         "a[^1]\n\n[^1]: Smith",
@@ -352,8 +353,8 @@ fn a_comment_ends_where_somebody_can_have_meant_it() {
     );
     is(
         "$$\na %% one\n$$\n\nkept\n\n$$\nb %% two\n$$",
-        "code Some(\"latex\") \"a %% one\":\nparagraph: kept\ncode Some(\"latex\") \"b %% two\":",
-        &[(C::FormulaAsText, 2)],
+        "code Some(\"math\") \"a %% one\":\nparagraph: kept\ncode Some(\"math\") \"b %% two\":",
+        &[],
     );
     // A sign that ends nothing does not take the next one along.
     is(

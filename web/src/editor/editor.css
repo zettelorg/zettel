@@ -33,15 +33,6 @@
     display: none;
   }
 
-  /* Hidden as well, but for the browser's own search, which shows it when it finds something there. */
-  .ProseMirror > .blk[hidden="until-found"] {
-    display: block;
-    block-size: 0;
-    margin: 0;
-    padding: 0;
-    overflow: clip;
-  }
-
   .blk-text {
     flex: 1;
     min-width: 0;
@@ -211,28 +202,6 @@
     margin-inline-end: 0.25rem;
     border-radius: var(--radius-xs);
     color: var(--ink-muted);
-  }
-
-  /* That of a heading stands behind its words, and is there when the pointer is, or when it hides something. */
-  .blk[data-kind="heading"] > .blk-twist {
-    order: 1;
-    visibility: hidden;
-    margin-block-start: 0.15em;
-    margin-inline: 0.25rem 0;
-  }
-
-  .blk[data-kind="heading"] > .blk-text {
-    flex: 0 1 auto;
-  }
-
-  .blk[data-kind="heading"][data-folds]:is(:hover, [data-closed]) > .blk-twist {
-    visibility: visible;
-  }
-
-  @media (pointer: coarse) {
-    .blk[data-kind="heading"][data-folds] > .blk-twist {
-      visibility: visible;
-    }
   }
 
   .blk-twist:hover {

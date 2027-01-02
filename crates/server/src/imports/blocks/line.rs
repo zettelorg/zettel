@@ -40,6 +40,15 @@ enum Leads {
     },
 }
 
+/// A formula without the signs that Trilium writes around it.
+fn source_of(formula: &str) -> &str {
+    let trimmed = formula.trim();
+    [("\\(", "\\)"), ("\\[", "\\]")]
+        .iter()
+        .find_map(|(begin, end)| trimmed.strip_prefix(begin)?.strip_suffix(end))
+        .map_or(formula, str::trim)
+}
+
 impl Page<'_> {
     pub(super) fn line(&mut self, pieces: &[Piece]) -> Vec<Inline> {
         let mut line = Vec::new();
@@ -129,7 +138,11 @@ impl Page<'_> {
                 Piece::Text(run) => {
                     let mut marks = self.marks(run.marks);
                     marks.extend(link.map(|href| Mark::Link { href: href.clone() }));
-                    self.text(&run.text, marks, line);
+                    let text = match marks.contains(&Mark::Math) {
+                        true => source_of(&run.text),
+                        false => &run.text,
+                    };
+                    self.text(text, marks, line);
                 }
                 Piece::HardBreak => self.line_break(line),
             }
@@ -176,6 +189,7 @@ impl Page<'_> {
                 Look::Underline => plain.push(Mark::Underline),
                 Look::Strike => plain.push(Mark::Strike),
                 Look::Code => plain.push(Mark::Code),
+                Look::Math => plain.push(Mark::Math),
                 Look::Color(color) => (text, colors) = (nearest(color), colors + 1),
                 Look::Background(color) => (background, colors) = (nearest(color), colors + 1),
             }

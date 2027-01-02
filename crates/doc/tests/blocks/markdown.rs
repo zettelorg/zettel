@@ -442,3 +442,64 @@ fn a_relative_address_is_names_and_nothing_else() {
         assert_eq!(made.as_str(), address);
     }
 }
+
+#[test]
+fn the_list_of_headings_is_a_name_alone_in_a_paragraph() {
+    assert_both_ways(
+        &page(vec![
+            (0, BlockContent::Contents),
+            (0, bulleted("a")),
+            (1, BlockContent::Contents),
+            (0, paragraph("[TOC]")),
+            (0, paragraph("[TOC] b")),
+        ]),
+        "[TOC]\n\n- a\n\n  [TOC]\n\n\\[TOC\\]\n\n\\[TOC\\] b\n",
+    );
+    for other in ["[toc]", "[[_TOC_]]", "  [TOC]  "] {
+        assert_eq!(read(other)[0].content, BlockContent::Contents, "{other}");
+    }
+    // Words of a line, and nothing else.
+    for text in ["# [TOC]", "- [TOC]", "a [TOC]"] {
+        let blocks = read(text);
+        assert!(
+            blocks
+                .iter()
+                .all(|block| block.content != BlockContent::Contents),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_formula_is_code_between_two_signs_and_money_is_text() {
+    let formula = |source: &str| marked(source, &[Mark::Math]);
+    assert_both_ways(
+        &line(vec![
+            text("So "),
+            formula("a_b^{2} < `"),
+            text(", and "),
+            marked("x", &[Mark::Bold, Mark::Math]),
+            text("$5"),
+        ]),
+        "So $`` a_b^{2} < ` ``$, and **$`x`$**$5\n",
+    );
+    for money in ["5$ and $6", "a $b$ c", "US$"] {
+        assert_both_ways(&one(paragraph(money)), &format!("{money}\n"));
+    }
+    // Code that stands between two signs is still code.
+    assert_both_ways(
+        &line(vec![text("$"), marked("x", &[Mark::Code]), text("$")]),
+        "\\$<!-- -->`x`$\n",
+    );
+}
+
+#[test]
+fn a_formula_as_a_block_is_code_in_a_language() {
+    let block = code(Some("math"), "a\nb");
+    assert_both_ways(&one(block.clone()), "```math\na\nb\n```\n");
+    let only = |markdown: &str| read(markdown).remove(0).content;
+    assert_eq!(only("$$\na\nb\n$$\n"), block);
+    assert_eq!(only("$$x^2$$"), code(Some("math"), "x^2"));
+    assert_both_ways(&one(paragraph("$$x$$")), "\\$$x$$\n");
+    assert_eq!(only("$$x$$ is $$y$$"), paragraph("$$x$$ is $$y$$"));
+}

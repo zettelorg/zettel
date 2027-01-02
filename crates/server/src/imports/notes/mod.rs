@@ -317,7 +317,6 @@ fn changed_as(what: Changed) -> ImportWarning {
         Changed::UnknownCallout => ImportWarning::UnknownCallout,
         Changed::FoldedCallout => ImportWarning::CalloutAsToggle,
         Changed::FootnoteAsText => ImportWarning::FootnoteAsText,
-        Changed::FormulaAsText => ImportWarning::FormulaAsText,
         Changed::HtmlAsText => ImportWarning::HtmlAsText,
     }
 }

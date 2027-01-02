@@ -75,6 +75,7 @@ impl<'a> Known<'a> {
             Mark::Underline => PublicMark::Underline,
             Mark::Strike => PublicMark::Strike,
             Mark::Code => PublicMark::Code,
+            Mark::Math => PublicMark::Math,
             Mark::Link { href } => return self.link(href),
             Mark::Color { text, background } => PublicMark::Color { text, background },
             Mark::Comment { thread_id: _ } => return None,

@@ -29,6 +29,7 @@ function markOf(schema: Schema, mark: WireMark): Mark[] {
     case "underline":
     case "strike":
     case "code":
+    case "math":
       return [schema.mark(mark.type)];
   }
 }
@@ -75,7 +76,18 @@ type Values = Record<string, unknown>;
 
 type Leaf = Extract<
   BlockContent,
-  { type: "code" | "html" | "divider" | "contents" | "image" | "file" | "page_link" | "table" | "unsupported" }
+  {
+    type:
+      | "code"
+      | "html"
+      | "divider"
+      | "contents"
+      | "image"
+      | "file"
+      | "page_link"
+      | "table"
+      | "unsupported";
+  }
 >;
 type Line = Exclude<BlockContent, Leaf>;
 

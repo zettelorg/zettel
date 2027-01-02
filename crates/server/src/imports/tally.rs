@@ -124,7 +124,6 @@ fn word(warning: &Warning) -> ImportWarning {
         Warning::CommentRemoved { .. } => ImportWarning::CommentRemoved,
         Warning::UnknownCallout { .. } => ImportWarning::UnknownCallout,
         Warning::CustomTaskState { .. } => ImportWarning::CustomTaskState,
-        Warning::FormulaAsText => ImportWarning::FormulaAsText,
         Warning::DiagramAsCode => ImportWarning::DiagramAsCode,
         Warning::ScriptAsCode => ImportWarning::ScriptAsCode,
         Warning::SearchAsText => ImportWarning::SearchAsText,

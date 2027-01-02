@@ -51,7 +51,9 @@ export const carets = (body: Body): AnyExtension =>
 /** Everything the editor of a page is made of: its document, what is drawn around the blocks, carets. */
 export function pageExtensions(body: Body, around: BlockUiOptions): AnyExtension[] {
   const { folds = null } = around;
-  const own = body.extensions.map((one) => (one.name === Outline.name ? Outline.configure({ folds }) : one));
+  const own = body.extensions.map((one) =>
+    one.name === Outline.name ? Outline.configure({ folds }) : one,
+  );
   return [...own, ...blockUi(around), carets(body)];
 }
 

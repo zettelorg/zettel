@@ -54,7 +54,7 @@ describe("how code and pictures look to a reader", () => {
     expect(picture.closest("figure")).toHaveAttribute("data-align", "end");
   });
 
-  it("plays a film and a sound that it knows as one, and links every other file", () => {
+  it("plays a film and a sound that it knows as one, and links every other file", async () => {
     const [film, plan] = [testId("FileId", 2), testId("FileId", 3)];
     const known: BlockSources = { ...sources, kind: (id) => (id === film ? "video" : null) };
     const { container } = render(
@@ -66,6 +66,7 @@ describe("how code and pictures look to a reader", () => {
         ]}
       />,
     );
+    await screen.findByLabelText("Trip.webm");
     const played = [...container.querySelectorAll("video, audio")];
     expect(played.map((one) => one.getAttribute("src"))).toEqual([`/files/${film}`]);
     expect(screen.getByRole("link", { name: "Trip.webm" })).toBeInTheDocument();

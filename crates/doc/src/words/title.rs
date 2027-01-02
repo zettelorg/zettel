@@ -34,6 +34,7 @@ fn plain(inline: &Inline) -> Option<&str> {
         | Mark::Underline
         | Mark::Strike
         | Mark::Code
+        | Mark::Math
         | Mark::Color { .. } => false,
     };
     match inline {

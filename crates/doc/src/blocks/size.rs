@@ -61,6 +61,7 @@ fn of_mark(mark: &Mark) -> usize {
         | Mark::Underline
         | Mark::Strike
         | Mark::Code
+        | Mark::Math
         | Mark::Color { .. } => 0,
     };
     size_of::<Mark>() + text

@@ -2,10 +2,10 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { NO_HEADINGS } from "@/ui/shown/contents/HeadingList";
-
 import { closedToggles } from "../../flat/outlinePlugin";
-import { closePagesAfterEach, openPage } from "../testing";
+import { storedPage } from "../../fuzz/seed";
+import { NO_HEADINGS } from "./HeadingList";
+import { closePagesAfterEach, openStored } from "../testing";
 
 closePagesAfterEach();
 
@@ -18,14 +18,22 @@ const listed = () => {
         .map(({ textContent }) => textContent);
 };
 
+const heading = (level: number, text: string) => ({
+  type: "textBlock",
+  attrs: { id: `h${text}`, kind: "heading", level },
+  content: text === "" ? [] : [{ type: "text", text }],
+});
+
 const page = () =>
-  openPage([
-    { type: "contents" },
-    { type: "textBlock", attrs: { kind: "heading", level: 1 }, content: [{ type: "text", text: "Plan" }] },
-    { type: "textBlock", content: [{ type: "text", text: "Words" }] },
-    { type: "textBlock", attrs: { kind: "heading", level: 2 }, content: [{ type: "text", text: "Costs" }] },
-    { type: "textBlock", attrs: { kind: "heading", level: 2 } },
-  ]);
+  openStored(
+    storedPage([
+      { type: "contents", attrs: { id: "c" } },
+      heading(1, "Plan"),
+      { type: "textBlock", attrs: { id: "w" }, content: [{ type: "text", text: "Words" }] },
+      heading(2, "Costs"),
+      heading(2, ""),
+    ]),
+  );
 
 it("lists the headings that say something, and follows them while somebody writes", () => {
   const { editor } = page();

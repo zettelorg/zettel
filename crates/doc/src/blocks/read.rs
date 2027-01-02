@@ -300,6 +300,7 @@ pub(super) fn mark(name: &MarkName, value: &MarkValue) -> Option<Mark> {
         MarkKind::Underline => Mark::Underline,
         MarkKind::Strike => Mark::Strike,
         MarkKind::Code => Mark::Code,
+        MarkKind::Math => Mark::Math,
         MarkKind::Link => Mark::Link {
             href: LinkHref::parse(attributes.text(attribute::HREF)?).ok()?,
         },

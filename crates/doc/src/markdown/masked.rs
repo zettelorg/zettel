@@ -231,6 +231,7 @@ impl Held {
                             | Mark::Underline
                             | Mark::Strike
                             | Mark::Code
+                            | Mark::Math
                             | Mark::Color { .. }
                             | Mark::Comment { .. }) => Some(other),
                         })

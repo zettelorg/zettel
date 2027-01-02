@@ -16,6 +16,7 @@ pub(super) fn take_icon(pieces: &mut Vec<Piece<'_>>) -> Option<Icon> {
             Piece::Html(html) if **html == *ICON => break,
             Piece::Html(_)
             | Piece::Code(_)
+            | Piece::Formula(_)
             | Piece::LineBreak
             | Piece::Begin(_)
             | Piece::End(_)

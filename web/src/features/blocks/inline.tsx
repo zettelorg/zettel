@@ -5,6 +5,7 @@ import type { PageId } from "@/api/types";
 import { Icon } from "@/ui";
 
 import { addressOf, fileAddress, pageAddress } from "./address";
+import { FormulaText } from "./formula";
 import type { BlockSources, ReadInline, ReadMark } from "./sources";
 
 export const UNTITLED = "Untitled";
@@ -90,6 +91,9 @@ function marked(mark: ReadMark, inner: ReactNode, sources: BlockSources): ReactN
       return <s>{inner}</s>;
     case "code":
       return <code>{inner}</code>;
+    // The words themselves are drawn as what they say.
+    case "math":
+      return inner;
     case "link":
       return linked(mark.href, inner, sources);
     // For a visitor a link to a page or a file is no address: the server has looked it up.
@@ -119,7 +123,9 @@ function Piece({ piece, sources }: { piece: ReadInline; sources: BlockSources })
   switch (piece.type) {
     case "text": {
       const marks: readonly ReadMark[] = piece.marks;
-      return marks.reduce<ReactNode>((inner, mark) => marked(mark, inner, sources), piece.text);
+      const isFormula = marks.some(({ type }) => type === "math");
+      const words = isFormula ? <FormulaText source={piece.text} /> : piece.text;
+      return marks.reduce<ReactNode>((inner, mark) => marked(mark, inner, sources), words);
     }
     case "line_break":
       return <br />;

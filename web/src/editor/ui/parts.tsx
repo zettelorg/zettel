@@ -19,6 +19,7 @@ import { lazyFiles, type LoadFiles, sharedFiles } from "./files/lazy";
 import { pickFiles } from "./files/place";
 import type { FileStore } from "./files/store";
 import { type LazyFormat, lazyFormat, type LoadFormat, sharedFormat } from "./format/lazy";
+import { formulas } from "./formula/later";
 import { createFormatState, Formatting } from "./format/range";
 import { Bar, Links } from "./format/shown";
 import { createHandleState } from "./handle/held";
@@ -234,6 +235,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     BlockSteps,
     Frames,
     TableLook,
+    formulas(),
     codeHighlight(),
     CodeKeys,
     MarkdownShortcuts,

@@ -1,8 +1,6 @@
 import { createContext, use, useMemo, type ReactNode } from "react";
 
 import type { HeadingLevel } from "@/api/types";
-import { HeadingList } from "@/ui/shown/contents/HeadingList";
-
 import { UNREADABLE, UNTITLED } from "./inline";
 import type { BlockSources, ReadBlock, ReadInline } from "./sources";
 
@@ -36,7 +34,10 @@ function headingsOf(blocks: readonly ReadBlock[], sources: BlockSources): Headin
   return blocks.flatMap(({ content }, index) => {
     if (content.type !== "heading") return [];
     const line: readonly ReadInline[] = content.text;
-    const text = line.map((piece) => words(piece, sources)).join("").trim();
+    const text = line
+      .map((piece) => words(piece, sources))
+      .join("")
+      .trim();
     return text === "" ? [] : [{ index, level: LEVELS[content.level], text }];
   });
 }
@@ -56,14 +57,25 @@ export function WithContents({ blocks, sources, lead, children }: WithContentsPr
   return <Shown value={contents}>{children}</Shown>;
 }
 
-/** The block that lists the headings of its page. */
+/** The block that lists the headings of its page, as the editor does (`editor/ui/contents/HeadingList.tsx`). */
 export function ContentsLeaf() {
   const contents = use(Shown);
-  if (contents === null) return <p className="contents-none">The headings of the page</p>;
+  if (contents === null || contents.headings.length === 0) {
+    return <p className="rb-contents">The headings of the page</p>;
+  }
+  const { headings, lead } = contents;
+  const largest = Math.min(...headings.map(({ level }) => level));
   return (
-    <HeadingList
-      headings={contents.headings}
-      onLead={({ index }) => contents.lead(index)}
-    />
+    <nav aria-label="Headings of this page" className="rb-contents">
+      <ul>
+        {headings.map(({ index, level, text }) => (
+          <li key={index} data-deep={level - largest} dir="auto">
+            <button type="button" onClick={() => lead(index)}>
+              {text}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }

@@ -68,6 +68,7 @@ const everyMark = Object.keys({
   link: true,
   color: true,
   comment: true,
+  math: true,
 } satisfies Record<Mark["type"], true>);
 
 describe("a line of the editor, as the server reads it", () => {

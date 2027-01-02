@@ -12,7 +12,7 @@ import {
 
 import type { FileId, FileKind, StoredFile } from "@/api/types";
 import { Icon } from "@/ui";
-import { Player, playedAs } from "@/ui/shown/media/Player";
+import { Player, playedAs } from "@/ui/media/Player";
 
 import { useCanEdit } from "../useCanEdit";
 import type { PageFiles } from "./context";

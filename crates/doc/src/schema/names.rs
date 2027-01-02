@@ -55,6 +55,7 @@ named! {
         Link = "link",
         Color = "color",
         Comment = "comment",
+        Math = "math",
     }
 }
 

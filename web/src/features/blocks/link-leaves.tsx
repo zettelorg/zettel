@@ -1,7 +1,6 @@
-import { LinkCard } from "@/ui/LinkCard";
-
 import { addressOf } from "./address";
 import { linked } from "./inline";
+import { later, useLater } from "./later";
 import type { BlockSources, ReadContent } from "./sources";
 
 interface LinkLeafProps {
@@ -22,17 +21,29 @@ interface PreviewLeafProps {
   sources: BlockSources;
 }
 
+const card = later(() => import("@/ui/LinkCard"));
+/** As high as a card with a picture is at least (`link-card.css`), so that little moves when it comes. */
+const PICTURE_HEIGHT = "6.5rem";
+
 /**
  * The card of a link, for a visitor: what the server found came with the page, and the picture is a file of
  * this server. It is a card only for an address of another site that this reader is to get. Anything else is
- * the link, or its words.
+ * the link, or its words, and so is a card whose code is still on its way.
  */
 export function PreviewLeaf({ content, sources }: PreviewLeafProps) {
+  const here = useLater(card);
   const { href, shown } = content;
   const address = addressOf(href, sources);
   if (!address?.isOutside) return <LinkLeaf href={href} sources={sources} />;
+  if (here === null) {
+    return (
+      <div style={shown.picture === null ? undefined : { minBlockSize: PICTURE_HEIGHT }}>
+        <LinkLeaf href={href} sources={sources} />
+      </div>
+    );
+  }
   return (
-    <LinkCard
+    <here.LinkCard
       href={address.href}
       title={shown.title}
       description={shown.description}

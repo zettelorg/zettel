@@ -387,6 +387,8 @@ pub enum PublicMark {
     Underline,
     Strike,
     Code,
+    /// The text is a formula in the notation of LaTeX.
+    Math,
     /// An address outside of this server's workspaces.
     Link {
         href: LinkHref,

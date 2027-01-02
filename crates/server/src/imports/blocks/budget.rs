@@ -162,6 +162,7 @@ pub(super) fn of_mark(mark: &Mark) -> usize {
         | Mark::Underline
         | Mark::Strike
         | Mark::Code
+        | Mark::Math
         | Mark::Color { .. }
         | Mark::Comment { .. } => 1,
     }

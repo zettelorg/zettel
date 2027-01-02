@@ -1,6 +1,7 @@
 //! From Markdown to blocks.
 
 mod aside;
+mod sign;
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -17,7 +18,7 @@ use zettel_api::{
 use super::fence::Fence;
 use super::icon::take_icon;
 use super::inline::{Alone, Piece, ReadLine, State, read_line};
-use super::{CONTENTS, Losses, Names, OtherWords, Reading, parse_as, shown};
+use super::{Losses, Names, OtherWords, Reading, parse_as, shown};
 use crate::blocks::{ListNumbers, clean, lines_mut};
 
 /// The most blocks in one text, which are all that a page may have. Table cells count too.
@@ -298,21 +299,15 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
-    /// Whether a paragraph stands for the headings of the page: by its source, where text that says the same has
-    /// its backslashes. Inside of an item or a quote it is the text of that, as long as that has none.
-    fn is_contents(&self, source: Range<usize>) -> bool {
-        let written = self.markdown.get(source).unwrap_or_default().trim();
-        let is_own = self.waiting.is_none();
-        is_own && (written.eq_ignore_ascii_case(CONTENTS) || written == "[[_TOC_]]")
-    }
-
     fn end(&mut self, tag: TagEnd, source: Range<usize>) -> Result<(), ParseError> {
         match tag {
-            TagEnd::Paragraph if self.is_contents(source) => {
-                self.line = None;
-                self.add(BlockContent::Contents)?;
-            }
-            TagEnd::Paragraph | TagEnd::Heading(_) => self.end_line()?,
+            TagEnd::Paragraph | TagEnd::Heading(_) => match self.sign(tag, &source) {
+                Some(content) => {
+                    self.line = None;
+                    self.add(content)?;
+                }
+                None => self.end_line()?,
+            },
             TagEnd::TableCell => {
                 self.end_line()?;
                 self.cell_end = source.end;

@@ -7,4 +7,4 @@ import type { PageId } from "./PageId";
 /**
  * The look of a piece of text, for a visitor. That there is a comment is not said.
  */
-export type PublicMark = { "type": "bold" } | { "type": "italic" } | { "type": "underline" } | { "type": "strike" } | { "type": "code" } | { "type": "link", href: LinkHref, } | { "type": "page", page_id: PageId, } | { "type": "file", file_id: FileId, } | { "type": "color", text: BlockColor | null, background: BlockColor | null, };
+export type PublicMark = { "type": "bold" } | { "type": "italic" } | { "type": "underline" } | { "type": "strike" } | { "type": "code" } | { "type": "math" } | { "type": "link", href: LinkHref, } | { "type": "page", page_id: PageId, } | { "type": "file", file_id: FileId, } | { "type": "color", text: BlockColor | null, background: BlockColor | null, };

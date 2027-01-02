@@ -116,8 +116,6 @@ pub enum Warning {
         /// Trilium's name for the state.
         state: String,
     },
-    /// A formula, kept as its TeX source.
-    FormulaAsText,
     /// A Mermaid diagram, kept as its source.
     DiagramAsCode,
     /// A code note that Trilium ran, such as a widget. Its source is kept and does nothing here.
@@ -374,7 +372,6 @@ impl Warning {
             | Self::LayoutLost { .. }
             | Self::UnknownCallout { .. }
             | Self::CustomTaskState { .. }
-            | Self::FormulaAsText
             | Self::DiagramAsCode
             | Self::ScriptAsCode
             | Self::SearchAsText
@@ -430,7 +427,6 @@ impl fmt::Display for Warning {
             Self::WebViewAsLink => f.write_str("a web view became a link"),
             Self::RenderedNoteAsLink => f.write_str("what another note renders became a link"),
             Self::DrawingAsText => f.write_str("a drawing was kept as its words and a file"),
-            Self::FormulaAsText => f.write_str("a formula was kept as source text"),
             Self::IncludedNoteAsLink { note } => write!(f, "included note `{note}` became a link"),
             Self::EmbedAsLink { address } => write!(f, "embedded `{address}` became a link"),
             Self::NoteImageAsLink { note } => write!(f, "image of note `{note}` became a link"),

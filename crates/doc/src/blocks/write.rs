@@ -55,6 +55,7 @@ pub(super) fn threads(blocks: &[Block]) -> Threads<'_> {
             | Mark::Underline
             | Mark::Strike
             | Mark::Code
+            | Mark::Math
             | Mark::Link { .. }
             | Mark::Color { .. } => None,
         })
@@ -425,6 +426,7 @@ pub(super) fn write_marks(marks: &[Mark], threads: &Threads<'_>) -> Result<Marks
             Mark::Underline => (MarkKind::Underline, vec![]),
             Mark::Strike => (MarkKind::Strike, vec![]),
             Mark::Code => (MarkKind::Code, vec![]),
+            Mark::Math => (MarkKind::Math, vec![]),
             Mark::Link { href } => (
                 MarkKind::Link,
                 vec![(attribute::HREF, href.as_str().into())],

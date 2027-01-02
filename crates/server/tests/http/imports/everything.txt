@@ -44,8 +44,8 @@ text "Bread" in "root": again, it is page 3
             paragraph {"text":[{"marks":[],"text":"hidden","type":"text"}]}
           code {"language":"rust","long_lines":"scroll","text":"fn main() {\n}"}
           divider {}
-          paragraph {"text":[{"marks":[{"type":"code"}],"text":"\\(a^2\\)","type":"text"}]}
-          - warned [{"count": 2, "warning": "formatting_lost"}, {"count": 1, "warning": "comment_removed"}, {"count": 1, "warning": "custom_task_state"}, {"count": 1, "warning": "formula_as_text"}, {"count": 1, "warning": "heading_level_lost"}, {"count": 2, "warning": "color_changed"}]
+          paragraph {"text":[{"marks":[{"type":"math"}],"text":"a^2","type":"text"}]}
+          - warned [{"count": 2, "warning": "formatting_lost"}, {"count": 1, "warning": "comment_removed"}, {"count": 1, "warning": "custom_task_state"}, {"count": 1, "warning": "heading_level_lost"}, {"count": 2, "warning": "color_changed"}]
         # "Tables" tables000000 imported
           paragraph {"text":[{"marks":[{"type":"italic"}],"text":"Plan","type":"text"}]}
           table {"rows":[{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"Dish","type":"text"}]},{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"When","type":"text"}]},{"columns":1,"kind":"header","rows":1,"text":[]}]},{"cells":[{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"Soup","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"Monday","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"• hot","type":"text"},{"type":"line_break"},{"marks":[],"text":"• cold","type":"text"}]}]},{"cells":[{"columns":1,"kind":"data","rows":1,"text":[]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"Tuesday","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[]}]}]}

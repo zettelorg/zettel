@@ -22,6 +22,7 @@ installDom();
 // thread of the test, and so is the code of a text that is only read.
 vi.mock("../ui/shown/diagram/spawn", () => import("./drawer"));
 vi.mock("../ui/shown/code/spawn", () => import("./code-reader"));
+vi.mock("../ui/shown/formula/spawn", () => import("./formulas"));
 
 // How long `findBy…` and `waitFor` wait. They end as soon as what they wait for is there, so a generous
 // limit costs passing tests nothing. A screen's code is fetched when it is first shown, so the first

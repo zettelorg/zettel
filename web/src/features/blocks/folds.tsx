@@ -19,7 +19,11 @@ function endsAt(fold: ReadBlock, { indent, content }: ReadBlock): boolean {
 function endBelow(blocks: readonly ReadBlock[], at: number, to: number): number {
   const fold = blocks[at];
   let end = at + 1;
-  for (let block = blocks[end]; fold && block && end < to && !endsAt(fold, block); block = blocks[end]) {
+  for (
+    let block = blocks[end];
+    fold && block && end < to && !endsAt(fold, block);
+    block = blocks[end]
+  ) {
     end += 1;
   }
   return end;
@@ -37,10 +41,11 @@ export function useFolds(blocks: readonly ReadBlock[]) {
       if (!now.delete(at)) now.add(at);
       return now;
     });
-  /** Unfolds whatever hides the block at `at`. */
+  /** Unfolds whatever hides the block at `at`, and what it hides itself. */
   const show = (at: number) =>
     setClosed(
-      (was) => new Set([...was].filter((one) => at <= one || at >= endBelow(blocks, one, blocks.length))),
+      (was) =>
+        new Set([...was].filter((one) => at < one || at >= endBelow(blocks, one, blocks.length))),
     );
   return { closed, turn, show };
 }

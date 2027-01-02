@@ -108,12 +108,11 @@ fn truncated_files_are_never_something_else() {
 
 #[test]
 fn look_alikes_are_unknown() {
-    let cases: [(&str, &[u8]); 12] = [
+    let cases: [(&str, &[u8]); 11] = [
         (
             "a photo of a phone",
             b"\0\0\0\x24ftypheic\0\0\0\0mif1heicisomMiHEMiPr\0\0\0\0",
         ),
-        ("quicktime", b"\0\0\0\x14ftypqt  \0\0\x02\0qt  "),
         (
             "matroska",
             b"\x1a\x45\xdf\xa3\xa3\x42\x82\x88matroska\x42\x87\x81\x04",
