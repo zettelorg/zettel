@@ -6,6 +6,7 @@
 mod going_on;
 mod since_0_3;
 mod since_0_3_1;
+mod since_0_3_2;
 mod there;
 mod tokens;
 
@@ -36,11 +37,20 @@ enum Shipped {
     /// Release 0.3.1: comments on words, one of which are gone, a page that came with an own export, and an address of
     /// a public link that is stored as it is, because the server had no key.
     V0_3_1,
+    /// Release 0.3.2: databases, answers of the assistant, people who are told of a mention in a page, notes from a folder,
+    /// what a model makes of every page for search by meaning, and a second secret key.
+    V0_3_2,
 }
 
 impl Shipped {
     /// Every file. The one of the last migration that has shipped is among them: the first test says so.
-    const ALL: [Self; 4] = [Self::Tree, Self::V0_1, Self::V0_3, Self::V0_3_1];
+    const ALL: [Self; 5] = [
+        Self::Tree,
+        Self::V0_1,
+        Self::V0_3,
+        Self::V0_3_1,
+        Self::V0_3_2,
+    ];
 
     /// The last migration that its server had.
     const fn last(self) -> i64 {
@@ -49,6 +59,7 @@ impl Shipped {
             Self::V0_1 => 20_261_228_008_000,
             Self::V0_3 => 20_261_231_121_000,
             Self::V0_3_1 => 20_270_101_004_000,
+            Self::V0_3_2 => 20_270_101_020_000,
         }
     }
 
@@ -58,6 +69,7 @@ impl Shipped {
             Self::V0_1 => include_str!("../../shipped/20261228008000.sql"),
             Self::V0_3 => include_str!("../../shipped/20261231121000.sql"),
             Self::V0_3_1 => include_str!("../../shipped/20270101004000.sql"),
+            Self::V0_3_2 => include_str!("../../shipped/20270101020000.sql"),
         }
     }
 
@@ -74,6 +86,9 @@ const TITLES: &[(Shipped, &str)] = &[
     (Shipped::V0_3_1, "Boat rules for guests"),
     (Shipped::Tree, "Budget"),
     (Shipped::Tree, "Diary"),
+    (Shipped::V0_3_2, "Dropping the anchor"),
+    (Shipped::V0_3_2, "Garden"),
+    (Shipped::V0_3_2, "Imported from Markdown"),
     (Shipped::V0_1, "Imported from Trilium"),
     (Shipped::V0_3_1, "Imported from Zettel"),
     (Shipped::Tree, "Minutes"),

@@ -27,6 +27,8 @@ serde_json = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["io-std", "io-util", "process", "sync", "time"] }
+# The server reaches it at a port of this machine.
+zettel-ai-mock = { workspace = true }
 zettel-api = { workspace = true }
 zettel-oidc-mock = { workspace = true }
 zettel-ops = { workspace = true }
@@ -36,6 +38,4 @@ zettel-tls = { workspace = true }
 [dev-dependencies]
 futures-util = { workspace = true, features = ["async-await", "std"] }
 proptest = { workspace = true }
-# In the test itself: the server reaches it at a port of this machine.
-zettel-ai-mock = { workspace = true }
 zip = { workspace = true }

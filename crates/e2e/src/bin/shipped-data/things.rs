@@ -2,6 +2,7 @@
 //! of a link, and the assistant.
 
 use anyhow::{Context as _, Result, bail, ensure};
+use zettel_ai_mock::MockModels;
 use zettel_api::{
     AddComment, AddedComment, AiAgreementInput, AiChoice, AiConnection, AiConnectionInput,
     AiConversation, AiKeyChange, AiProvider, AiReach, AiSettingsInput, AiStanding, BlockColor,
@@ -201,13 +202,19 @@ async fn paste_a_link(member: &Member, page: PageId, site: &Site) -> Result<()> 
 }
 
 /// The admin of the server enters a provider with a key, for the first workspace alone. Its owner chooses it, and
-/// the member agrees that their text goes there, and begins a conversation. Nobody asks the provider anything.
-async fn switch_the_assistant_on(stage: &Stage, owner: &Member, member: &Member) -> Result<()> {
+/// the member agrees that their text goes there, and begins a conversation. `since_0_3_2.rs` asks
+/// something in it.
+async fn switch_the_assistant_on(
+    stage: &Stage,
+    owner: &Member,
+    member: &Member,
+    models: &MockModels,
+) -> Result<()> {
     let root = Person::signed_in(stage.server.url(), &stage.world.instance_admin)?;
     let connection = AiConnectionInput {
         name: typed(shipped::CONNECTION)?,
         provider: AiProvider::Claude,
-        address: typed("https://models.example.org")?,
+        address: typed(&models.origin())?,
         key: AiKeyChange::Set {
             key: typed(shipped::PROVIDER_KEY)?,
         },
@@ -258,7 +265,7 @@ async fn make_a_list(stage: &Stage, owner: &Member) -> Result<()> {
 }
 
 /// Everything here, once.
-pub(crate) async fn add(stage: &Stage, site: &Site) -> Result<()> {
+pub(crate) async fn add(stage: &Stage, site: &Site, models: &MockModels) -> Result<()> {
     let (a, pages) = (&stage.world.a, &stage.pages);
     let (owner, member) = (stage.member(&a.owner)?, stage.member(&a.member)?);
     let guest = stage.member(&a.guest)?;
@@ -268,7 +275,7 @@ pub(crate) async fn add(stage: &Stage, site: &Site) -> Result<()> {
     publish(stage, &owner, pages.root).await?;
     import(stage, &owner, &member).await?;
     paste_a_link(&member, pages.root, site).await?;
-    switch_the_assistant_on(stage, &owner, &member).await?;
+    switch_the_assistant_on(stage, &owner, &member, models).await?;
     make_a_list(stage, &owner).await?;
     ensure!(site.asked() > 0, "nobody asked the site for anything");
     Ok(())
