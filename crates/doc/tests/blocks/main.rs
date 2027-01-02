@@ -52,6 +52,8 @@ mod properties;
 #[cfg(test)]
 mod read;
 #[cfg(test)]
+mod read_only;
+#[cfg(test)]
 mod remarks;
 #[cfg(test)]
 mod replace;

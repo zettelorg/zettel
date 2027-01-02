@@ -1,7 +1,7 @@
-import { parseWebLink } from "@/api/href";
+import { places } from "@/lib/embeds/places";
+import { EMBED_KINDS, type EmbedKind, SITES } from "@/lib/embeds/sites";
 
-import { places } from "./places";
-import { EMBED_KINDS, type EmbedKind, SITES } from "./sites";
+import { parseWebLink } from "./href";
 
 /** What to put into the frame for a link. */
 export interface Embed {

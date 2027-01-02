@@ -127,8 +127,9 @@ A relation map becomes a page with a diagram and a list. The diagram has a box f
 them, with its name, as the map of Trilium has them. The list has a link to the page of each note, because a box of a diagram leads nowhere.
 
 - Where the notes stood is not kept: the diagram is laid out anew.
-- Relations that Trilium makes of links by itself (`internalLink`, `imageLink`, `includeNoteLink` and `relationMapLink`) are not drawn, and two
-  relations of one name from one note to the same other one are one arrow.
+- The labels of the map hold as in Trilium: with `displayRelations` only the relations that it names are drawn, and otherwise none that `hideRelations`
+  names. Those that Trilium makes of links by itself (`internalLink`, `imageLink`, `includeNoteLink` and `relationMapLink`) are drawn only if
+  `displayRelations` names them. Two relations of one name from one note to the same other one are one arrow.
 - The export has no title of a note that is not in it or was deleted since. Such notes are left out, and the report says how many.
 - With more than 200 notes or 400 arrows nobody could read the diagram. There is the list alone then.
 - A map that cannot be read, or that is larger than 256 KiB, is a page with its file.

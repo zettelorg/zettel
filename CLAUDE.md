@@ -151,7 +151,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   have sent its address to somebody else. `scim/` is where a program of the provider writes that list, with a secret that opens nothing else: its routes are in no document, so no tool and no
   command is made of them, and `crates/oidc-mock/src/scim.rs` sends what authentik does. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
   `zettel-export` writes, one page at a time and only what the caller can open, and has a share of the memory for what an export keeps
-  until its end (`exports/room.rs`). `imports/` also has the
+  until its end (`exports/room.rs`). An answer that breaks off cannot say why, so `exports/last.rs` keeps that in memory for whoever began it (`get_export_state`). `imports/` also has the
   worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
   (`imports/memory.rs`). `previews/` has a worker as well, for the previews of links. What a page may have in a frame is in
   `http/frames.rs`. What becomes of one note of each kind is in
@@ -526,6 +526,13 @@ several links, and nobody asks first what the others show, because one of them m
 account does, has that worker look once more with the lock (`WriteTx::look_again_at_links`). A change to a link says only what somebody has changed, each beside what they saw there (`sayLinkChange` in
 `web/src/api/link-change.ts`), and `take_in_hand` alone gives a link another keeper, with the line that names both.
 
+**What a link shows is `PublicReach`**, one value and not two: with `page_below_and_values` also the columns and values of the databases that it shows. Ask
+`has_below` and `has_values`, and in SQL `link.has_values`. What a visitor gets of those has types of its own (`crates/api/src/public_values.rs`), and every kind
+of property is decided about in `crates/db/src/properties/visited.rs`. Which rows a view has is decided by the code for members (`rows/list.rs`) of what
+`facts::visited` reads, which has nothing that the link does not show: no hidden page in a relation, nobody who made a row, no reader who is `me`. A list goes on after
+the id of a row, never after a `RowPlace`, which says by what a row is sorted, and a group of a person has a key that stands for them (`Visitor::in_place_of`).
+An admin of the workspace ends any link by its id (`end_public_link`) and can do nothing else with one of a page that they have no full access to.
+
 **A page has several links, and the address of each is a secret that is kept.** A visitor is found by a hash of it. Beside the hash the server keeps
 the address, sealed with `ZETTEL_SECRET_KEY` or, without that key, as it is (`KeptAddress`), so that a person with full access to the page, with a session, can copy it again: nobody else gets one, no token, no AI client and
 not the assistant (`Scope::require_person` in the database, `FullMemberSession` at the route). Every statement that names the columns `address_sealed` and `address_plain` is in
@@ -533,7 +540,7 @@ not the assistant (`Scope::require_person` in the database, `FullMemberSession` 
 the audit line there if it opened (`AskedAddress`), and by `inspect_link_addresses`, for `zettel verify`. Only `Addresses` (`crates/server/src/public/address.rs`)
 seals one and opens one. `crates/db/tests/db/public/sealed.rs` and `crates/server/src/address_exits_tests.rs` read the sources and have the list of each
 file that names any of this: a new one is a decision. A list, an export, a search, a log line and an error have no address. What a link is to the person
-who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once: a link from before every address was kept), `ShownAddress`, `PublicLinkEnding`. The most links of one page is
+who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once: a link from before every address was kept), `ShownAddress`. The most links of one page is
 `PublicLinkSettings::MAX_PER_PAGE`, counted under the lock of the workspace, and what a page shows to anybody is the most that any of its links shows
 (`crates/db/src/public/shown.rs`).
 
@@ -551,12 +558,12 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   a time, and a worker that takes too long is ended. Of its own pages the app
   frames that one and no other. Where blocks are only read (`features/blocks`: an older version, a visitor's page) both are
   shown by that same code (`ui/shown`), which only a text with such a block fetches. `docs/html-blocks.md` says it for people.
-- **A frame of another site** is made in one place, `editor/ui/shown/embed/EmbedBlock.tsx`, after a press of its reader, and
-  only at the address that `embedOf` makes of a link: the browser's copy of `zettel_doc::embeds`, held to the server's
-  examples (`embeds.json`). No address of a frame is typed or stored, a press is kept nowhere, and where blocks are only
-  read there is the link. A preview is a textBlock of the kind `link_preview`, an embed one of the kind `embed`: the line is
+- **A frame of another site** is made in one place, `PlayerRoom` in `ui/shown/embed/Player.tsx`, after a press of its reader, and
+  only at the address that `embedOf` (`api/embed-of.ts`) makes of a link: the browser's copy of `zettel_doc::embeds`, held to the server's
+  examples (`embeds.json`). The editor (`EmbedBlock`) and a visitor's page (`features/blocks/cards.tsx`) both use that one. No address of a frame is typed or
+  stored, a press is kept nowhere, and an older version has the link. A preview is a textBlock of the kind `link_preview`, an embed one of the kind `embed`: the line is
   the link, and `shownLink` (`OneLink::of` on the server) says when it is one. The picture of a preview is a file of this
-  server. A page shows one such frame at a time (`Players` in `embed/pressed.ts`), for as long as its block is on the page
+  server. A page shows one such frame at a time (`Players` in `embed/players.ts`), for as long as its block is on the page
   (`onPage`): one that comes back is a card. Whatever gives the keyboard to a frame of ours calls `makeWay` first: a frame
   that takes the keyboard from another frame tells the page nothing. `docs/embeds.md` says it for people, with what the
   three engines do with such a frame.

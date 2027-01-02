@@ -19,5 +19,5 @@ pub use inspect::InspectedMeanings;
 pub(crate) use models::forget_models_of;
 pub use models::{MayGo, ModelOfPages, PageReader, PageReaders, ReadSpaces, ToSend, TriedModel};
 pub use read::PageToRead;
-pub use standing::Standing;
+pub use standing::{Earlier, Goes, Standing};
 pub use stored::{Meanings, NewMeaning, StoredMeaning};

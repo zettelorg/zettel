@@ -10,6 +10,7 @@ mod moved;
 mod people;
 mod rest;
 mod since_0_3_2;
+mod since_0_3_3;
 mod text;
 mod things;
 
@@ -70,6 +71,7 @@ async fn fill(db: TestDb, model: &Path) -> Result<TestDb> {
     stage.server = settings.start().await?;
     text::recover(&stage).await?;
     since_0_3_2::settle(&stage).await?;
+    since_0_3_3::choose_a_model(&stage, &models).await?;
     text::end_with_unseen_words(&mut stage).await?;
     rest::write(&stage).await?;
     Ok(stage.db)

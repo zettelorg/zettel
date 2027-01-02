@@ -3,7 +3,7 @@ use std::ops::Range;
 use serde_json::{Value, json};
 use zettel_api::{
     BlockColor, BlockId, CellKind, CellSpan, FileKind, HeadingLevel, ImageAlign, LongLines,
-    ThreadId, TodoState,
+    PageKind, ThreadId, TodoState,
 };
 use zettel_doc::blocks::{comment_mark, read, seed_again};
 use zettel_doc::engine::{ClientId, DocEngine, Edit, Element, Node, OctoEngine, Stored, TextRun};
@@ -19,6 +19,7 @@ fn shown(page: PageId) -> PublicPageRef {
         page_id: page,
         title: "Shown".to_owned().try_into().unwrap(),
         icon: None,
+        kind: PageKind::Page,
     }
 }
 
@@ -40,7 +41,13 @@ fn led(known: &Known<'_>, address: &str) -> Value {
 #[test]
 fn a_link_leads_to_what_is_shown_or_out_of_here() {
     let (page, file) = (PageId::generate(), FileId::generate());
-    let known = Known::new(OWN, (&[shown(page)], &[], &[stored(file)]), Vec::new()).unwrap();
+    let known = Known::new(
+        OWN,
+        (&[shown(page)], &[], &[stored(file)]),
+        Vec::new(),
+        Embeds::On,
+    )
+    .unwrap();
     let web = |address: &str| json!({ "type": "link", "href": address });
     let upper = |id: uuid::Uuid| id.to_string().to_uppercase();
     for (address, expected) in [
@@ -95,7 +102,7 @@ fn a_visitor_sees_code_and_pictures_as_the_page_has_them() {
             align: ImageAlign::End,
         }),
     ];
-    let known = Known::new(OWN, (&[], &[], &[]), Vec::new()).unwrap();
+    let known = Known::new(OWN, (&[], &[], &[]), Vec::new(), Embeds::On).unwrap();
     let after = serde_json::to_value(for_visitors(page, &known)).unwrap();
     assert_eq!(after[0]["content"]["long_lines"], "wrap");
     assert_eq!(after[1]["content"]["align"], "end");
@@ -121,7 +128,7 @@ fn no_id_of_anything_that_is_not_shown_is_left() {
             },
         ],
     }));
-    let known = Known::new(OWN, (&[], &[], &[]), Vec::new()).unwrap();
+    let known = Known::new(OWN, (&[], &[], &[]), Vec::new(), Embeds::On).unwrap();
     let count = page.len();
     let ids = zettel_doc::blocks::links(&page);
     assert!(!ids.pages.is_empty() && !ids.files.is_empty() && !ids.people.is_empty());
@@ -145,7 +152,7 @@ fn no_id_of_anything_that_is_not_shown_is_left() {
 fn who_is_mentioned_and_what_is_commented_on_is_a_name_and_plain_words() {
     let (ana, gone) = (UserId::generate(), UserId::generate());
     let name = DisplayName::try_from("Ana".to_owned()).unwrap();
-    let known = Known::new(OWN, (&[], &[(ana, name)], &[]), Vec::new()).unwrap();
+    let known = Known::new(OWN, (&[], &[(ana, name)], &[]), Vec::new(), Embeds::On).unwrap();
     let mention = |user_id| Inline::Mention {
         id: Some(BlockId::generate()),
         user_id,
@@ -211,7 +218,13 @@ fn read_nodes(nodes: Vec<Node>) -> Vec<Block> {
 #[test]
 fn a_visitor_gets_the_same_bytes_with_and_without_ten_comments_that_overlap() {
     let shown_page = PageId::generate();
-    let known = Known::new(OWN, (&[shown(shown_page)], &[], &[]), Vec::new()).unwrap();
+    let known = Known::new(
+        OWN,
+        (&[shown(shown_page)], &[], &[]),
+        Vec::new(),
+        Embeds::On,
+    )
+    .unwrap();
     let link = |address: String| Mark::Link {
         href: LinkHref::parse(&address).unwrap(),
     };
@@ -449,7 +462,13 @@ fn in_every_block(text: &[Inline]) -> Vec<Block> {
 #[test]
 fn random_pages_are_the_same_bytes_for_a_visitor_with_and_without_comments() {
     let shown_page = PageId::generate();
-    let known = Known::new(OWN, (&[shown(shown_page)], &[], &[]), Vec::new()).unwrap();
+    let known = Known::new(
+        OWN,
+        (&[shown(shown_page)], &[], &[]),
+        Vec::new(),
+        Embeds::On,
+    )
+    .unwrap();
     let alphabet: Vec<char> = "ab c  \u{e9}\u{1f525}\t-*_[]`".chars().collect();
     let alphabet: Vec<char> = alphabet
         .into_iter()
@@ -521,7 +540,7 @@ fn the_browser_knows_the_same_addresses_as_leading_inside() {
     let cases = include_str!("../../../../web/src/features/visitor/leads-inside.json");
     let InsideCases { origin, cases } = serde_json::from_str(cases).unwrap();
     assert_eq!(origin, OWN);
-    let known = Known::new(OWN, (&[], &[], &[]), Vec::new()).unwrap();
+    let known = Known::new(OWN, (&[], &[], &[]), Vec::new(), Embeds::On).unwrap();
     assert!(cases.len() > 40, "{} cases", cases.len());
     let ours: Vec<_> = cases
         .iter()

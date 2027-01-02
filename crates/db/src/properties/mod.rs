@@ -18,6 +18,7 @@ mod named;
 mod options;
 mod read;
 mod store;
+mod visited;
 
 pub(crate) use cell::Cell;
 pub(crate) use change::{PageChange, SaidIn, change_values};
@@ -32,3 +33,4 @@ pub(crate) use named::option_called;
 pub use options::MOST as MOST_OPTIONS;
 pub(crate) use read::Values;
 pub(crate) use store::{FirstValue, insert_first};
+pub(crate) use visited::VisitedValues;

@@ -72,6 +72,11 @@ impl<'a, B: Bytes> Fields<'a, B> {
             read: 0,
         };
         let key = head.number()?;
+        // No message has such a field. Zeros read as very many of them, each of two bytes: in a file that is damaged or has a
+        // hole, that could be a hundred million bytes, two at a time.
+        if key >> 3 == 0 {
+            return Err(WireError::Malformed("a field without a number"));
+        }
         let (value, after) = match key & 7 {
             0 => (Value::Number(head.number()?), start + head.read),
             2 => {

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { caret, caretAt, closePagesAfterEach, openPairOn, openStored, press } from "../../testing";
 import { storedPage } from "../../../fuzz/seed";
 import { EMBEDS_OFF, NOT_A_KIND, UNREACHABLE } from "../embed/EmbedBlock";
-import { tells } from "../embed/frame";
+import { tells } from "@/ui/shown/embed/frame";
 import { PREVIEWS_OFF, SAID, STATUS } from "./PreviewBlock";
 import {
   blockOf,

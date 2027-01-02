@@ -94,9 +94,12 @@ export function usePageMenu(node: PageNode) {
     mayCopy,
     /** How many pages are right inside it, of those that the reader can open. */
     subpages,
-    /** Turns it into a database, for whoever has full access to it. */
+    /**
+     * Turns it into a database, for whoever has full access to it. Nothing turns it back, so it is offered once the
+     * tree is there, which says how many pages become rows.
+     */
     turnIntoDatabase:
-      node.kind === "page" && atLeastLevel(node.level, "full")
+      tree.status === "ready" && node.kind === "page" && atLeastLevel(node.level, "full")
         ? () => actions.turnIntoDatabase.mutateAsync({ page: node.id })
         : null,
     favorite,

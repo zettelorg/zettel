@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 
-import { embedOf } from "./embedOf";
-import { EMBED_KINDS, type EmbedKind } from "./sites";
+import { EMBED_KINDS, type EmbedKind } from "@/lib/embeds/sites";
+
+import { embedOf } from "./embed-of";
 
 /**
  * Whatever a writer puts into a link, the address of the frame is the one beginning of its site and

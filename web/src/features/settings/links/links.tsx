@@ -20,6 +20,8 @@ import { calledOf, useEndLink, usePublicLinks, useSwitchLinks, type NamedLink } 
 
 const reaches: Record<PublicReach, string> = {
   page_and_below: "Shows the page and the pages below it",
+  page_below_and_values:
+    "Shows the page and the pages below it, with the columns and values of databases",
   page: "Shows only the page",
 };
 
@@ -39,13 +41,6 @@ function PageOf({ row: { page } }: { row: WorkspacePublicLink }) {
     </Link>
   );
 }
-
-/**
- * Whether the reader can end the link of a row: the server says what they may do with its page,
- * and ending a link takes full access to it, from an admin too.
- */
-const canEnd = ({ page }: WorkspacePublicLink): boolean =>
-  page.kind === "page" && page.ending === "allowed";
 
 /**
  * What the link is called among those of its page. The server tells that of no link whose page
@@ -76,12 +71,6 @@ const columns: Column<WorkspacePublicLink>[] = [
         {row.link.standing === "rests" && (
           <span className="block text-xs text-pretty text-ink-muted">
             It opens nothing for now: the sign-in provider has let go whoever keeps it.
-          </span>
-        )}
-        {/* Below the detail and not in it: that is cut after two lines, and this has to be read. */}
-        {!canEnd(row) && (
-          <span className="block text-xs text-pretty text-ink-muted">
-            Somebody with full access to the page can end this link.
           </span>
         )}
       </>
@@ -125,12 +114,6 @@ const columns: Column<WorkspacePublicLink>[] = [
       ),
   },
 ];
-
-/** The link of a row, if the reader can end it. Nothing is offered that the server would refuse. */
-function named(row: WorkspacePublicLink): NamedLink | null {
-  if (row.page.kind === "hidden_page" || !canEnd(row)) return null;
-  return { id: row.link.id, page_id: row.page.page_id, called: calledOf(row) };
-}
 
 interface AllowedProps {
   allowed: PublicLinksAllowed;
@@ -212,15 +195,13 @@ function Links() {
         columns={columns}
         rowKey={({ link }) => link.id}
         actions={(row) => {
-          const link = named(row);
+          const link = { id: row.link.id, called: calledOf(row) };
           return (
-            link !== null && (
-              <RowMenu subject={link.called}>
-                <MenuItem tone="danger" onClick={() => setEnding(link)}>
-                  End link…
-                </MenuItem>
-              </RowMenu>
-            )
+            <RowMenu subject={link.called}>
+              <MenuItem tone="danger" onClick={() => setEnding(link)}>
+                End link…
+              </MenuItem>
+            </RowMenu>
           );
         }}
         empty={{

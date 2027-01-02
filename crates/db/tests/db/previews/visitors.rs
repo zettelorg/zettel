@@ -1,4 +1,4 @@
-//! What somebody with a public link gets of previews: those that the settled text of the page shows as previews,
+//! What somebody with a public link gets of previews: those that the settled text of the page shows as previews or as players,
 //! with their pictures, and nothing of any other.
 
 use std::collections::BTreeSet;
@@ -25,7 +25,7 @@ fn line(words: &str, address: &str) -> Vec<Inline> {
 }
 
 #[tokio::test]
-async fn a_visitor_gets_what_the_text_shows_as_a_preview_and_no_other() -> Result<()> {
+async fn a_visitor_gets_what_the_text_shows_as_a_card_and_no_other() -> Result<()> {
     let stage = Stage::new().await?;
     let page = stage.pages.extended;
     let card = stage.fetched(page, CARD, "A card").await?;
@@ -56,10 +56,10 @@ async fn a_visitor_gets_what_the_text_shows_as_a_preview_and_no_other() -> Resul
     let (_, secret) = publish(&stage.db, &stage.owner, page).await?;
     let visitor = visitor(&stage.db, &secret).await?.context("no link")?;
 
-    // Of all the links of the text, the one that is a card and has been fetched.
+    // Of all the links of the text, those that are a card or a player and have been fetched.
     let links: BTreeSet<_> = [CARD, IN_A_LINE, PLAYER, WAITING].map(href).into();
     let found = stage.db.visited_previews(&visitor, page, &links).await?;
-    assert_eq!(found, std::slice::from_ref(&card));
+    assert_eq!(found, [card.clone(), player.clone()]);
     let none = BTreeSet::new();
     let nothing = stage.db.visited_previews(&visitor, page, &none);
     assert_eq!(nothing.await?, []);
@@ -76,10 +76,14 @@ async fn a_visitor_gets_what_the_text_shows_as_a_preview_and_no_other() -> Resul
         (file.media.mime(), file.size),
         ("image/png", PICTURE.len() as u64)
     );
-    for other in [&in_a_line, &player] {
-        let refused = stage.db.visited_file(&visitor, page, picture_of(other));
-        assert!(is_no_page(refused.await));
-    }
+    stage
+        .db
+        .visited_file(&visitor, page, picture_of(&player))
+        .await?;
+    let refused = stage
+        .db
+        .visited_file(&visitor, page, picture_of(&in_a_line));
+    assert!(is_no_page(refused.await));
     let refused = stage.db.visited_file(&visitor, stage.pages.root, picture);
     assert!(is_no_page(refused.await));
 

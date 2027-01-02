@@ -10,6 +10,7 @@ use zettel_api::{
 use super::setup::{Resolved, Resolver};
 use crate::codec::decode;
 use crate::properties::{Here, KnownProperties, deleted_of};
+use crate::public::{Visitor, as_visitor, shown_cte};
 use crate::{Db, DbError, PageAccess, Refusal, Scope};
 
 impl Refusal {
@@ -81,6 +82,34 @@ impl Structure {
         if rows.is_empty() {
             return Err(Refusal::NO_DATABASE.into());
         }
+        Self::of(columns, rows)
+    }
+
+    /// The same for somebody with a public link. `None` if the page is no database, or the link shows no values or not this page.
+    pub(crate) async fn visited(
+        conn: &mut PgConnection,
+        visitor: &Visitor,
+        database: PageId,
+    ) -> Result<Option<Self>, DbError> {
+        if !visitor.shows().has_values() {
+            return Ok(None);
+        }
+        let sql = concat!(
+            shown_cte!("ARRAY[$7::uuid]"),
+            "SELECT v.id, v.name, v.setup::text, v.version FROM shown JOIN link ON link.has_values
+               JOIN database_views v ON v.workspace_id = $1 AND v.database_id = shown.id
+              ORDER BY v.position, v.id"
+        );
+        let rows = as_visitor::<ViewRow>(sql, visitor).bind(database.0);
+        let rows = rows.fetch_all(&mut *conn).await?;
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        let columns = KnownProperties::visited(conn, visitor, database).await?;
+        Self::of(columns, rows).map(Some)
+    }
+
+    fn of(columns: KnownProperties, rows: Vec<ViewRow>) -> Result<Self, DbError> {
         let views = rows.into_iter().map(|row| {
             Ok(StoredView {
                 id: ViewId(row.id),

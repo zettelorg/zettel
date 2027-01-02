@@ -4,7 +4,6 @@ import { keys } from "@/api/keys";
 import { joined, nextPart } from "@/api/list";
 import { request } from "@/api/request";
 import type {
-  PageId,
   PublicLinkId,
   PublicLinksAllowed,
   PublicLinksSwitch,
@@ -47,17 +46,18 @@ export function usePublicLinks() {
   });
 }
 
-/** A link of the list whose page the reader can name. Only such a link can be ended from here. */
+/** A link of the list, which an admin can end whatever they may do with its page. */
 export interface NamedLink {
   id: PublicLinkId;
-  page_id: PageId;
   /** How the link is called in a sentence, with its page: `the public link “Press” of “Plan”`. */
   called: string;
 }
 
 /** How a link is called in a sentence: by its name, when it has one, and by its page. */
 export function calledOf({ page, link }: WorkspacePublicLink): string {
-  const of = page.kind === "page" && page.title !== "" ? `“${page.title}”` : "this page";
+  // Of a page that they cannot open they are told no name, neither its own nor that of its link.
+  if (page.kind === "hidden_page") return "this public link of a page you cannot open";
+  const of = page.title === "" ? "this page" : `“${page.title}”`;
   const { name } = link.settings;
   // A page can have several, so one without a name is called that: not "the" link of its page.
   return name === null
@@ -65,14 +65,10 @@ export function calledOf({ page, link }: WorkspacePublicLink): string {
     : `the public link “${name}” of ${of}`;
 }
 
-const endRefusals = refusals(
-  [
-    "forbidden",
-    "Only somebody with full access to that page can end a link of it. Turning public links off ends all of them.",
-  ],
-  ["not_found", "That link has ended already, or its page is no longer shared with you."],
-  ["page_trashed", "That page is in the trash, and its links have ended with that."],
-);
+const endRefusals = refusals([
+  "forbidden",
+  "Only an admin of the workspace can end a link from here, and you are none any more.",
+]);
 
 /**
  * What a change to the links needs afterwards: the list as it is now. The marks of public pages
@@ -91,10 +87,8 @@ function useAfter() {
 export function useEndLink() {
   const { id } = useWorkspace();
   return useChange({
-    send: ({ page_id, id: link_id }: NamedLink) =>
-      request(`DELETE ${W}/pages/{page_id}/public-links/{link_id}`, {
-        path: { workspace_id: id, page_id, link_id },
-      }),
+    send: ({ id: link_id }: NamedLink) =>
+      request(`DELETE ${W}/public-links/{link_id}`, { path: { workspace_id: id, link_id } }),
     row: (link) => link.id,
     // Whether its address works is not known from a refusal: the link of a page in the trash is over.
     notDone: (link) => `You did not end ${link.called}.`,

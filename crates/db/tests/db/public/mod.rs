@@ -11,6 +11,7 @@ mod rests;
 mod sealed;
 mod several;
 mod told;
+mod values;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{

@@ -11,7 +11,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::Notify;
 use zettel_api::WorkspaceId;
-use zettel_db::meaning::Standing;
+use zettel_db::meaning::{Earlier, Goes, Standing};
 use zettel_meaning::MadeBy;
 
 use super::NotUnderstood;
@@ -122,15 +122,15 @@ impl Readers {
         self.tidy.notify_one();
     }
 
-    /// Whose numbers stay in a workspace.
-    pub(super) fn kept_in(&self, workspace: WorkspaceId) -> Vec<MadeBy> {
+    /// What may go in a workspace. `None`: nobody knows now, so nothing does.
+    pub(super) fn goes_in(&self, workspace: WorkspaceId) -> Option<Goes> {
         let mut state = self.state();
         let standing = state.standing();
-        standing.map_or_else(Vec::new, |it| it.kept_in(workspace).to_vec())
+        standing.map(|it| it.goes_in(workspace))
     }
 
-    /// Those from before that answer in none of these workspaces, which are all that there are.
-    pub(super) fn of_no_use(&self, workspaces: &[WorkspaceId]) -> Vec<MadeBy> {
+    /// Those from before that none of these workspaces needs, which are all that there are.
+    pub(super) fn of_no_use(&self, workspaces: &[WorkspaceId]) -> Vec<Earlier> {
         let mut state = self.state();
         let standing = state.standing();
         standing.map_or_else(Vec::new, |it| it.of_no_use(workspaces))

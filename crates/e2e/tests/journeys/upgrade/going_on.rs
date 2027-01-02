@@ -18,7 +18,7 @@ use super::there::There;
 const fn of_the_guest(small: Shipped) -> &'static str {
     match small {
         Shipped::Tree | Shipped::V0_1 | Shipped::V0_3 | Shipped::V0_3_1 => "quiet t",
-        Shipped::V0_3_2 => "waiting t",
+        Shipped::V0_3_2 | Shipped::V0_3_3 => "waiting t",
     }
 }
 
@@ -135,6 +135,7 @@ async fn people_go_on_after_an_upgrade_and_hear_of_nothing_old() -> Result<()> {
         Shipped::V0_3,
         Shipped::V0_3_1,
         Shipped::V0_3_2,
+        Shipped::V0_3_3,
     ] {
         let db = TestDb::left_at(Some(small.last())).await?;
         db.load(small.data()).await?;

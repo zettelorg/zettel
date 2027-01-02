@@ -3,11 +3,13 @@
 //! address of a link afterwards: it is theirs to read again, on a server with a secret key and on one without.
 
 use anyhow::{Context as _, Result, ensure};
+use serde_json::json;
 use zettel_api::{
-    ApiErrorCode, ChangedPublicLink, CreatedPublicLink, MarkdownBody, MarkdownWrite, Page, PageId,
-    PagePublicLinks, PublicContent, PublicInline, PublicLink, PublicLinkAddress, PublicLinkSecret,
-    PublicLinkSettings, PublicPage, PublicPageList, PublicReach, SecretUrl, ShownAddress,
-    StoredFile, WriteMarkdown, WrittenMarkdown,
+    ApiErrorCode, ChangedPublicLink, CreatedPublicLink, Database, MarkdownBody, MarkdownWrite,
+    Page, PageId, PageKind, PagePublicLinks, PublicContent, PublicInline, PublicLink,
+    PublicLinkAddress, PublicLinkSecret, PublicLinkSettings, PublicPage, PublicPageList,
+    PublicReach, PublicRowList, PublicValue, RowPage, SecretUrl, ShownAddress, StoredFile,
+    WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{CallError, Member, Person, Server, Settings, Stage, refused, until};
 use zettel_test_support::TestDb;
@@ -121,6 +123,65 @@ async fn a_neighbour_reads_what_the_family_writes() -> Result<()> {
     let log = stage.server.log();
     ensure!(log.contains("/api/shared/…"), "no request is logged");
     ensure!(!log.contains(address.expose()), "the secret is in the log");
+    stage.end().await
+}
+
+/// A table for the neighbours: first its names alone, and its columns once somebody says so. Then an admin, who has no full access to the
+/// page, ends the link.
+#[tokio::test]
+async fn a_neighbour_reads_a_table_once_its_values_are_shown() -> Result<()> {
+    let mut stage = Stage::new().await?;
+    let member = stage.member(&stage.world.a.member)?;
+    let database = member.call("create_database", &[]).body(&json!({
+        "title": "Street party", "space_id": stage.pages.private.id,
+        "columns": [{ "name": "Brings", "kind": "text" }],
+    }));
+    let database: Database = database.get().await?;
+    let row = member.call("create_row", &[&database.id]);
+    let row = row.body(&json!({ "title": "Number 7", "values": { "Brings": "Two chairs" } }));
+    let row: RowPage = row.get().await?;
+    let made = member.call("create_public_link", &[&database.id]);
+    let made: CreatedPublicLink = made.body(&SETTINGS).get().await?;
+    let address = secret(&made.address)?;
+    let neighbour = Person::stranger(stage.server.url())?;
+    let seen = open(&neighbour, &address).await?;
+    ensure!(
+        seen.page.kind == PageKind::Database && seen.database.is_none(),
+        "{seen:?}"
+    );
+
+    let wider = json!({ "shows": "page_below_and_values", "expected_shows": "page_and_below" });
+    let change = member.call("change_public_link", &[&database.id, &made.link.id]);
+    let changed: ChangedPublicLink = change.body(&wider).get().await?;
+    ensure!(changed.link.settings.shows.has_values(), "{changed:?}");
+    // Also after the server was started again.
+    stage.server.terminate()?;
+    stage.server.ends().await?;
+    stage.server = stage.server.settings().clone().start().await?;
+    let neighbour = Person::stranger(stage.server.url())?;
+    let seen = open(&neighbour, &address).await?;
+    let views = seen.database.context("it shows no values")?.views;
+    let view = views.first().context("it has no view")?;
+    let rows = neighbour.call("list_public_rows", &[&address, &database.id]);
+    let rows: PublicRowList = rows.query("view_id", view.id.0).get().await?;
+    let value = PublicValue::Text {
+        text: "Two chairs".to_owned(),
+    };
+    ensure!(
+        rows.count == 1 && rows.items[0].values[0].value == value,
+        "{rows:?}"
+    );
+    let page = neighbour.call("get_public_page", &[&address, &row.id]);
+    let page: PublicPage = page.get().await?;
+    ensure!(page.values[0].value == value, "{page:?}");
+
+    let admin = stage.member(&stage.world.a.admin)?;
+    admin
+        .call("end_public_link", &[&made.link.id])
+        .done()
+        .await?;
+    let gone = refused(open(&neighbour, &address).await)?;
+    ensure!(gone == ApiErrorCode::LinkInvalid, "{gone:?}");
     stage.end().await
 }
 

@@ -1009,13 +1009,14 @@ Whether a page can be shared with people who have no account, by a link that onl
 The admins of a workspace can turn them off for that workspace as well, which ends its links for good. How much people without an account can
 take, and how fast they have to take it, is in [limits.md](limits.md#pages-for-everybody).
 
-A page can have several links, [as many as this table says](#what-nobody-can-change), each with a name of its own, with what it shows (the page, or the page and those below it) and with the day on
+A page can have several links, [as many as this table says](#what-nobody-can-change), each with a name of its own, with what it shows (the page, or the page and those below it, and of those the [columns and values of databases](tables.md#a-public-link) if somebody has turned that on) and with the day on
 which it ends. So each reader, or each place where a link is written, can have one that is ended without the others. The share dialog of the page lists them,
 newest first, with when each was last opened. Only somebody with full access to the page, signed in in the browser, sees an address there: no admin of the
 workspace without that access, no API token, no AI client and not the assistant. An address can be copied
 again at any time, and each time is a line in the audit log of the workspace. A link that an older version of Zettel made can have none to
 copy, because that version did not keep it: the link goes on working, and the dialog says so and offers a new address. The list of all links in
-the settings of a workspace has their names and pages, and never an address.
+the settings of a workspace has their names and pages, and never an address. An admin of the workspace can end any link from there, whatever they may do with its
+page, and learns nothing more about a page that they cannot open.
 
 A link ends for good when whoever keeps it has no full access to the page any more: when they leave the workspace, when an admin disables their account, or when a rule of
 `ZETTEL_OIDC_WORKSPACES` with `:follow` takes them out. That happens when they next sign in, or within minutes with
@@ -1179,7 +1180,7 @@ with a graphics card it is quicker than the small one here. It is set up on a pa
 What is never sent: the pages of spaces that are [closed to the assistant](assistant.md#switch-it-on-in-a-workspace), which are all private spaces that their owner has not opened. In those search finds words only, and the list of spaces says so. Guests are told that the text goes to another computer, and not to which.
 What people say about a page in comments goes along with it, and no name of anybody that is not in the text.
 
-**While it reads all pages for the first time** the model before it goes on answering, workspace by workspace, until the new one has read all of one. That one knows the pages as they were when you chose the other, and search says that it is not ready yet.
+**While it reads all pages for the first time** the model before it goes on answering, workspace by workspace, until the new one has read all of one. That one knows the pages as they were when you chose the other, and search says that it is not ready yet. If the server starts meanwhile and finds no model in `ZETTEL_MEANING_MODEL`, search finds words only, and what that model has read is kept for the next start.
 You can go back to the small one at any time. Then nothing goes to the address from that moment on, what was sent stays there, and the small one reads all pages anew. The same happens by itself if you delete the connection or give it another address.
 
 **If it does not answer**, search finds words as ever. What has changed meanwhile waits and is read when it is back, and the page of the admins says why, and when it was asked last. A program such as Ollama takes a model out of memory after some minutes:

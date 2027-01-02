@@ -5,7 +5,7 @@ use axum::http::StatusCode;
 use super::cases_bodies::read_by_all;
 use super::given::in_workspace;
 use super::world::Caller;
-use super::{Case, no_body};
+use super::{Case, no_body, no_query};
 
 pub(super) fn cases() -> Vec<Case> {
     vec![
@@ -34,6 +34,14 @@ pub(super) fn cases() -> Vec<Case> {
             op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/export",
             path: read_by_all,
             query: |_| "?format=html".to_owned(),
+            body: no_body,
+            caller: Caller::Guest,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "GET /api/workspaces/{workspace_id}/export/state",
+            path: in_workspace,
+            query: no_query,
             body: no_body,
             caller: Caller::Guest,
             success: StatusCode::OK,

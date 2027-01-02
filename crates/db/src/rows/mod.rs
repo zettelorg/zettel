@@ -14,6 +14,8 @@ mod judge;
 mod list;
 mod order;
 mod save;
+mod visited;
 mod write;
 
 pub use save::{RowsToSave, SavedRow};
+pub use visited::VisitedRows;

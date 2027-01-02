@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 import { openWith } from "./blocks-html-page.ts";
-import { blocks, openPage, paste } from "./blocks-page.ts";
+import { paste } from "./blocks-clipboard.ts";
+import { blocks, openPage } from "./blocks-page.ts";
 import { ana, Line } from "./coedit-page.ts";
 import {
   card,

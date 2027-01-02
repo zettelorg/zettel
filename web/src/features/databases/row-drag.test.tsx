@@ -337,3 +337,32 @@ describe("the menu of a row", () => {
     await waitFor(async () => expect(await names()).toEqual(["Row 1", "Row 2", "Row 3", "Row 4"]));
   });
 });
+
+describe("a row that is not stored yet", () => {
+  it("stays where it is and says why, and nothing says that it has moved", async () => {
+    const made = deferred();
+    const answer: { from: MockHandlers } = { from: {} };
+    const ROWS = `POST ${W}/databases/{page_id}/rows` as const;
+    const app = await open(
+      {},
+      {
+        [ROWS]: async (call) => {
+          await made.promise;
+          return answer.from[ROWS]?.(call) ?? apiFailure("internal");
+        },
+      },
+    );
+    answer.from = app.server.handlers;
+    await app.user.click(await screen.findByRole("gridcell", { name: "New row: type its name" }));
+    await app.user.keyboard("Seeds{Enter}");
+    await waitFor(async () => expect(await names()).toContain("Seeds"));
+    const held = drag(await handle("Seeds"));
+    held?.over(await lineOf("Row 1"), { part: 0 });
+    held?.drop();
+    expect((await screen.findAllByText("“Seeds” is not stored yet")).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^Seeds is /)).toBeNull();
+    expect(app.api.calls(MOVE)).toHaveLength(0);
+    made.resolve();
+    await waitFor(() => expect(app.server.titles()).toContain("Seeds"));
+  });
+});

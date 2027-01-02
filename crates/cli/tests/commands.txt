@@ -63,6 +63,7 @@ databases move-column <PAGE> <PROPERTY> [--after-property-id <AFTER_PROPERTY>] [
 databases move-row <PAGE> <ROW_PAGE> [--add <JSON>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--expected <JSON>] [--position <first|last>] [--remove <JSON>] [--values <JSON>]
 databases remove-column <PAGE> <PROPERTY>
 databases search-rows <PAGE> [--after <AFTER>] [--columns <COLUMNS>...] [--date-property <DATE_PROPERTY>] [--filter-groups <JSON>...] [--filters <JSON>...] [--fits <all|any>] [--from <FROM>] [--group <GROUP>] [--group-by <GROUP_BY>] [--limit <LIMIT>] [--page-ids <ID>...] [--sorts <JSON>...] [--to <TO>] [--today <TODAY>] [--view-id <VIEW>]
+exports state
 favorites list
 favorites remove <PAGE>
 favorites set <PAGE> --order.to <first|last|before|after> [--order.page-id <PAGE>]
@@ -144,6 +145,7 @@ properties list
 properties list-page <PAGE>
 properties restore <PROPERTY>
 properties restore-option <PROPERTY> <OPTION>
+public list-rows <SECRET> <PAGE> --view-id <VIEW> [--group <GROUP>] [--today <TODAY>] [--after <ID>] [--limit <LIMIT>]
 search meaning-info
 search rebuild
 search state
@@ -201,5 +203,6 @@ versions rename <PAGE> <VERSION> --name <NAME>
 versions restore <PAGE> <VERSION>
 workspaces create --name <NAME> --slug <SLUG>
 workspaces delete --confirm <CONFIRM>
+workspaces end-public-link <LINK>
 workspaces get
 workspaces rename --name <NAME>

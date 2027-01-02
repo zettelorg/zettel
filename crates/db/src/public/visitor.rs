@@ -2,16 +2,17 @@
 
 use std::collections::BTreeSet;
 
+use sha2::{Digest as _, Sha256};
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::QueryAs;
-use sqlx::{FromRow, Postgres};
+use sqlx::{FromRow, PgExecutor, Postgres};
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, Block, DisplayName, FileId, PageId, PartOf, PublicLinkId, PublicLinkSecret,
-    PublicLinksSwitch, PublicPageList, PublicPageRef, PublicReach, StoredFile, UserId, WorkspaceId,
+    AccessLevel, Block, DisplayName, FileId, PageId, PageKind, PartOf, PublicLinkId,
+    PublicLinkSecret, PublicLinksSwitch, PublicPageList, PublicPageRef, PublicReach, StoredFile,
+    UserId, WorkspaceId,
 };
 
-use super::marks::reach_with;
 use super::previews::shows_preview;
 use super::shown::{shown_cte, visited_cte};
 use crate::access::as_person;
@@ -21,12 +22,25 @@ use crate::files::{FileOnPage, FileRow, ServedRow};
 use crate::tree::part;
 use crate::{Db, DbError, Refusal, SecretHash};
 
+/// Whether the page `$page` of a statement for a visitor is a database, as [`RefRow`] has it.
+macro_rules! is_database {
+    ($page:literal) => {
+        concat!(
+            "EXISTS (SELECT 1 FROM databases d WHERE d.workspace_id = $1 AND d.page_id = ",
+            $page,
+            ".id) AS is_database"
+        )
+    };
+}
+
 /// The pages directly below `$7` after the position `$8`, `$9` at most.
 macro_rules! below {
     () => {
         concat!(
             shown_cte!("ARRAY[$7::uuid]"),
-            "SELECT c.id, c.title, c.icon FROM shown JOIN link ON link.has_below CROSS JOIN lists
+            "SELECT c.id, c.title, c.icon, ",
+            is_database!("c"),
+            " FROM shown JOIN link ON link.has_below CROSS JOIN lists
        CROSS JOIN LATERAL (
          SELECT id, title, icon, position FROM pages
           WHERE workspace_id = $1 AND parent_id = shown.id AND access_list_id = lists.id
@@ -97,6 +111,15 @@ impl Visitor {
     pub fn shows(&self) -> PublicReach {
         self.shows
     }
+
+    /// What stands for a person in what this link says: the same each time, and nobody can tell from it who it is.
+    pub(crate) fn in_place_of(&self, person: Uuid) -> Uuid {
+        let mut digest = Sha256::new();
+        digest.update(b"a person, for who has the link ");
+        digest.update(self.link.id.0);
+        digest.update(person);
+        Uuid::from_slice(&digest.finalize()[..16]).unwrap_or_default()
+    }
 }
 
 /// A page that a visitor has opened, without its text.
@@ -109,7 +132,7 @@ pub struct Visited {
 
 /// A statement that begins with `visited_cte!`.
 #[track_caller]
-pub(super) fn as_visitor<T>(
+pub(crate) fn as_visitor<T>(
     sql: &'static str,
     visitor: &Visitor,
 ) -> QueryAs<'static, Postgres, T, PgArguments>
@@ -134,6 +157,7 @@ struct RefRow {
     id: Uuid,
     title: String,
     icon: Option<String>,
+    is_database: bool,
 }
 
 impl TryFrom<RefRow> for PublicPageRef {
@@ -144,12 +168,61 @@ impl TryFrom<RefRow> for PublicPageRef {
             page_id: PageId(row.id),
             title: decode(row.title)?,
             icon: row.icon.map(decode).transpose()?,
+            kind: if row.is_database {
+                PageKind::Database
+            } else {
+                PageKind::Page
+            },
         })
     }
 }
 
 fn refs(rows: Vec<RefRow>) -> Result<Vec<PublicPageRef>, DbError> {
     rows.into_iter().map(PublicPageRef::try_from).collect()
+}
+
+/// Those of `pages` that the link shows, in no order.
+pub(crate) async fn pages_shown(
+    conn: impl PgExecutor<'_>,
+    visitor: &Visitor,
+    pages: &BTreeSet<PageId>,
+) -> Result<Vec<PublicPageRef>, DbError> {
+    if pages.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sql = concat!(
+        shown_cte!("$7::uuid[]"),
+        "SELECT p.id, p.title, p.icon, ",
+        is_database!("p"),
+        " FROM shown JOIN pages p ON p.workspace_id = $1 AND p.id = shown.id"
+    );
+    let pages: Vec<Uuid> = pages.iter().map(|page| page.0).collect();
+    let rows = as_visitor::<RefRow>(sql, visitor).bind(pages);
+    refs(rows.fetch_all(conn).await?)
+}
+
+/// The names of those of `people` who are in the workspace, in no order.
+pub(crate) async fn names_of_people(
+    conn: impl PgExecutor<'_>,
+    visitor: &Visitor,
+    people: &BTreeSet<UserId>,
+) -> Result<Vec<(UserId, DisplayName)>, DbError> {
+    if people.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sql = concat!(
+        visited_cte!(),
+        " SELECT u.id, u.display_name FROM link CROSS JOIN memberships m JOIN users u ON u.id = m.user_id
+           WHERE m.workspace_id = $1 AND m.user_id = ANY($7)"
+    );
+    let people: Vec<Uuid> = people.iter().map(|person| person.0).collect();
+    let rows: Vec<(Uuid, String)> = as_visitor(sql, visitor)
+        .bind(people)
+        .fetch_all(conn)
+        .await?;
+    let rows = rows.into_iter();
+    rows.map(|(id, name)| Ok((UserId(id), decode(name)?)))
+        .collect()
 }
 
 #[derive(FromRow)]
@@ -185,9 +258,13 @@ impl Db {
             keeper: UserId(row.kept_by),
             secret: *secret,
         };
-        let sql = concat!(visited_cte!(), " SELECT page_id, has_below FROM link");
-        let shown: Option<(Uuid, bool)> = with_link(sql, &link).fetch_optional(&self.pool).await?;
-        let Some((page, has_below)) = shown else {
+        let sql = concat!(
+            visited_cte!(),
+            " SELECT l.page_id, l.shows FROM link JOIN public_links l ON l.workspace_id = $1 AND l.id = $5"
+        );
+        let shown: Option<(Uuid, String)> =
+            with_link(sql, &link).fetch_optional(&self.pool).await?;
+        let Some((page, shows)) = shown else {
             // It has ended, and nobody has noticed yet.
             self.end_dead_links_of(link.workspace).await;
             return Err(Refusal::LINK_INVALID.into());
@@ -195,7 +272,7 @@ impl Db {
         Ok(Visitor {
             link,
             page: PageId(page),
-            shows: reach_with(has_below),
+            shows: decode(shows.as_str())?,
         })
     }
 
@@ -208,7 +285,9 @@ impl Db {
     pub async fn visited_page(&self, visitor: &Visitor, page: PageId) -> Result<Visited, DbError> {
         let sql = concat!(
             shown_cte!("ARRAY[$7::uuid]"),
-            "SELECT p.id, p.title, p.icon FROM up
+            "SELECT p.id, p.title, p.icon, ",
+            is_database!("p"),
+            " FROM up
                JOIN pages p ON p.workspace_id = $1 AND p.id = up.id
               WHERE EXISTS (SELECT 1 FROM shown) ORDER BY up.distance DESC"
         );
@@ -260,17 +339,7 @@ impl Db {
         visitor: &Visitor,
         pages: &BTreeSet<PageId>,
     ) -> Result<Vec<PublicPageRef>, DbError> {
-        if pages.is_empty() {
-            return Ok(Vec::new());
-        }
-        let sql = concat!(
-            shown_cte!("$7::uuid[]"),
-            "SELECT p.id, p.title, p.icon FROM shown
-               JOIN pages p ON p.workspace_id = $1 AND p.id = shown.id"
-        );
-        let pages: Vec<Uuid> = pages.iter().map(|page| page.0).collect();
-        let rows = as_visitor::<RefRow>(sql, visitor).bind(pages);
-        refs(rows.fetch_all(&self.pool).await?)
+        pages_shown(&self.pool, visitor, pages).await
     }
 
     /// The names of those of `people` who are in the workspace, for the text of a page that the visitor reads.
@@ -283,22 +352,7 @@ impl Db {
         visitor: &Visitor,
         people: &BTreeSet<UserId>,
     ) -> Result<Vec<(UserId, DisplayName)>, DbError> {
-        if people.is_empty() {
-            return Ok(Vec::new());
-        }
-        let sql = concat!(
-            visited_cte!(),
-            " SELECT u.id, u.display_name FROM link CROSS JOIN memberships m JOIN users u ON u.id = m.user_id
-               WHERE m.workspace_id = $1 AND m.user_id = ANY($7)"
-        );
-        let people: Vec<Uuid> = people.iter().map(|person| person.0).collect();
-        let rows: Vec<(Uuid, String)> = as_visitor(sql, visitor)
-            .bind(people)
-            .fetch_all(&self.pool)
-            .await?;
-        let rows = rows.into_iter();
-        rows.map(|(id, name)| Ok((UserId(id), decode(name)?)))
-            .collect()
+        names_of_people(&self.pool, visitor, people).await
     }
 
     /// The pages directly below one that the link shows, in their order: a part of them.
