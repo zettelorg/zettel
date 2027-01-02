@@ -455,6 +455,22 @@ impl Reader<'_, '_> {
         });
     }
 
+    /// What one of our words behind the address says of the line. Where it says nothing, it is lost.
+    fn read_title(&mut self, link: &Link) {
+        let is_kept = match link.title {
+            Title::None | Title::Other => return,
+            // It is about a link to another site. A second link says the same or nothing.
+            Title::Shows(shown) => {
+                let is_web = link.target.href().is_some_and(|href| href.web().is_some());
+                is_web && !link.is_image && *self.shows.get_or_insert(shown) == shown
+            }
+            Title::Database(_) => matches!(self.alone, Some(Alone::Database { .. })),
+        };
+        if !is_kept {
+            self.state.lost.insert(MarkdownLoss::LinkTitle);
+        }
+    }
+
     fn close_link(&mut self, is_last: bool) {
         if let Some(outer) = self.link.as_mut().filter(|link| link.inside > 0) {
             outer.inside -= 1;
@@ -469,18 +485,7 @@ impl Reader<'_, '_> {
             let reading = self.state.reading;
             self.alone = alone(&link, &text).filter(|alone| reading.has_block(alone));
         }
-        // One of our words says something of a link to another site. A second link says the same or nothing.
-        if let Title::Shows(shown) = link.title {
-            let is_web = link.target.href().is_some_and(|href| href.web().is_some());
-            let is_kept = is_web && !link.is_image && *self.shows.get_or_insert(shown) == shown;
-            if !is_kept {
-                self.state.lost.insert(MarkdownLoss::LinkTitle);
-            }
-        }
-        let is_database = matches!(self.alone, Some(Alone::Database { .. }));
-        if matches!(link.title, Title::Database(_)) && !is_database {
-            self.state.lost.insert(MarkdownLoss::LinkTitle);
-        }
+        self.read_title(&link);
         if link.is_image && self.alone.is_none() {
             self.state.lost.insert(MarkdownLoss::Image);
         }
