@@ -90,8 +90,11 @@ const argumentsFor = (data: string, more: readonly string[]): string[] => [
  * loading that, for the first page that the app serves, Node keeps the half of it that it had: `performance`
  * is undefined until the program ends, and no page of the app's own can be served any more. Nobody else runs
  * code in the middle of other code, so the app without the tool cannot get there.
+ *
+ * Its name is without `node:`, because that looks like the scheme of an address: on Windows, Electron ends
+ * at once if anything follows an argument with one (`CheckCommandLineArguments` in its source).
  */
-const LOADED_FIRST = ["--require", "node:perf_hooks"];
+const LOADED_FIRST = ["--require", "perf_hooks"];
 
 /** How a start of the program ended that is not driven: its code and what it wrote. */
 export interface Ended {
