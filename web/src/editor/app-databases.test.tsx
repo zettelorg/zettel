@@ -18,6 +18,7 @@ import {
   todo,
 } from "@/test/databases/things";
 import { apiFailure } from "@/test/api-mock";
+import { aNode } from "@/test/pages";
 import { testId, testTime } from "@/test/ids";
 import { listOf } from "@/test/lists";
 
@@ -168,6 +169,68 @@ describe("a database in the text of a page", () => {
     await user.click(within(table).getByRole("button", { name: "Open Row 1" }));
     expect(await screen.findByRole("button", { name: "Close the row" })).toBeInTheDocument();
   });
+});
+
+/** The page of the database "Tasks", with "Trips", another one, in its text. */
+async function openTwo() {
+  const trips = aNode(41, { title: "Trips", kind: "database" });
+  const own = new DatabaseServer(rowsOf(3), { columns: [status, points] });
+  const other = new DatabaseServer(
+    [aRow(8, {}, { title: "To the sea", parent_page_id: trips.id })],
+    { ...trips, columns: [points], views: [aView(3)] },
+  );
+  const [tasksPage] = own.pages;
+  if (tasksPage === undefined) throw new Error("no page of the database");
+  const all = [plan, tasksPage, { ...tasksPage, ...trips }];
+  const rows = [own, other].flatMap(({ rows: of }) => [...of.values()].map(({ row }) => row));
+  const serverOf = (id: PageId) => (id === trips.id ? other : own);
+  const app = await openApp({
+    at: tasksPage,
+    more: {
+      ...own.handlers,
+      [`GET ${D}`]: ({ path }) => serverOf(path.page_id).database,
+      [`POST ${D}/search`]: ({ path, body }) => serverOf(path.page_id).search(body),
+      [`GET ${W}/tree`]: () => ({ items: all.map(nodeOf), next: null }),
+      [`GET ${W}/pages/{page_id}`]: ({ path }) => {
+        const row = rows.find(({ id }) => id === path.page_id);
+        const page = all.find(({ id }) => id === path.page_id);
+        return (
+          page ?? (row === undefined ? apiFailure("not_found") : { ...tasksPage, ...nodeOf(row) })
+        );
+      },
+    },
+  });
+  await pageText();
+  await settle(app);
+  const editor = await shownEditor();
+  act(() => {
+    const attrs = { id: "trips", pageId: trips.id };
+    editor.commands.insertContentAt(editor.state.doc.content.size, {
+      type: "databaseBlock",
+      attrs,
+    });
+  });
+  return app;
+}
+
+it("a row comes to the front each time that it is opened, whatever is beside the page", async () => {
+  const { user } = await openTwo();
+  const beside = () => within(screen.getByRole("complementary", { name: "Row" }));
+  const expectRow = (title: string) =>
+    waitFor(() => expect(beside().getByRole("textbox", { name: "Title" })).toHaveValue(title));
+  const press = async (row: string) =>
+    user.click(await screen.findByRole("button", { name: `Open ${row}` }));
+  await press("Row 1");
+  await expectRow("Row 1");
+  await press("To the sea");
+  await expectRow("To the sea");
+  await press("Row 2");
+  await expectRow("Row 2");
+  await press("To the sea");
+  await expectRow("To the sea");
+  // Also the one that is there already, below the other.
+  await press("Row 2");
+  await expectRow("Row 2");
 });
 
 describe("what stands in the place of rows", () => {

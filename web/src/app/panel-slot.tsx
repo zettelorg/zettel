@@ -23,6 +23,11 @@ export interface PanelSlotProps {
   /** What the panel is called as a part of the page: "Comments". */
   label: string;
   width?: PanelWidth;
+  /**
+   * Another value each time that somebody asks for what is in it. It can be there already and covered by something that came
+   * later, and then the press has to bring it to the front.
+   */
+  asked?: unknown;
   /** Something else has asked for the room since, and is shown there. */
   onCovered?: () => void;
   children: ReactNode;
@@ -38,11 +43,11 @@ export interface PanelSlotProps {
  * one that came last is drawn, and the one before it again when that is gone. Outside the shell
  * nothing is drawn.
  */
-export function PanelSlot({ label, width = "usual", onCovered, children }: PanelSlotProps) {
+export function PanelSlot({ label, width = "usual", asked, onCovered, children }: PanelSlotProps) {
   const id = useId();
   const place = use(Place);
   const show = place?.show;
-  useEffect(() => show?.(id, label, width), [show, id, label, width]);
+  useEffect(() => show?.(id, label, width), [show, id, label, width, asked]);
   const isShown = place?.shown === id;
   const wasShown = useRef(false);
   useEffect(() => {

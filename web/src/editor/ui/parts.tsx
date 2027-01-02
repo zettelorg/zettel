@@ -128,9 +128,20 @@ function pageMakers(pages: PageDirectory | null, places: DatabasePlaces | null):
     subpage: (editor) => void addSubpage(editor, createSubpage),
     ...(createDatabase &&
       places && {
-        database: (editor) => void addSubpage(editor, createDatabase, "databaseBlock"),
+        database: (editor) =>
+          void addSubpage(
+            editor,
+            createDatabase,
+            "databaseBlock",
+            "The database could not be made",
+          ),
         databaseView: (editor) =>
-          void addSubpage(editor, () => chosenDatabase(editor, places), "databaseBlock"),
+          void addSubpage(
+            editor,
+            () => chosenDatabase(editor, places),
+            "databaseBlock",
+            "The database could not be added",
+          ),
       }),
   };
 }

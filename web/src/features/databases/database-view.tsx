@@ -45,7 +45,7 @@ export interface DatabaseViewProps {
 export interface Beside {
   /** A row is about to be drawn there. */
   onBeside: () => void;
-  peek: (row: PageId, onClose: () => void, menu: ReactNode) => ReactNode;
+  peek: (row: OpenRow, onClose: () => void, menu: ReactNode) => ReactNode;
 }
 
 const VIEW = "database-view:";
@@ -75,6 +75,12 @@ function chosenIn(stored: string | null, forAll: ViewId | null): string | null {
   return chosen !== undefined && over === (forAll ?? "") ? chosen : forAll;
 }
 
+/** The row that is beside the database. Each press that opens one is another `turn`, also of the same row. */
+export interface OpenRow {
+  id: PageId;
+  turn: number;
+}
+
 function Opened(props: DatabaseViewProps & { database: Database }) {
   const { database: read, node, editable, onWhole, beside: room, inText = null, head } = props;
   const setup = useSetup(read);
@@ -88,7 +94,7 @@ function Opened(props: DatabaseViewProps & { database: Database }) {
   const wanted = inText === null ? stored : chosenIn(stored, inText.view);
   // What somebody has set for a view is still there when they have looked at another one.
   const [owns, setOwns] = useState<Partial<Record<ViewId, OwnSetup>>>({});
-  const [beside, setBeside] = useState<PageId | null>(null);
+  const [beside, setBeside] = useState<OpenRow | null>(null);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const view = database.views.find(({ id }) => id === wanted) ?? database.views[0];
   const shown = view?.id;
@@ -108,7 +114,7 @@ function Opened(props: DatabaseViewProps & { database: Database }) {
   };
   const close = () => {
     setBeside(null);
-    const rows = ["row", "card", "entry"].map((what) => `[data-${what}="${beside}"]`);
+    const rows = ["row", "card", "entry"].map((what) => `[data-${what}="${beside?.id}"]`);
     focusOn(box, ...rows, "[data-active]", '[data-card][tabindex="0"]', '[role="tab"]');
   };
   return (
@@ -143,7 +149,7 @@ function Opened(props: DatabaseViewProps & { database: Database }) {
               return;
             }
             room.onBeside();
-            setBeside(row);
+            setBeside((now) => ({ id: row, turn: (now?.turn ?? 0) + 1 }));
           }}
           onView={choose}
         />
@@ -153,10 +159,10 @@ function Opened(props: DatabaseViewProps & { database: Database }) {
           beside,
           close,
           <RowMenu
-            key={beside}
+            key={beside.id}
             desk={desk}
-            id={beside}
-            title={desk.titleOf(beside)}
+            id={beside.id}
+            title={desk.titleOf(beside.id)}
             editable={editable}
             onGone={close}
           />,
