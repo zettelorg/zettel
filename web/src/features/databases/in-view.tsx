@@ -118,6 +118,13 @@ function Body({ layout }: { layout: View["layout"] }) {
   }
 }
 
+/** Beside a layout, whose code can come later than the rows: this is there when that is. */
+function Arrived({ onArrived }: { onArrived: () => void }) {
+  const arrived = useEffectEvent(onArrived);
+  useEffect(() => arrived(), []);
+  return null;
+}
+
 export interface InViewProps {
   database: Database;
   node: PageNode;
@@ -150,11 +157,11 @@ export function InView(props: InViewProps) {
   const depends = rowsDependOn(database, view, question, useToday());
   const [sheet, rows] = useSheet(desk, question, depends, first);
 
-  const isDrawn = rows.state.is !== "loading" || rows.sets.length > 0;
+  const isLost = rows.state.is === "failed" && rows.sets.length === 0;
   const drawn = useEffectEvent(() => inText?.onDrawn());
   useEffect(() => {
-    if (isDrawn) drawn();
-  }, [isDrawn]);
+    if (isLost) drawn();
+  }, [isLost]);
 
   const groupedBy = database.columns.find(({ id }) => id === view.group_by);
   const placeOf: Shown["placeOf"] = (set) => {
@@ -224,6 +231,7 @@ export function InView(props: InViewProps) {
         {rows.state.is === "ready" || rows.sets.length > 0 ? (
           <Suspense fallback={<Waiting />}>
             <Body layout={view.layout} />
+            <Arrived onArrived={() => inText?.onDrawn()} />
           </Suspense>
         ) : (
           <Waiting />

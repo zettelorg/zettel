@@ -67,7 +67,8 @@ class RowsView extends BlockView {
     if (this.sizes !== null) return;
     this.element.style.minHeight = "";
     this.sizes = new ResizeObserver(() => {
-      const height = Math.round(this.element.getBoundingClientRect().height);
+      // To the part of a pixel: the text below would move by what is left out.
+      const { height } = this.element.getBoundingClientRect();
       // In a closed toggle it has none.
       if (height > 0) writeStored(heightOf(this.blockId()), String(height));
     });
