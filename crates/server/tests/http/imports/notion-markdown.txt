@@ -12,7 +12,7 @@ What the report says:
       paragraph {"text":[{"marks":[],"text":"A first line","type":"text"},{"type":"line_break"},{"marks":[],"text":"and a second one. ","type":"text"},{"marks":[{"type":"bold"}],"text":"Bold","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"italic"}],"text":"slanted","type":"text"},{"marks":[],"text":", ","type":"text"},{"marks":[{"type":"strike"}],"text":"gone","type":"text"},{"marks":[],"text":" and ","type":"text"},{"marks":[{"type":"code"}],"text":"code","type":"text"},{"marks":[],"text":". ","type":"text"},{"marks":[{"type":"code"}],"text":"$a^2$","type":"text"},{"marks":[],"text":" is a formula.","type":"text"}]}
       page_link {"page_id":"<a0000000000000000000000000000002>"}
       page_link {"page_id":"<a0000000000000000000000000000003>"}
-      paragraph {"text":[{"marks":[],"text":"See ","type":"text"},{"marks":[{"href":"https://www.notion.so/team/Tools-a0000000000000000000000000000002?pvs=21","type":"link"}],"text":"the tools","type":"text"},{"marks":[],"text":", nothing (Gone%20a000000000000000000000000000000f.md) and ","type":"text"},{"marks":[{"href":"https://example.org/a","type":"link"}],"text":"the web","type":"text"},{"marks":[],"text":".","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"See ","type":"text"},{"marks":[{"href":"zettel:page/<a0000000000000000000000000000002>","type":"link"}],"text":"the tools","type":"text"},{"marks":[],"text":", nothing (Gone%20a000000000000000000000000000000f.md) and ","type":"text"},{"marks":[{"href":"https://example.org/a","type":"link"}],"text":"the web","type":"text"},{"marks":[],"text":".","type":"text"}]}
       callout {"color":"blue","icon":"🌱","text":[{"marks":[],"text":"Water it ","type":"text"},{"marks":[{"type":"bold"}],"text":"early","type":"text"}]}
         bulleted {"text":[{"marks":[],"text":"in summer","type":"text"}]}
       callout {"color":"blue","icon":"ℹ️","text":[{"marks":[],"text":"Not at noon.","type":"text"}]}
@@ -62,6 +62,8 @@ What the report says:
     # "Private & Shared" 8e365f6b8270128cda1d0ae54edccda9 imported
         # "Diary" a0000000000000000000000000000008 imported
           paragraph {"text":[{"marks":[],"text":"Nothing happened.","type":"text"}]}
+
+What they have beside that:
 
 What is in the databases:
 Beds has Size text

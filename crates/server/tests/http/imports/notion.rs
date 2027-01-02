@@ -63,7 +63,8 @@ async fn becomes(files: &[File], expected: &str) -> Result<()> {
     lines.push(String::new());
     lines.extend(picture(&stage.test_db, root).await?);
     lines.push("\nWhat they have beside that:".to_owned());
-    let more = "SELECT concat_ws(' ', title, icon, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI')) FROM pages p
+    let more = "SELECT concat_ws(' ', title, icon, CASE WHEN created_at < now() - interval '1 day'
+                      THEN to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') END) FROM pages p
                  WHERE EXISTS (SELECT 1 FROM import_items i WHERE i.page_id = p.id)
                    AND (icon IS NOT NULL OR created_at < now() - interval '1 day') ORDER BY title";
     lines.extend(stage.texts(more).await?);

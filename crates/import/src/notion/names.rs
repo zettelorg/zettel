@@ -38,7 +38,8 @@ pub(crate) fn id(text: &str) -> Option<String> {
 /// The page that an address leads to, if it says one: `https://www.notion.so/team/Trip-0123…cdef?pvs=4`, or the way to a file.
 pub(crate) fn in_address(address: &str) -> Option<String> {
     let path = address.split(['?', '#']).next()?;
-    if let Some((_, rest)) = path.split_once("://") {
+    let web = ["https://", "http://"];
+    if let Some(rest) = web.iter().find_map(|web| path.strip_prefix(web)) {
         let host = rest.split('/').next()?;
         let is_of = |site: &str| {
             let sub = host.strip_suffix(site);
@@ -50,6 +51,9 @@ pub(crate) fn in_address(address: &str) -> Option<String> {
         {
             return None;
         }
+    } else if path.split('/').next()?.contains(':') {
+        // Neither an address of the web nor the way to a file.
+        return None;
     }
     let name = path.trim_end_matches('/').rsplit('/').next()?;
     let (stem, _ending) = split(name);
@@ -136,6 +140,8 @@ mod tests {
         for address in [
             format!("https://example.org/{A}"),
             format!("https://evilnotion.so/{A}"),
+            format!("zettel:page/{DASHED}"),
+            format!("ftp://notion.so/{A}"),
             "https://www.notion.so/product".to_owned(),
             "Trip.md".to_owned(),
         ] {
