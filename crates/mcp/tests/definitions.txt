@@ -5207,6 +5207,31 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
                 "type": "object"
               },
               {
+                "description": "The rows of a database, shown in the page as its own page shows them: as a table, a board or a calendar. The\nblock holds nothing of them. Each reader gets what they can open, and somebody who cannot open the database\nis told that there is something, and not what.",
+                "properties": {
+                  "page_id": {
+                    "description": "The page of the database.",
+                    "type": "string"
+                  },
+                  "type": {
+                    "enum": [
+                      "database"
+                    ],
+                    "type": "string"
+                  },
+                  "view_id": {
+                    "description": "One of its views. `null`, or a view that is gone, is the first one.",
+                    "format": "id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "page_id",
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
                 "description": "A line that is one link to another site, shown as a card with what the server has fetched from its\naddress: the title, the description and a picture. The card is in the answer of `list_previews`, not here.\nThe text is the line as somebody wrote it, all of it under that one link: with anything else in it, the\nblock is a paragraph.",
                 "properties": {
                   "text": {
