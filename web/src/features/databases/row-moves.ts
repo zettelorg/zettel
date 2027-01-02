@@ -15,6 +15,8 @@ export interface Around extends Hears {
   /** The moment at which the person does something, for the order of what can be taken back. */
   begins: () => ReturnType<History["now"]>;
   did: (step: Step, at: ReturnType<History["now"]>) => void;
+  /** Has an undo wait for it. */
+  does: (sent: Promise<void>) => Promise<void>;
 }
 
 /**
@@ -104,7 +106,7 @@ export class RowMoves {
     holdTab(sent, this.#around.database, title);
     let isBack = false;
     try {
-      await sent;
+      await this.#around.does(sent);
       await sheet.rows.settled();
     } catch (error) {
       isBack = true;

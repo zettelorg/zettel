@@ -18,6 +18,6 @@ export class Turns {
 
   /** Settles once nothing is left to do. */
   async settled(): Promise<void> {
-    while (this.#queues.size > 0) await Promise.all(this.#queues.values());
+    while (this.#queues.size > 0) await Promise.allSettled(this.#queues.values());
   }
 }
