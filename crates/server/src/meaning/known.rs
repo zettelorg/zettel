@@ -105,7 +105,7 @@ mod tests {
             ("intfloat/e5-mistral-7b-instruct", INSTRUCT.of_question, ""),
             ("Qwen/Qwen3-Embedding-0.6B", QWEN.of_question, ""),
             // Made from one of them with another name.
-            ("qwen3-embed-mem:latest", QWEN.of_question, ""),
+            ("qwen3-embed-notes:latest", QWEN.of_question, ""),
         ] {
             let found = in_front(name).unwrap();
             assert_eq!(
