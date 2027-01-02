@@ -50,10 +50,28 @@ impl Dom {
         self.nodes.get(id)
     }
 
+    /// Ends before the last one if the budget is spent, as every walk here: whoever has walked asks for that before they use what they
+    /// found.
     pub(super) fn children(&self, id: NodeId) -> impl Iterator<Item = NodeId> {
         std::iter::successors(self.node(id).and_then(|node| node.first_child), |child| {
+            self.step()?;
             self.node(*child).and_then(|node| node.next)
         })
+    }
+
+    /// Charges for one more node of a walk. `None` if there is nothing left for it.
+    fn step(&self) -> Option<()> {
+        self.work.charge(1);
+        (!self.work.is_exceeded()).then_some(())
+    }
+
+    /// Whether a node is in the document still.
+    pub(super) fn is_there(&self, id: NodeId) -> bool {
+        let above = std::iter::successors(Some(id), |id| {
+            self.step()?;
+            self.node(*id).and_then(|node| node.parent)
+        });
+        above.last() == Some(DOCUMENT)
     }
 
     /// The element's lowercase name; empty for anything that is not an element.
@@ -131,7 +149,7 @@ impl Dom {
         enter: impl Fn(NodeId) -> bool,
     ) -> impl Iterator<Item = NodeId> {
         std::iter::successors(Some(id), move |current| {
-            self.work.charge(1);
+            self.step()?;
             let child = self
                 .node(*current)
                 .and_then(|node| node.first_child)
