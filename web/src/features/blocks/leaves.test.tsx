@@ -27,6 +27,17 @@ describe("how code and pictures look to a reader", () => {
     ]);
   });
 
+  it("has the signs of code joined by the font, until a run of them is very long", () => {
+    const { container } = show(
+      [399, 400].map((run) =>
+        of({ type: "code", language: null, long_lines: "wrap", text: `a ${"=".repeat(run)}` }),
+      ),
+    );
+    const [short, long] = container.querySelectorAll(".rb-code");
+    expect(short).not.toHaveAttribute("data-long-signs");
+    expect(long).toHaveAttribute("data-long-signs");
+  });
+
   it("leaves up and down to the page while the keyboard is on code, which scrolls only sideways", () => {
     const { container } = show([
       of({ type: "code", language: null, long_lines: "scroll", text: "long" }),

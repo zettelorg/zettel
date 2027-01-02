@@ -6,6 +6,7 @@ import { makePage, pageAddress, teamSpace } from "./support/pages.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 const BLOCKS = 40;
+const LONG = `\`\`\`\n${"<".repeat(20_000)}\n\`\`\``;
 
 const code = (at: number) => {
   const lines = Array.from({ length: 30 }, (_, n) => `const row${n} = ${at};`);
@@ -36,12 +37,16 @@ test("code gets its colours near the screen, for its writer and for a visitor", 
   const space = { in: "space", space_id: await teamSpace(page, "General") } as const;
   const id = await makePage(page, "Code", space);
   const text = Array.from({ length: BLOCKS }, (_, at) => code(at)).join("\n\n");
-  await write(page, id, text);
+  await write(page, id, `${text}\n\n${LONG}`);
   await page.goto(pageAddress(id));
   await coloursAsItIsRead(page, '[data-block="codeBlock"]');
   const { address } = await link(page, id, "page");
   const theirs = await visitor(browser);
   await theirs.page.goto(address);
   await coloursAsItIsRead(theirs.page, ".rb-code");
+  // The font joins signs, but for a run of them that is so long that this takes seconds.
+  const pre = (at: number) => theirs.page.locator(".rb-code pre").nth(at);
+  await expect(pre(0)).toHaveCSS("font-variant-ligatures", "normal");
+  await expect(pre(BLOCKS)).toHaveCSS("font-variant-ligatures", "none");
   await theirs.page.context().close();
 });

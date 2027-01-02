@@ -151,6 +151,11 @@
     white-space: pre-wrap;
   }
 
+  /* `lib/long-signs.ts` says why. */
+  .rb-code[data-long-signs] > pre {
+    font-variant-ligatures: none;
+  }
+
   /* Paper does not scroll: there every line is broken, so that it is whole. */
   @media screen {
     .rb-code > pre[data-scrolls] {

@@ -1,7 +1,8 @@
-import { File as FileIcon, ImageOff } from "lucide-react";
+import { File as FileIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import type { FileId } from "@/api/types";
+import { hasLongSigns } from "@/lib/long-signs";
 import { Icon } from "@/ui";
 
 import { InlineText, PageName } from "./inline";
@@ -28,7 +29,7 @@ interface CodeLeafProps extends LeafProps<"code"> {
 export function CodeLeaf({ content, code = content.text }: CodeLeafProps) {
   const scrolls = content.long_lines !== "wrap";
   return (
-    <div className="rb-code">
+    <div className="rb-code" data-long-signs={hasLongSigns(content.text) ? "" : undefined}>
       {content.language !== null && <div className="rb-code-language">{content.language}</div>}
       <pre dir="ltr" data-scrolls={scrolls ? "" : undefined}>
         {scrolls && <ScrollStop label="Code. The arrow keys scroll it." />}
@@ -41,10 +42,10 @@ export function CodeLeaf({ content, code = content.text }: CodeLeafProps) {
 const NO_PICTURE = "This picture is not here";
 const NO_FILE = "This file is not here";
 
-function Missing({ icon, words }: { icon: typeof FileIcon; words: string }) {
+function Missing({ icon, words }: { icon: typeof FileIcon | undefined; words: string }) {
   return (
     <div className="rb-file" data-missing="">
-      <Icon icon={icon} />
+      {icon && <Icon icon={icon} />}
       {words}
     </div>
   );
@@ -58,6 +59,13 @@ function addressOfFile(
   return id === null ? null : sources.file(id, disposition);
 }
 
+const noPicture = later(() => import("./no-picture"));
+
+/** The words are there at once, and the sign before them as soon as it has come. */
+function MissingPicture() {
+  return <Missing icon={useLater(noPicture)?.sign} words={NO_PICTURE} />;
+}
+
 /**
  * A picture, as wide as its share of the line says, and where on the line it says. One that was never uploaded, that this reader
  * cannot have, or that does not load says so in its place.
@@ -65,7 +73,7 @@ function addressOfFile(
 export function ImageLeaf({ content, sources }: LeafProps<"image">) {
   const [failed, setFailed] = useState(false);
   const address = addressOfFile(content.file_id, sources, "inline");
-  if (address === null || failed) return <Missing icon={ImageOff} words={NO_PICTURE} />;
+  if (address === null || failed) return <MissingPicture />;
   const { width } = content;
   return (
     <figure

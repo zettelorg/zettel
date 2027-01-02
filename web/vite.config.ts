@@ -77,8 +77,9 @@ const readersShare = [
   "/src/features/blocks/scroll-stop.tsx",
   "/src/features/blocks/shown.tsx",
   "/src/features/blocks/waiting.tsx",
-  "/lucide-react/dist/esm/icons/chevron-left.mjs",
+  "/src/lib/long-signs.ts",
   "/@tanstack/react-query/build/modern/infiniteQueryOptions.js",
+  "/lucide-react/dist/esm/icons/chevron-left.mjs",
 ];
 
 /**
