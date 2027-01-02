@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { scrollTopForRow, useRowWindow } from "@/lib/rowWindow";
 
@@ -46,6 +46,9 @@ function leftFor(
 export function useScrolling({ lines, columns, height, at, isUsed, rows }: Scrolling) {
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const index = at === null ? -1 : lines.findIndex(({ key }) => key === at.line);
+  const [kept, keepDrawn] = useState<string | null>(null);
+  const keptAt = kept === null ? index : lines.findIndex(({ key }) => key === kept);
+  const box = useRef<HTMLElement | null>(null);
   const {
     scrollRef,
     totalHeight,
@@ -53,16 +56,17 @@ export function useScrolling({ lines, columns, height, at, isUsed, rows }: Scrol
   } = useRowWindow({
     count: lines.length,
     rowHeight: height,
-    pinnedIndex: index < 0 ? null : index,
+    pinnedIndex: keptAt < 0 ? null : keptAt,
   });
   const attach = useCallback(
     (element: HTMLElement | null) => {
+      box.current = element;
       setScroller(element);
       scrollRef(element);
     },
     [scrollRef],
   );
-  useAnchor(lines, at?.line ?? null, height, scroller);
+  const onSent = useAnchor(lines, at?.line ?? null, height, scroller);
 
   const [first, last] = [drawn[0]?.index ?? 0, drawn.at(-1)?.index ?? 0];
   useEffect(() => {
@@ -91,5 +95,14 @@ export function useScrolling({ lines, columns, height, at, isUsed, rows }: Scrol
     if (isUsed && line !== undefined && column !== undefined) reveal({ line, column });
   }, [isUsed, line, column]);
 
-  return { attach, totalHeight, drawn, activeLine: lines[index] };
+  return {
+    attach,
+    scroller: box,
+    totalHeight,
+    drawn,
+    activeLine: lines[index],
+    /** Has a line drawn wherever somebody scrolls, in the place of the one with the keyboard. */
+    keepDrawn,
+    onSent,
+  };
 }

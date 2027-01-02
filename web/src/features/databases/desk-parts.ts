@@ -1,6 +1,6 @@
 import { parseId } from "@/api/boundary";
 import { ApiError } from "@/api/errors";
-import type { OfGroup } from "@/api/rows";
+import type { OfGroup, RowSpot } from "@/api/rows";
 import type { GroupKey, NamedValue, PageId, RowsGroup } from "@/api/types";
 import { holdWork } from "@/editor";
 import type { Change } from "@/features/properties";
@@ -75,4 +75,16 @@ export interface MoveTo {
   spot: Spot;
   /** Whether the order of the list is the one that people give it by hand. */
   isOrdered: boolean;
+}
+
+/** Where a row goes, for a request. `after`: the page of the row that it goes behind, if it has one. */
+export const spotOf = (spot: Spot, after: PageId | null): RowSpot =>
+  after !== null ? { to: "after", row: after } : { to: spot === "start" ? "first" : "last" };
+
+/** A row that is being made. */
+export interface Added {
+  /** What it is called on the screen meanwhile. */
+  id: PageId;
+  /** Its page, once there is one. `null`: it could not be made, which is said. */
+  made: Promise<PageId | null>;
 }

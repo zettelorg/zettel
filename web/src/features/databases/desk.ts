@@ -1,6 +1,6 @@
 import { today } from "@/api/days";
 import { nodeOf } from "@/api/page-node";
-import { type OfGroup, type RowSpot, sayMove, sayNewRow, valueAfter } from "@/api/rows";
+import { type OfGroup, sayMove, sayNewRow, valueAfter } from "@/api/rows";
 import { asPageTitle } from "@/api/single-line";
 import type {
   Database,
@@ -15,12 +15,14 @@ import type {
 import { type CellAt, type Change, type ColumnId, TITLE, ValueWrites } from "@/features/properties";
 
 import {
+  type Added,
   byPage,
   holdTab,
   inParts,
   type MoveTo,
   newId,
   notMade,
+  spotOf,
   textOf,
   withValues,
 } from "./desk-parts";
@@ -40,9 +42,6 @@ export interface NewRowPlace {
   said: Record<string, SaidValue>;
   spot: Spot;
 }
-
-const spotOf = (spot: Spot, after: PageId | null): RowSpot =>
-  after !== null ? { to: "after", row: after } : { to: spot === "start" ? "first" : "last" };
 
 /**
  * Everything that a person does to the rows of one database, whichever view they look at: each change is shown at once,
@@ -181,7 +180,7 @@ export class Desk {
       sort_key: null,
       values: [...place.values],
     };
-    sheet.fix({ id, page: null, set: place.set, goneFrom: null, spot: place.spot, row });
+    sheet.fix({ id, page: null, set: place.set, goneFrom: [], spot: place.spot, row });
     const next = asWords(asPageTitle(title));
     const sent = this.writes.write({ ...this.newCell(id, place), next }, group);
     return { id, made: sent.then(() => this.pageOf(id)) };
@@ -215,7 +214,7 @@ export class Desk {
     const page = this.pageOf(id);
     const row = sheet.view().rowOf(id);
     if (page === null || row === undefined) return;
-    const goneFrom = from !== null && from.group !== to?.group.group ? from.group : null;
+    const goneFrom = from !== null && from.group !== to?.group.group ? [from.group] : [];
     const into = to === null ? null : { ...to, seen: this.#seenBy(id, to) };
     const mine =
       into === null || from === null ? {} : { to: into.property.id, now: valueAfter(into, from) };
@@ -231,10 +230,12 @@ export class Desk {
     });
     this.#moved = sent.catch(() => undefined);
     holdTab(sent, this.#database.id, row.title);
+    let isBack = false;
     try {
       await this.#do(sent);
       await sheet.rows.settled();
     } catch (error) {
+      isBack = true;
       // It can be another row by now: the person sees what is there.
       this.changed([page]);
       throw error;
@@ -242,6 +243,8 @@ export class Desk {
       if (this.#moving.get(id) === mine) {
         this.#moving.delete(id);
         sheet.release(id);
+        // It is not there after all, also for whoever is in it.
+        if (isBack) void sheet.placeAnew(page);
       }
     }
   }
@@ -388,12 +391,4 @@ export interface NewRow {
   title: string;
   /** How many cells it has. */
   cells: number;
-}
-
-/** A row that is being made. */
-export interface Added {
-  /** What it is called on the screen meanwhile. */
-  id: PageId;
-  /** Its page, once there is one. `null`: it could not be made, which is said. */
-  made: Promise<PageId | null>;
 }
