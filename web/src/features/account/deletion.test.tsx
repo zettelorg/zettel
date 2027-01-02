@@ -1,13 +1,15 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { AccountDeletion, LeftWorkspace } from "@/api/types";
+import { holdWork, loadEditor, unsavedWork } from "@/editor";
 import { leaveFor } from "@/lib/leave";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId, testSlug } from "@/test/ids";
 import { aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { whenTestEnds } from "@/test/rest";
 
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
 
@@ -80,6 +82,29 @@ describe("deleting one's own account", () => {
     const dialog = await ask(user);
     await waitFor(() => expect(press(dialog)).toBeEnabled());
     await user.click(press(dialog));
+    await waitFor(() => expect(leaveFor).toHaveBeenCalledWith("/login?signed_out"));
+    expect(api.calls(DELETE)).toHaveLength(1);
+  });
+
+  it("asks about what is not saved before the server hears of it, and sends nothing if they stay", async () => {
+    const user = userEvent.setup();
+    const api = serve([family], { [DELETE]: () => null, "POST /api/auth/logout": () => null });
+    renderApp("/account/profile");
+    loadEditor();
+    const words = "a comment that was not sent";
+    act(() => holdWork("test", { page: testId("PageId", 1), text: words }));
+    whenTestEnds(() => holdWork("test", null));
+    await waitFor(() => expect(unsavedWork().pages).toBe(1));
+    const dialog = await ask(user);
+    await waitFor(() => expect(press(dialog)).toBeEnabled());
+    await user.click(press(dialog));
+    await user.click(await screen.findByRole("button", { name: "Keep my account" }));
+    await waitFor(() => expect(screen.queryByText("This is not saved")).toBeNull());
+    expect(api.calls(DELETE)).toHaveLength(0);
+
+    // Also right after that.
+    await user.click(press(dialog));
+    await user.click(await screen.findByRole("button", { name: "Delete it now" }));
     await waitFor(() => expect(leaveFor).toHaveBeenCalledWith("/login?signed_out"));
     expect(api.calls(DELETE)).toHaveLength(1);
   });

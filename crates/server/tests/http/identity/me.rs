@@ -195,5 +195,14 @@ async fn whoever_deletes_their_account_is_out_and_the_second_request_says_so() -
         (409, ApiErrorCode::AlreadyDone)
     );
     assert_eq!(sign_in(&app, &ana.email, PASSWORD).await?.status, 401);
+
+    let with = json!({ "email": ana.email, "display_name": "Ana", "password": PASSWORD });
+    let account = json!({ "kind": "new", "with": with });
+    let invited = json!({ "token": world.a.invite_token, "account": account });
+    let accept = app.call(Method::POST, "/api/auth/invites/accept");
+    let accepted = accept.json(invited.to_string()).send().await?;
+    assert_eq!(accepted.status, StatusCode::OK);
+    let again = sign_in(&app, &ana.email, PASSWORD).await?.json::<Me>()?;
+    assert_ne!(again.user_id, ana.id, "it is another account");
     db.close().await
 }

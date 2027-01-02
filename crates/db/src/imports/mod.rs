@@ -50,6 +50,7 @@ pub use properties::{
     ImportedCell, ImportedColumn, ImportedDatabase, ImportedGroup, ImportedOption,
     ImportedProperties, ImportedProperty, ImportedValue, ImportedView, Need, Origin, ValueOf,
 };
+pub(crate) use record::give_up_imports;
 pub use upload::ImportUpload;
 
 pub use crate::properties::MOST_OPTIONS;

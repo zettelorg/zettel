@@ -202,6 +202,26 @@ interface Asking {
   go: string;
 }
 
+/** What ends for the person, with what is not saved. */
+const ending = {
+  sign_out: {
+    stay: "Stay signed in",
+    go: "Sign out now",
+    waiting:
+      "You are signed out as soon as it is. If you sign out now, what is not saved is gone from this browser.",
+    stuck:
+      "It cannot be saved any more, and after signing out it is gone from this browser. Copy what you need first.",
+  },
+  delete_account: {
+    stay: "Keep my account",
+    go: "Delete it now",
+    waiting:
+      "Your account is deleted as soon as it is. If you delete it now, what is not saved is gone.",
+    stuck:
+      "It cannot be saved any more, and it is gone with your account. Copy what you need first.",
+  },
+} as const;
+
 /** The words of the question, by what the person is about to do and whether waiting can help. */
 export function askingWords({ way, waits }: Pick<Leaving, "way" | "waits">): Asking {
   if (way === "sign_in") {
@@ -213,21 +233,9 @@ export function askingWords({ way, waits }: Pick<Leaving, "way" | "waits">): Ask
       go: "Sign in, and drop them",
     };
   }
-  const buttons = { stay: "Stay signed in", go: "Sign out now" };
-  if (waits) {
-    return {
-      ...buttons,
-      title: "Not everything is saved yet",
-      description:
-        "You are signed out as soon as it is. If you sign out now, what is not saved is gone from this browser.",
-    };
-  }
-  return {
-    ...buttons,
-    title: "This is not saved",
-    description:
-      "It cannot be saved any more, and after signing out it is gone from this browser. Copy what you need first.",
-  };
+  const words = ending[way];
+  const title = waits ? "Not everything is saved yet" : "This is not saved";
+  return { ...words, title, description: waits ? words.waiting : words.stuck };
 }
 
 /**

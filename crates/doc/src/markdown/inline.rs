@@ -11,7 +11,8 @@ use zettel_api::{
 };
 
 use super::formula::formulas;
-use super::{Losses, Names, OtherWords, Reading, SEPARATOR, USER, shown};
+use super::shown::Title;
+use super::{Losses, Names, OtherWords, Reading, SEPARATOR, USER};
 use crate::blocks::{Line, ShownAs, single_line};
 
 /// The most bytes of addresses in the text of one page. A long address on every other word of a
@@ -48,31 +49,6 @@ pub(super) struct OpenLink<'a> {
     title: Title,
     /// Only a text from elsewhere says it.
     width: Option<ImageWidth>,
-}
-
-/// What stands behind the address of a link, in quotes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Title {
-    None,
-    /// One of our words: the link is shown as this, if its paragraph is nothing else.
-    Shows(ShownAs),
-    /// The link is the rows of the database that it leads to, in this view, if its paragraph is nothing else.
-    Database(Option<ViewId>),
-    /// What a link shows when the pointer is over it. No link of a page has that.
-    Other,
-}
-
-impl Title {
-    fn of(title: &str) -> Self {
-        if let Some(shown) = shown::read(title) {
-            return Self::Shows(shown);
-        }
-        match shown::read_database(title) {
-            Some(shown) => Self::Database(shown.view_id),
-            None if title.is_empty() => Self::None,
-            None => Self::Other,
-        }
-    }
 }
 
 impl<'a> Piece<'a> {

@@ -2903,7 +2903,7 @@
             ]
           },
           "subject_name": {
-            "description": "What `subject` is called now, if it is an account, also one that has left the workspace, a group,\nor a space or page that the reader can open. `null` for everything else, and once it is deleted.",
+            "description": "What `subject` is called now, if it is an account, also one that has left the workspace, a group,\nor a space or page that the reader can open. A deleted account is called `Deleted person`. `null` for everything else,\nand once a group, a space or a page is deleted.",
             "type": [
               "string",
               "null"
