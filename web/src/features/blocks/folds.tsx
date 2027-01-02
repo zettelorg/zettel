@@ -1,8 +1,7 @@
 import { type ReactNode, useState } from "react";
 
 import { BlockView } from "./block";
-import { LEVELS } from "./contents";
-import { ALONE, type Look } from "./looks";
+import { ALONE, LEVELS, type Look } from "./looks";
 import type { BlockSources, ReadBlock } from "./sources";
 
 /** Whether what the block `fold` hides has ended at that block, by the rules of the editor (`editor/flat/outline.ts`). */

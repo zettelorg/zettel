@@ -23,10 +23,11 @@ block, and the arrow in it to save the file.
 of the list is stored: it is read from the page each time, for everybody who reads it, also by a public link. In Markdown it is `[TOC]` on a line
 of its own, and in an export as HTML the list is there with its links.
 
-## Folding what stands below a heading
+## Folding
 
-Every heading with something below it has a small arrow behind its words, which shows when the pointer is over the heading. Press it, or press Ctrl
-and Enter (Cmd on a Mac) with the caret in the heading, and everything up to the next heading of the same size or larger is folded away.
+A toggle folds the lines inside of it, by the arrow in front of it. Every heading with something below it has a small arrow too, behind its words,
+which shows when the pointer is over the heading. Press it, or press Ctrl and Enter (Cmd on a Mac) with the caret in the heading, and everything up to
+the next heading of the same size or larger is folded away.
 
 - **What you fold, you fold for yourself.** It is not written into the page, and nobody else sees it. This browser remembers it for the 200 pages on
   which you have folded something last, until you sign out. Somebody with a public link can fold as well, and nothing of that is kept.

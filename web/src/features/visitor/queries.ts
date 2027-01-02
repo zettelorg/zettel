@@ -1,22 +1,17 @@
-import {
-  infiniteQueryOptions,
-  QueryClient,
-  queryOptions,
-  type QueryClient as Client,
-} from "@tanstack/react-query";
+import { QueryClient, queryOptions, type QueryClient as Client } from "@tanstack/react-query";
 
-import { joined, nextPart } from "@/api/list";
 import { queryRetryDelay, shouldRetryQuery } from "@/api/query-retry";
 import { request } from "@/api/request";
-import type { PageId, PublicLinkSecret, PublicPage } from "@/api/types";
+import type { PageId, PublicLinkSecret, PublicPage, PublicPageRef } from "@/api/types";
+import { UNTITLED } from "@/features/blocks";
 
-const S = "/api/shared/{secret}";
+export const S = "/api/shared/{secret}";
 
 /**
  * The keys of what a visitor has read. The secret is in none of them: it is the same for as long
  * as the tab shows this link, and a key is no place for a secret.
  */
-const keys = {
+export const keys = {
   /** `null`: the page that the link was made for, asked by the link alone. */
   page: (page: PageId | null) => ["visit", "page", page ?? "first"] as const,
   below: (page: PageId) => ["visit", "below", page] as const,
@@ -61,20 +56,5 @@ export const pageQuery = (client: Client, secret: PublicLinkSecret, page: PageId
     },
   });
 
-/** Nothing comes before the first pages. */
-const fromTheTop = (): PageId | null => null;
-
-/** The pages directly below a page, in their order, in parts. Only for a link that shows them. */
-export const belowQuery = (secret: PublicLinkSecret, page_id: PageId) =>
-  infiniteQueryOptions({
-    queryKey: keys.below(page_id),
-    queryFn: ({ signal, pageParam }) =>
-      request(
-        `GET ${S}/pages/{page_id}/below`,
-        { path: { secret, page_id }, query: { after: pageParam } },
-        signal,
-      ),
-    initialPageParam: fromTheTop(),
-    getNextPageParam: nextPart,
-    select: joined,
-  });
+/** What a page is called where it is named. */
+export const nameOf = ({ title }: Pick<PublicPageRef, "title">): string => title || UNTITLED;

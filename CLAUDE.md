@@ -565,14 +565,14 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
 - **A formula** is read by a worker (`ui/shown/formula/worker.ts`), and the page gets elements of MathML as data: `allowed.ts` has the list of what one may be drawn with.
   In a line it is the mark `math` on its source, which `editor/ui/formula/drawing.ts` stands in for while nobody is in it; on its own it is code in the language `math`.
 - **What a person has folded** is never in the document: `flat/outlinePlugin.ts` hides what is below a closed toggle or heading, opens it for a caret, and `ui/pageFolds.ts` keeps
-  the closed headings in this browser.
+  both in this browser.
 - **A frame of another site** is made in one place, `PlayerRoom` in `ui/shown/embed/Player.tsx`, after a press of its reader, and
   only at the address that `embedOf` (`api/embed-of.ts`) makes of a link: the browser's copy of `zettel_doc::embeds`, held to the server's
   examples (`embeds.json`). The editor (`EmbedBlock`) and a visitor's page (`features/blocks/cards.tsx`) both use that one. No address of a frame is typed or
   stored, a press is kept nowhere, and an older version has the link. A preview is a textBlock of the kind `link_preview`, an embed one of the kind `embed`: the line is
   the link, and `shownLink` (`OneLink::of` on the server) says when it is one. The picture of a preview is a file of this
   server. A page shows one such frame at a time (`Players` in `embed/players.ts`), for as long as its block is on the page
-  (`onPage`): one that comes back is a card. Whatever gives the keyboard to a frame of ours calls `makeWay` first: a frame
+  (`onPage`): one that comes back is a card. A block that is moved across it does not move it (`embed/playing.ts`), because a frame that leaves the document for a moment starts over. Whatever gives the keyboard to a frame of ours calls `makeWay` first: a frame
   that takes the keyboard from another frame tells the page nothing. `docs/embeds.md` says it for people, with what the
   three engines do with such a frame.
 - **Bodies:** where the app has its own idea of what a request says, one function in `web/src/api/` writes the body: `sayPlace`,
@@ -626,7 +626,7 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   `format/formatParts.ts`. Tables and the simple marks are our own (`schema/table.ts`, `schema/simpleMarks.ts`), because Tiptap's bring
   Markdown and column widths along.
 - **The first load** has a cap as well (`web/scripts/bundle-size.ts`), and it lists by name every file that a screen needs. A small
-  module or an icon that most screens load goes in `screensShare` or `formsShare` of `web/vite.config.ts`, or it is a file and a request of its own.
+  module or an icon that most screens load goes in `screensShare`, `formsShare` or `pagesShare` of `web/vite.config.ts`, or it is a file and a request of its own.
   The router's memory of scrolling is not in the build: `web/src/app/scroll-to-top.ts` stands in for it.
 - **Help with a text** is in the editor (`editor/ui/help`, a file of its own that the first help fetches), which knows only `TextHelp`: `features/text-help` asks the server.
   A suggestion is on the page only after a press, as the step `help`. **After Replace the page is what was before the marked letters, exactly the suggestion, and what was

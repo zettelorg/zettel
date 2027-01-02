@@ -4,6 +4,7 @@ import type { KeptFolds } from "../flat/outlinePlugin";
 import { BlockSteps } from "./blocks/blockSteps";
 import { CaretBlockMark } from "./blocks/caretBlock";
 import { Frames } from "./blocks/frames";
+import { KeepPlaying } from "./shown/embed/playing";
 import { BlockPortals, createPortals } from "./blocks/portals";
 import { TodoKey } from "./blocks/todoKey";
 import { TextBlockView } from "./blocks/textBlockView";
@@ -12,7 +13,7 @@ import type { TextComments } from "./comments/talk";
 import { codeBlockView } from "./code/CodeBlockView";
 import { codeHighlight } from "./code/highlight";
 import { CodeKeys } from "./code/keys";
-import { contentsView } from "./contents/Contents";
+import { contentsView } from "./contents/contentsView";
 import type { FilesContext } from "./files/context";
 import { FileBlocks } from "./files/fileBlocks";
 import { lazyFiles, type LoadFiles, sharedFiles } from "./files/lazy";
@@ -245,6 +246,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     TodoKey,
     BlockSteps,
     Frames,
+    KeepPlaying,
     TableLook,
     formulas(),
     codeHighlight(),

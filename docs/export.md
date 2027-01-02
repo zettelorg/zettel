@@ -168,10 +168,27 @@ the page as well, and what a database is made of.
 Each page is a document of its own with its styles in it, and `index.html` at the top has the tree. No file loads anything from
 the network or runs a script: every text and every attribute is escaped, and each document carries a policy that forbids scripts,
 frames and forms as well. A block that shows HTML is its source in `<pre><code>`, escaped like every text, and never markup of the
-file. A diagram is its source as code too: no drawing is made on the server. Code has its long lines broken, and a
+file. A diagram is its source as code too: no drawing is made on the server
+([why](#why-a-diagram-is-not-drawn)). Code has its long lines broken, and a
 picture is in the middle or on the right, where the page has it so. A preview of a link and an embed are that link with its words, without a
 picture or a frame. A link to a page that is not in
 the archive is text. A link to a file downloads it, and a picture whose file a browser would run is such a link and no picture.
+
+#### Why a diagram is not drawn
+
+In the app the browser of the reader draws a diagram, with a library (Mermaid) that needs a browser. An export is made by the server, which has none.
+What was looked at, and why it is not done:
+
+- **A browser beside the server**, or the library in an engine for scripts: the server would run the largest piece of foreign code that it has, on text
+  that anybody with a page can write. It would be another program to install and to keep up to date for a picture.
+- **The library in the archive**, so that the file draws by itself: that is a script in every such page, and some megabytes. The
+  policy of the files forbids scripts, and should.
+- **A rewrite of the library in Rust.** There are some by now (`merman`, `mermaid-rs-renderer`). They do not draw every diagram as the app does, so an
+  export would show something else than the page. And a source can be written so that drawing it takes minutes: in the app that runs in a worker, which is
+  ended after a few seconds, while a thread of the server cannot be ended. It would need a process of its own with a limit, and what
+  it draws would have to be cleaned as a stranger's file.
+
+The source is whole, so a program that knows Mermaid draws it from the archive. "Copy as SVG" in the menu of a diagram gives its picture.
 
 ### What is missing
 

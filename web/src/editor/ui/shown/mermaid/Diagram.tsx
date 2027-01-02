@@ -12,20 +12,27 @@ import { copyPicture, copySvg } from "./copy";
 /** How long nobody types until a diagram is drawn again. */
 export const QUIET = 300;
 
+interface MistakeProps {
+  mistake: Mistake;
+  again: () => void;
+  isTrying: boolean;
+}
+
 /** What is wrong, in words, while the last picture stays. */
-function MistakeNote({ mistake, again }: { mistake: Mistake; again: () => void }) {
-  // Whoever changes the source has it drawn anew. As it is, one that took too long is not.
-  if (mistake.is !== "lost") {
+function MistakeNote({ mistake, again, isTrying }: MistakeProps) {
+  if (mistake.is === "source") {
     return (
       <p role="status" className="blk-shown-note blk-diagram-mistake">
-        {mistake.is === "slow" ? TOO_SLOW : mistake.words}
+        {mistake.words}
       </p>
     );
   }
   return (
     <div className="blk-shown-note">
-      <span role="status">What draws diagrams could not be loaded.</span>
-      <Button size="sm" variant="outline" onClick={again}>
+      <span role="status">
+        {mistake.is === "slow" ? TOO_SLOW : "What draws diagrams could not be loaded."}
+      </span>
+      <Button size="sm" variant="outline" loading={isTrying} onClick={again}>
         Try again
       </Button>
     </div>
@@ -35,7 +42,9 @@ function MistakeNote({ mistake, again }: { mistake: Mistake; again: () => void }
 /** A diagram drawn from the text of a block of code in the language Mermaid. */
 export function Diagram(part: ShownProps) {
   const { node, editor, setAttribute } = part;
-  const { drawing, mistake, isEmpty, again } = useDrawing(useSettled(node.textContent, QUIET));
+  const { drawing, mistake, isEmpty, again, isTrying } = useDrawing(
+    useSettled(node.textContent, QUIET),
+  );
   const mayEdit = useCanEdit(editor);
   return (
     <>
@@ -69,7 +78,7 @@ export function Diagram(part: ShownProps) {
         </p>
       )}
       {drawing && <Picture drawing={drawing} />}
-      {!isEmpty && mistake && <MistakeNote mistake={mistake} again={again} />}
+      {!isEmpty && mistake && <MistakeNote mistake={mistake} again={again} isTrying={isTrying} />}
     </>
   );
 }

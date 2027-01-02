@@ -64,6 +64,9 @@ test("a diagram that takes too long to draw leaves the page to its writer, and s
   await expect(words).toHaveCount(0);
   // Then it is ended, and the source is still there to be changed.
   await expect(words).toBeVisible({ timeout: 40_000 });
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeEnabled({ timeout: 40_000 });
   await expect(picture(page)).toHaveCount(0);
   await expect(sourceOf(page)).toBeVisible();
 });

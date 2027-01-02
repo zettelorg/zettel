@@ -39,7 +39,7 @@ export interface Line<Wanted, Done> {
  * waits for a file answers when it is asked whether it is there, so only time in which it was busy
  * counts, and a slow connection never uses the patience up. A worker that is busy with one piece for
  * longer than that is ended, the next piece gets a new one, and the piece that was ended is not done
- * again: whoever asks for it is told at once that it takes too long.
+ * again: whoever asks for it is told at once that it takes too long, until somebody says to try it again (`forgive`).
  */
 export class Turns<Wanted, Done> {
   private readonly line: Line<Wanted, Done>;
@@ -68,6 +68,11 @@ export class Turns<Wanted, Done> {
         if (at >= 0) this.waiting.splice(at, 1);
       },
     };
+  }
+
+  /** Somebody wants a piece that was ended to be tried once more: the next time it is asked for, it is done. */
+  forgive(wanted: Wanted): void {
+    this.ended.delete(this.line.keyOf(wanted));
   }
 
   /** Gives the worker the next piece of work, if it has none. */

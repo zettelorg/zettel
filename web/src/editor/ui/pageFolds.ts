@@ -4,7 +4,7 @@ import { readStored, writeStored } from "@/lib/storage";
 import type { KeptFolds } from "../flat/outlinePlugin";
 
 const NAME = "folds";
-/** Of how many pages the folded headings are kept. The ones that were folded last stay. */
+/** Of how many pages it is kept what is folded. The ones that were folded last stay. */
 const MOST_PAGES = 200;
 
 type Pages = [page: string, ids: string[]][];
@@ -32,7 +32,7 @@ function stored(): Pages {
 }
 
 /**
- * Which headings of a page this person has folded. That is theirs and not the page's, so it is in this browser, is
+ * Which toggles and headings of a page this person has folded. That is theirs and not the page's, so it is in this browser, is
  * told to nobody, and goes when they sign out.
  */
 export const pageFolds = (page: PageId): KeptFolds => ({

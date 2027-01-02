@@ -13,6 +13,8 @@ import {
 } from "@/ui/shown/embed/players";
 
 import { createStore, type Store, useStore } from "../../store";
+import { movesAcross } from "./across";
+import { setPlaying } from "./playing";
 
 /** What the blocks of a page hold as their ids, read or not: an id that was pressed for is one of them or gone. */
 function idsOf(doc: Node): ReadonlySet<unknown> {
@@ -47,6 +49,10 @@ function playersIn(editor: Editor): Store<Players> {
   if (known !== undefined) return known;
   const players = createStore(NO_PLAYERS);
   pages.set(editor, players);
+  players.subscribe(() => {
+    const { shown } = players.get();
+    setPlaying(editor, shown && movesAcross(shown.block));
+  });
   follow(editor, players);
   return players;
 }

@@ -2,6 +2,7 @@ import { Turns } from "../worker/turns";
 
 import type { Grammar } from "./languages";
 import type { Answer, Wanted } from "./protocol";
+import type { Plain } from "./plain";
 import { spawn } from "./spawn";
 import type { Token } from "./tokens";
 
@@ -25,8 +26,8 @@ const reader = new Turns<Wanted, Answer>({
 });
 
 export interface Asked {
-  /** The pieces of the code, or `null`: there are none to be had, and the code stays as it was typed. */
-  colours: Promise<readonly Token[] | null>;
+  /** The pieces of the code, or why there are none to be had and it stays as it was typed. */
+  colours: Promise<readonly Token[] | Plain>;
   /** Takes the question back while it waits its turn. */
   drop: () => void;
 }
@@ -37,5 +38,5 @@ export interface Asked {
  */
 export function colours(grammar: Grammar, code: string): Asked {
   const { answer, drop } = reader.ask({ grammar, code });
-  return { colours: answer.then((told) => (told.is === "done" ? told.done : null)), drop };
+  return { colours: answer.then((told) => (told.is === "done" ? told.done : told.is)), drop };
 }

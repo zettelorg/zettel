@@ -7,7 +7,15 @@ import { WAY_IN } from "@/ui/shown/html";
 
 import { storedPage } from "../../../fuzz/seed";
 import { madeId } from "../../../schema/ids";
-import { closePagesAfterEach, type OpenPage, openStored } from "../../testing";
+import { moveDown, moveUp } from "../../../flat/moving";
+import {
+  caretAt,
+  closePagesAfterEach,
+  type OpenPage,
+  openPairOn,
+  openStored,
+  run,
+} from "../../testing";
 import { fakeLinks, FRAME, line, linkLine, VIDEO } from "../link/testing";
 import { comes, html, lastFrame } from "../testing";
 import { TOOK_KEYBOARD } from "@/ui/shown/embed/Player";
@@ -207,6 +215,71 @@ describe("the players of a page, as they are drawn", () => {
     });
     expect(page.editor.state.doc.child(0).attrs["id"]).toBe("e");
     expect(sources()).toEqual([FRAME]);
+  });
+
+  /** The one player, and whether it has played on since: a frame that leaves the document, if only for a moment, starts over. */
+  function playing(): () => boolean {
+    const [frame] = players();
+    if (!frame) throw new Error("No player is shown");
+    const watcher = new MutationObserver(() => undefined);
+    watcher.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      const left = watcher.takeRecords().flatMap(({ removedNodes }) => [...removedNodes]);
+      return players()[0] === frame && !left.some((gone) => gone.contains(frame));
+    };
+  }
+
+  it.each([
+    ["up", [3, 4], moveUp, ["a", "c", "d", "b", VIDEO]],
+    ["down", [1, 0], moveDown, [VIDEO, "c", "a", "b", "d"]],
+  ])("play on while other blocks are moved across them: %s", async (_way, rows, move, order) => {
+    const LINES = ["a", "b"].map((id) => line(id, id));
+    const page = openStored(
+      storedPage([...LINES, linkLine("e", "embed", VIDEO), line("c", "c"), line("d", "d")]),
+      { clientId: 100, ui: [{ links: fakeLinks().links }] },
+    );
+    await ask(0);
+    const playsOn = playing();
+    for (const row of rows) {
+      caretAt(page, [row, 0]);
+      run(page, move);
+      run(page, move);
+      // And back, and once more: what was moved before is moved again.
+      run(page, move === moveUp ? moveDown : moveUp);
+      run(page, move);
+    }
+    expect(playsOn()).toBe(true);
+    expect(page.editor.state.doc.children.map(({ textContent }) => textContent)).toEqual(order);
+    const texts = [...page.editor.view.dom.querySelectorAll(".blk-text")].map(
+      (one) => one.textContent,
+    );
+    expect(texts).toEqual(page.editor.state.doc.children.map(({ textContent }) => textContent));
+  });
+
+  it("play on when their own block is moved, and when somebody else moves one across them", async () => {
+    vi.stubGlobal("isSecureContext", true);
+    const stored = storedPage([
+      line("a", "a"),
+      linkLine("e", "embed", VIDEO),
+      line("b", "b"),
+      line("c", "c"),
+    ]);
+    const { a: ana, b: ben, sync } = openPairOn(stored, [{ links: fakeLinks().links }]);
+    await ask(0);
+    const playsOn = playing();
+    caretAt(ana, [1, 0]);
+    run(ana, moveDown);
+    sync();
+    expect(playsOn()).toBe(true);
+    caretAt(ben, [3, 0], [3, 0], { focus: false });
+    run(ben, moveUp);
+    run(ben, moveUp);
+    run(ben, moveUp);
+    sync();
+    expect(ana.editor.state.doc.children.map(({ attrs }): unknown => attrs["id"])).toEqual(
+      ben.editor.state.doc.children.map(({ attrs }): unknown => attrs["id"]),
+    );
+    expect(playsOn()).toBe(true);
   });
 
   it("are none for blocks without an id: a press for one of two would be a press for both", async () => {

@@ -22,14 +22,21 @@ so that nothing with a script of its own is beside what you type ([embeds.md](em
 Somebody who reads a page by a public link, without an account, sees a block as you see it: what it shows, in the same box with the word
 "HTML" over it. A diagram is its picture there, too. Nobody can change a block there, or look at its source.
 
-A diagram is drawn by the browser of whoever reads it, beside the page and never in it, so the page answers while a diagram is drawn. A
-source can be written so that drawing it takes minutes. Such a diagram is given up after a few seconds: the reader sees its source and the
-line "This diagram takes too long to draw.", and the diagrams after it are drawn as usual. That is the same in the editor.
+A diagram is drawn by the browser of whoever reads it, beside the page and never in it, so the page answers while a diagram is drawn. A source can
+be written so that drawing it takes minutes. Such a diagram is given up after a few seconds: the reader sees its source and the line "This diagram
+takes too long to draw.", and the diagrams after it are drawn as usual. "Try again" draws it once more, for a diagram that is only large, on a
+machine that was busy. That is the same in the editor.
 
 Code gets its colours in the same way on a public page and in an older version: beside the page. It is there at once, as it was typed, and its
-colours come a moment later. Code that takes too long to read, or that would be many thousands of coloured pieces, stays as it was typed, and
-nothing is said about it: all of it is there. The editor still colours such code for whoever writes it, so a reader can see a block plain
-that its writer sees in colours.
+colours come a moment later. Code that is longer than 20,000 characters, that takes too long to read, or that would be many thousands of coloured
+pieces, stays as it was typed, and a line above it says why. Up to that length, the editor still colours such code for whoever writes it, so a
+reader can see a block plain that its writer sees in colours.
+
+Only code that is near the screen is read for its colours, in the editor as well, and a block that has them keeps them. So a page with hundreds of
+large blocks opens as fast as any other. On paper, code that you have not scrolled to is plain.
+
+Where code has 400 signs or more in a row, such as `-` or `=`, two signs like `=>` are not drawn as one in it for
+whoever only reads, because that can take a browser seconds. In the editor no signs are.
 
 An older version of a page shows both in the same way. Where it is compared with another version, a block or a diagram that is not the same in
 both is its source, before and after, so that you see what changed in it. A button under each shows what it shows.

@@ -53,12 +53,13 @@ export function Blocks({ blocks, sources, className }: BlocksProps) {
     latest.current.upTo(to);
     setLed({ to });
   }, []);
+  const contents = useMemo(() => ({ blocks, sources, lead }), [blocks, sources, lead]);
   // Once it is drawn, and nothing hides it any more.
   useEffect(() => {
     if (led !== null) leadToTop(place.current?.querySelectorAll(".rb-blk")[led.to]);
   }, [led]);
   return (
-    <WithContents blocks={blocks} sources={sources} lead={lead}>
+    <WithContents value={contents}>
       <div ref={place}>
         <BlockText className={className}>
           <Folded

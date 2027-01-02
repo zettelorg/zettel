@@ -18,10 +18,8 @@ import {
 import { type Others, shows, VIDEO, VIDEO_FRAME } from "./embeds-page.ts";
 
 /**
- * A player that is drawn anew while it is shown, and one whose block comes back. A block is drawn
- * anew when another one is moved across it, by this reader or by somebody else: its frame is a new
- * one then, and the keyboard is where it was. Each engine gives a frame other powers, so these run
- * in each, beside the walls.
+ * A player that plays on while another block is moved across it, one that is loaded anew while it is shown, and one
+ * whose block comes back. Each engine gives a frame other powers, so these run in each, beside the walls.
  */
 
 const text = (page: Page): Locator => page.locator(".ProseMirror");
@@ -69,37 +67,72 @@ const BESIDE = `(() => {
 })()`;
 
 /**
- * Whether a player that was drawn anew can take the keyboard with no press in its new frame, in
+ * Has the browser load the player anew, as it does with each frame that leaves the document and comes back: after a
+ * press in the frame that was there, this one has had none.
+ */
+const ANEW = `(() => {
+  const frame = document.querySelector("iframe.blk-embed-frame");
+  frame.parentElement.append(frame);
+})()`;
+
+/**
+ * Whether a player that was loaded anew can take the keyboard with no press in its new frame, in
  * each engine today. Where it can, it is closed for that, and where it cannot it stays.
  */
 const TAKES_ANEW: Record<string, boolean> = { chromium: false, firefox: true, webkit: true };
 
 function theKeyboardComesBack(): void {
-  test("a player that takes the keyboard after a block was dragged across it gives it back to the text", async ({
-    page,
-    context,
-    browserName,
-  }) => {
-    const others = await playerOf(context, TAKES_WHEN_TOLD);
+  /** A player with a press in it, across which the reader drags a line, and goes on writing in that. */
+  async function dragged(page: Page, others: Others) {
     await openWith(page, [{ line: "above" }, { shows: "embed", href: VIDEO }, { line: "below" }]);
     const block = shows(page, "embed");
     await ask(block, others);
     await pressOn(page, block);
     await expect.poll(() => presses(heardOf(others.soFar))).toBe(1);
-    // The reader drags the line below the player to the top, and goes on writing in it.
+    expect(players((await others.news(page)).others)).toEqual([VIDEO_FRAME]);
     await dragBlock(page, 2, 0);
     await expect(blocks(page).first().locator(".blk-text")).toHaveText("below");
     const line = await intoFirstLine(page);
     await expect(text(page)).toBeFocused();
-    await taken(page, others);
-    const isClosed = TAKES_ANEW[browserName] === true;
-    if (isClosed) await expect(block.getByText(TOOK_KEYBOARD)).toBeVisible();
-    await expect(page.locator("iframe")).toHaveCount(isClosed ? 0 : 1);
-    // The keyboard is where the reader had it, without another press: the text has every key.
+    return { block, line };
+  }
+
+  /** The player has gone for the keyboard, and the reader has it where they had it, without another press. */
+  async function writesOn(page: Page, others: Others, line: Locator): Promise<void> {
     await expect(text(page)).toBeFocused();
     await page.keyboard.type(" secret", { delay: 90 });
     expect(await keysHeard(page, others)).toBe("");
     await expect(line).toHaveText("below secret");
+  }
+
+  test("a player plays on while a block is dragged across it, and is closed if it takes the keyboard then", async ({
+    page,
+    context,
+  }) => {
+    const others = await playerOf(context, TAKES_WHEN_TOLD);
+    const { block, line } = await dragged(page, others);
+    // The browser has asked for it no second time: what was playing plays.
+    expect(players((await others.news(page)).others)).toEqual([]);
+    await expect(page.locator("iframe")).toHaveCount(1);
+    await taken(page, others);
+    await expect(block.getByText(TOOK_KEYBOARD)).toBeVisible();
+    await expect(page.locator("iframe")).toHaveCount(0);
+    await writesOn(page, others, line);
+  });
+
+  test("a player that was loaded anew and takes the keyboard gives it back to the text", async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    const others = await playerOf(context, TAKES_WHEN_TOLD);
+    const { block, line } = await dragged(page, others);
+    await page.evaluate(ANEW);
+    await taken(page, others);
+    const isClosed = TAKES_ANEW[browserName] === true;
+    if (isClosed) await expect(block.getByText(TOOK_KEYBOARD)).toBeVisible();
+    await expect(page.locator("iframe")).toHaveCount(isClosed ? 0 : 1);
+    await writesOn(page, others, line);
   });
 
   test("a player that takes the keyboard from a reader who had it nowhere gives it to the text", async ({

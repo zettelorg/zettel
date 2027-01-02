@@ -238,10 +238,10 @@ function neverBusy(): void {
     await expect(words).toHaveCount(0);
     await expect(picture(theirs)).toHaveCount(1);
 
-    // Then it is ended, and is its source with the reason. There is nothing to try.
+    // Then it is ended, and is its source with the reason, and can be tried once more.
     await expect(words).toBeVisible({ timeout: 40_000 });
     await expect(text.locator("pre code")).toHaveText(ENDLESS);
-    await expect(theirs.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    await expect(theirs.getByRole("button", { name: "Try again" })).toBeVisible();
     // The others waited their turn, and each kind is drawn by what this engine gives a worker.
     await expect(picture(theirs)).toHaveCount(KINDS.length);
     const wide = `Array.from(document.querySelectorAll("main img"), (image) => image.naturalWidth > 100)`;

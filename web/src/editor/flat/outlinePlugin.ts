@@ -161,25 +161,20 @@ export function flipToggle(index: number): Command {
 export const flipToggleHere: Command = (state, dispatch) =>
   flipToggle(indexAt(state.doc, state.selection.from))(state, dispatch);
 
-/** Where this person's closed headings of one page are kept. Toggles begin open each time. */
+/** Where it is kept which toggles and headings of one page this person has closed. */
 export interface KeptFolds {
   read: () => readonly string[];
   write: (ids: readonly string[]) => void;
 }
 
-const isHeadingIn = (doc: Node): ReadonlySet<string> =>
-  new Set(
-    doc.children.flatMap((node) => (isFoldable(node) && !isToggle(node) ? (idOf(node) ?? []) : [])),
-  );
-
-/** Keeps the closed headings whenever this person has closed or opened one. */
+/** Keeps what is closed whenever this person has closed or opened something, without what the page no longer has. */
 function keepFolds({ write }: KeptFolds) {
   return {
     update: ({ state }: { state: EditorState }, before: EditorState) => {
       const now = closedToggles(state);
       if (now === closedToggles(before)) return;
-      const headings = isHeadingIn(state.doc);
-      write([...now].filter((id) => headings.has(id)));
+      const folding = state.doc.children.filter(isFoldable).map(idOf);
+      write(folding.flatMap((id) => (id !== null && now.has(id) ? [id] : [])));
     },
   };
 }

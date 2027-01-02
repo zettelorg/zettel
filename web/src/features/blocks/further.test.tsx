@@ -22,7 +22,7 @@ describe("the blocks with more in them, to read", () => {
       heading("two", "Costs"),
       heading("one", "Later"),
     ]);
-    const list = screen.getByRole("navigation", { name: "Headings of this page" });
+    const list = await screen.findByRole("navigation", { name: "Headings of this page" });
     expect(
       within(list)
         .getAllByRole("button")
@@ -49,6 +49,6 @@ describe("the blocks with more in them, to read", () => {
     await waitFor(() => expect(container.querySelectorAll("math")).toHaveLength(2));
     expect(container.querySelector("strong msup")).not.toBeNull();
     expect(container.querySelector("mfrac")).not.toBeNull();
-    expect(screen.getByText(/end of input/)).toBeVisible();
+    expect(await screen.findByText(/end of input/)).toBeVisible();
   });
 });

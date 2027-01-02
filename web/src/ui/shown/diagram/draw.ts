@@ -86,6 +86,9 @@ export function draw(source: string, theme: ResolvedTheme): Asked {
   return { drawn: answer.then((told) => shown(source, told)), drop };
 }
 
+/** Lets a source that took too long be drawn once more, for somebody who has asked for that. */
+export const tryAgain = (source: string): void => drawer.forgive({ source, variables: {} });
+
 /**
  * The address of the picture. Only as an image is it ever shown: there nothing in it runs, loads or
  * leads anywhere, whatever the source has smuggled into it. What is copied is the same picture, out

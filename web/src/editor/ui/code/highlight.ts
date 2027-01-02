@@ -1,3 +1,4 @@
+import type { Editor } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 
 import { readBy } from "@/ui/shown/code/read";
@@ -13,7 +14,8 @@ export const grammarOf = (node: Node) => readBy(node.attrs["language"], node.con
  * a page without code never asks for that file.
  */
 export const codeHighlight = (
-  load: () => Promise<Drawing> = async () => (await import("./colours")).codeColours(),
+  load: (editor: Editor) => Promise<Drawing> = async (editor) =>
+    (await import("./colours")).codeColours(editor),
 ) =>
   drawnLater("codeHighlight", {
     wanted: ({ doc }) => doc.children.some((node) => grammarOf(node) !== null),
