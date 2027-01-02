@@ -1,5 +1,6 @@
 import { type AnyExtension, type Editor, Extension } from "@tiptap/core";
 
+import type { KeptFolds } from "../flat/outlinePlugin";
 import { BlockSteps } from "./blocks/blockSteps";
 import { CaretBlockMark } from "./blocks/caretBlock";
 import { Frames } from "./blocks/frames";
@@ -83,6 +84,8 @@ export interface BlockUiOptions {
    * link, whatever its kind says.
    */
   links?: LinkShows | null;
+  /** Where the headings that this person has folded are kept. Without it, every one begins open. */
+  folds?: KeptFolds | null;
   /** The comments on the page. Without them no words stand out and none can be commented on. */
   comments?: TextComments | null;
   /** Whoever helps with the text. Without them nothing of it is offered. */

@@ -1,18 +1,33 @@
 import { type ReactNode, useState } from "react";
 
 import { BlockView } from "./block";
+import { LEVELS } from "./contents";
 import { ALONE, type Look } from "./looks";
 import type { BlockSources, ReadBlock } from "./sources";
 
-/** Where what is below the block at `at` ends: at the next block that is not deeper than it. */
+/** Whether what the block `fold` hides has ended at that block, by the rules of the editor (`editor/flat/outline.ts`). */
+function endsAt(fold: ReadBlock, { indent, content }: ReadBlock): boolean {
+  if (indent !== fold.indent) return indent < fold.indent;
+  if (fold.content.type !== "heading") return true;
+  return content.type === "heading" && LEVELS[content.level] <= LEVELS[fold.content.level];
+}
+
+/**
+ * Where what is below the block at `at` ends: below a toggle at the next block that is not deeper than it, and below a
+ * heading at the next one that is as large.
+ */
 function endBelow(blocks: readonly ReadBlock[], at: number, to: number): number {
-  const indent = blocks[at]?.indent ?? 0;
+  const fold = blocks[at];
   let end = at + 1;
-  while (end < to && (blocks[end]?.indent ?? 0) > indent) end += 1;
+  for (let block = blocks[end]; fold && block && end < to && !endsAt(fold, block); block = blocks[end]) {
+    end += 1;
+  }
   return end;
 }
 
-/** Which toggles the reader has folded, by their places in the text. Kept nowhere. */
+const FOLDS: readonly string[] = ["toggle", "heading"];
+
+/** Which toggles and headings the reader has folded, by their places in the text. Kept nowhere. */
 export function useFolds(blocks: readonly ReadBlock[]) {
   const [closed, setClosed] = useState<ReadonlySet<number>>(new Set());
   /** Folds the toggle at `at`, or unfolds it. */
@@ -41,7 +56,7 @@ export interface FoldedProps {
 }
 
 /**
- * Blocks from top to bottom, each toggle with the blocks below it in an element of their own that
+ * Blocks from top to bottom, each toggle and each heading with the blocks below it in an element of their own that
  * the reader folds and unfolds. The text is a flat list, in which what is deeper than a toggle and
  * follows it is below it.
  */
@@ -53,7 +68,7 @@ export function Folded({ from, to, ...text }: FoldedProps) {
     const at = next;
     const block = blocks[at];
     if (block === undefined) break;
-    next = block.content.type === "toggle" ? endBelow(blocks, at, to) : at + 1;
+    next = FOLDS.includes(block.content.type) ? endBelow(blocks, at, to) : at + 1;
     const isOpen = !folds.closed.has(at);
     const fold = next > at + 1 ? { isOpen, turn: () => folds.turn(at) } : undefined;
     rows.push(

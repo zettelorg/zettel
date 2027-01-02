@@ -61,7 +61,7 @@ function Check({ done }: { done: boolean }) {
 }
 
 /**
- * A toggle that a reader can fold, with the blocks below it. It is the reader's own, as it is each
+ * A toggle or a heading that a reader can fold, with the blocks below it. It is the reader's own, as it is each
  * person's own in the editor: nothing is stored, and every toggle begins open.
  */
 export interface Fold {
@@ -150,6 +150,7 @@ function TextRow({ content, indent, look, sources, fold }: TextRowProps) {
       <div className="rb-text" {...heading}>
         <InlineText text={content.text} sources={sources} />
       </div>
+      {level !== null && fold !== undefined && <Twist fold={fold} />}
     </div>
   );
 }
@@ -188,7 +189,7 @@ export interface BlockViewProps {
    * says that it is different in them (`"source"`).
    */
   first?: First;
-  /** For a toggle with blocks below it that the reader can fold. Without it, it is always open. */
+  /** For a toggle or a heading with blocks below it that the reader can fold. Without it, it is always open. */
   fold?: Fold | undefined;
 }
 

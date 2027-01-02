@@ -21,6 +21,7 @@ import type { Maker, Typing } from "./session/view";
 import "./session/session.css";
 import { useLed } from "./useLed";
 import type { BlockUiOptions, PageDirectory, TextComments, TextHelp } from "./ui";
+import { pageFolds } from "./ui/pageFolds";
 import { pageFiles } from "./ui/files/pageFiles";
 import type { LinkSource } from "./ui/shown/link/links";
 import { pageLinks } from "./ui/shown/link/pageLinks";
@@ -306,7 +307,14 @@ function Open({ session, workspace, page, level, mention, ...given }: OpenProps)
     () => session.view,
   );
   const around = useMemo(
-    () => ({ pages, comments, help, links: pageLinks(links), files: pageFiles(workspace, page) }),
+    () => ({
+      pages,
+      comments,
+      help,
+      links: pageLinks(links),
+      files: pageFiles(workspace, page),
+      folds: pageFolds(page),
+    }),
     [pages, comments, help, links, workspace, page],
   );
   const stopped = stoppedFor(view);

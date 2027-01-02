@@ -140,6 +140,27 @@
     color: var(--ink-muted);
   }
 
+  /* That of a heading stands behind its words, and is there when the pointer is, or when it hides something. */
+  .rb-blk[data-level] > .rb-text {
+    flex: 0 1 auto;
+  }
+
+  .rb-blk[data-level] > .rb-twist {
+    opacity: 0;
+    margin-block-start: 0.1em;
+  }
+
+  .rb-blk[data-level]:hover > .rb-twist,
+  .rb-blk[data-level] > .rb-twist:is(:focus-visible, [aria-expanded="false"]) {
+    opacity: 1;
+  }
+
+  @media (pointer: coarse) {
+    .rb-blk[data-level] > .rb-twist {
+      opacity: 1;
+    }
+  }
+
   /* A toggle that the reader can fold points down while it is open. */
   .rb-twist > svg {
     transition: rotate var(--dur-fast) var(--easing);
