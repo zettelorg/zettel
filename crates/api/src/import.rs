@@ -202,7 +202,8 @@ pub struct ImportReport {
     /// Labels with values, relations and what else pages cannot show yet, of the importable notes of Trilium. The server
     /// keeps them with the import, as the export has them, and nobody has to import anything again for them.
     pub kept_attributes: u32,
-    /// What the record of the import takes: every note as an export of Trilium describes it, without its content. It counts
+    /// What the record of the import takes: every note as an export of Trilium describes it, without its content, and what the
+    /// warnings about a note are about. It counts
     /// for the workspace until somebody deletes it, and is 0 then. Rounded up.
     pub record_mib: u32,
     pub by_type: Vec<TypeCount>,
@@ -364,6 +365,26 @@ pub enum UnlinkedChoice {
     Leave,
 }
 
+/// What the warnings of one kind about a note are about. It is there for `link_removed`, `missing_image`, `missing_attachment`,
+/// `comment_removed`, `link_unresolved` and `address_as_text`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct WarningDetails {
+    pub warning: ImportWarning,
+    /// At most 20, each of at most 200 characters. They come out of the file that was imported: show them as text, and never as
+    /// something that can be followed.
+    pub texts: Vec<WarningText>,
+    /// How many of those that `warnings` counts are not among the texts: there were too many, or nothing says what they are about.
+    pub more: u32,
+}
+
+/// An address, the name of a file or the beginning of a text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct WarningText {
+    pub text: String,
+    /// How often there is a reason for the warning with this one.
+    pub count: u32,
+}
+
 /// The place of an item in its import, from 0 on: parents before children, and siblings in their order.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
@@ -391,6 +412,9 @@ pub enum ImportedNote {
         title: String,
         /// The title of the note above it at this place; `null` at the top of the export.
         above: Option<String>,
+        /// What the warnings are about, as the analysis has found it. Empty once somebody has deleted the record of the import. Of
+        /// a very large import only the first few MiB are kept.
+        details: Vec<WarningDetails>,
     },
     /// The import is somebody else's. An admin sees that they import something, and not what.
     Private,

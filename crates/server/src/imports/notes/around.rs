@@ -62,7 +62,8 @@ impl<'a, R> Around<'a, R> {
                 None
             }
             EntryState::UnknownPacking | EntryState::Missing => {
-                self.tally.once(ImportWarning::MissingAttachment);
+                let name = entry.as_str();
+                self.tally.tell(ImportWarning::MissingAttachment, name, 1);
                 None
             }
         }
@@ -110,17 +111,19 @@ impl<R> Surroundings for Around<'_, R> {
                     .map(|leaf| leaf.title.as_str().to_owned());
                 match page.zip(title) {
                     Some((page, title)) => Leads::Page { page, title },
-                    None => self.nowhere(),
+                    None => self.nowhere(address),
                 }
             }
-            None => self.nowhere(),
+            None => self.nowhere(address),
         }
     }
 }
 
 impl<R> Around<'_, R> {
-    fn nowhere(&mut self) -> Leads {
-        self.tally.once(ImportWarning::LinkUnresolved);
+    fn nowhere(&mut self, address: Address<'_>) -> Leads {
+        let (Address::Relative(address) | Address::Name(address) | Address::Embedded(address)) =
+            address;
+        self.tally.tell(ImportWarning::LinkUnresolved, address, 1);
         Leads::Nowhere
     }
 }

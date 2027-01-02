@@ -9,9 +9,10 @@ mod index;
 mod json;
 mod note_type;
 mod raw;
+mod relations;
 mod stream;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::ops::Range;
 use std::sync::Arc;
@@ -24,6 +25,7 @@ use crate::warning::{ContentLoss, NoteWarning};
 pub use id::{AttachmentId, InvalidId, NoteId};
 pub(crate) use index::{AttachmentIndex, NoteIndex};
 pub use note_type::NoteType;
+pub(crate) use relations::Relations;
 pub(crate) use stream::Broken;
 
 /// Why `!!!meta.json` could not be understood as an export.
@@ -240,6 +242,15 @@ impl NoteTree {
         places: Range<usize>,
     ) -> Result<Vec<String>, Broken> {
         raw::read(from, self.notes.get(places).unwrap_or_default())
+    }
+
+    /// What these notes are to each other, from a second look at the metadata.
+    pub(crate) fn relations(
+        &self,
+        from: &mut dyn Read,
+        notes: &HashSet<NoteIndex>,
+    ) -> Result<Relations, Broken> {
+        relations::read(from, self, notes)
     }
 
     /// The Trilium version that wrote the export, if it says.

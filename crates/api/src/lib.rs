@@ -216,7 +216,7 @@ pub use import::{
     ImportItemState, ImportItems, ImportLeft, ImportList, ImportNeeds, ImportOutcome,
     ImportProblem, ImportReport, ImportRoom, ImportSkip, ImportSource, ImportStatus, ImportedNote,
     ItemOrdinal, ReportedLabels, SkipCount, StartImport, TagCandidate, TypeCount, UnlinkedChoice,
-    WarningCount, WarningTotal,
+    WarningCount, WarningDetails, WarningText, WarningTotal,
 };
 pub use import_warning::ImportWarning;
 pub use inbox::{

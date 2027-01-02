@@ -161,7 +161,7 @@ macro_rules! new_files_cte {
 const MARK_EXISTING: &str = concat!(
     existing_cte!(given!()),
     " UPDATE import_items n SET state = 'existing', page_id = found.page_id, files_charge = 0, unlinked_charge = 0,
-            warnings = '[]'
+            warnings = '[]', details = '[]'
         FROM found WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.ordinal = found.ordinal
       RETURNING n.ordinal"
 );

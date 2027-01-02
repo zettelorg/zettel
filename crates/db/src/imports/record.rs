@@ -1,5 +1,5 @@
 //! What is kept of an export with its import: each note as Trilium describes it, with the labels, relations and all
-//! else that a page cannot show yet. It counts for the workspace until somebody deletes it.
+//! else that a page cannot show yet, and what the warnings of the report are about. It counts for the workspace until somebody deletes it.
 //!
 //! The small part of the record stays for good: which note became which page. So another import of the same export
 //! finds the pages all the same, and brings this along again.
@@ -70,10 +70,10 @@ impl Db {
     /// Fails if a query fails.
     pub async fn clear_import_record(&self, job: &ImportJob) -> Result<Progress, DbError> {
         let cleared = sqlx::query(
-            "UPDATE import_items SET raw = NULL
+            "UPDATE import_items SET raw = NULL, details = '[]'
               WHERE workspace_id = $1 AND import_id = $2 AND ordinal = ANY(ARRAY(
                 SELECT ordinal FROM import_items
-                 WHERE workspace_id = $1 AND import_id = $2 AND raw IS NOT NULL LIMIT $3))",
+                 WHERE workspace_id = $1 AND import_id = $2 AND (raw IS NOT NULL OR details <> '[]') LIMIT $3))",
         );
         let cleared = cleared.bind(job.workspace.0).bind(job.import.0);
         let cleared = cleared.bind(AT_ONCE).execute(&self.pool).await?;

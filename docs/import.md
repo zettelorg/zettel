@@ -24,6 +24,24 @@ in it has another place or name.
 - **By the API**, with a session: `POST /api/workspaces/{workspace_id}/imports?name=…` takes the bytes, `GET …/imports/{import_id}` has the report
   once the import is `ready`, and `POST …/imports/{import_id}/start` begins. No API token gets at imports.
 
+### What the report says
+
+Before you start, and once it is done, the report says what does not come along as it was, each with how often and in how many notes. Each line opens to
+those notes. For a link or a picture that leads nowhere, an address that is not safe or became text, a file that is missing and a comment
+that no reader has seen, each note also shows what it was: the address, the name or the first words. `ztl imports list-items <IMPORT> --warning link_removed`
+and `GET …/imports/{import_id}/items?warning=link_removed` say the same, in `details`.
+
+- It is the text as it was in the file, cut after 200 characters, and never a link that you can press.
+- A note has up to 20 of them for each line, and says how many more there are. An import keeps up to 4 MiB of them in all: for the notes after that
+  the report still counts, and no longer shows what it was.
+- Only whoever has uploaded the file sees them. An admin who looks at the import of somebody else sees numbers, no notes and none of this.
+- They go with **Delete what is kept** once the import is over, or `ztl imports delete-record <IMPORT>`.
+
+What shows nothing in the note either is no loss, and the report is silent about it: the icon in a link, an `<img>` without an address and without words, and
+a link that leads to the top of its own note (`#`, `#/`).
+
+### Where it goes
+
 Everything goes under one new page, in the place that you choose. It takes `edit` there. The import runs on the server: you can close the
 window, and a server that starts again goes on with it. If you stop it, the pages that are there stay.
 
@@ -102,6 +120,20 @@ may see it for the first time. Without a `?>` it ends before the next tag of the
 code that is marked as such it stays a part of that.
 
 **Words that only look like a tag**, such as `if a <b and c`, stay as they were typed. A browser hides everything up to the next `>`.
+
+### Relation maps
+
+A relation map becomes a page with a diagram and a list. The diagram has a box for each note on the map and an arrow for each relation between two of
+them, with its name, as the map of Trilium has them. The list has a link to the page of each note, because a box of a diagram leads nowhere.
+
+- Where the notes stood is not kept: the diagram is laid out anew.
+- Relations that Trilium makes of links by itself (`internalLink`, `imageLink`, `includeNoteLink` and `relationMapLink`) are not drawn, and two
+  relations of one name from one note to the same other one are one arrow.
+- The export has no title of a note that is not in it or was deleted since. Such notes are left out, and the report says how many.
+- With more than 200 notes or 400 arrows nobody could read the diagram. There is the list alone then.
+- A map that cannot be read, or that is larger than 256 KiB, is a page with its file.
+
+**Note maps** still stay out: they have nothing of their own, and draw what is around a note.
 
 ### Images
 

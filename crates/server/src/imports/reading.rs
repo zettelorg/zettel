@@ -78,6 +78,7 @@ fn read<R: Read + Seek>(
                 shows: Vec::new(),
                 copies: Vec::new(),
                 warnings: tally.counts(),
+                details: tally.details(),
                 needs: extras.properties.needs(),
             };
             return Ok((note, 0));
@@ -104,6 +105,7 @@ fn read<R: Read + Seek>(
         copies,
         files: files.iter().map(|file| session.size(file)).collect(),
         warnings: tally.counts(),
+        details: tally.details(),
         needs: needs.unwrap_or_default(),
     };
     Ok((note, compared))

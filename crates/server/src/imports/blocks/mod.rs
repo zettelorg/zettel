@@ -332,7 +332,7 @@ impl Page<'_> {
                     self.stored_image(id, image, &name, depth);
                 }
                 Err(_damaged) => {
-                    self.tally.once(ImportWarning::MissingImage);
+                    self.tally.tell(ImportWarning::MissingImage, &image.alt, 1);
                     self.words(&image.alt, depth);
                 }
             },

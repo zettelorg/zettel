@@ -70,7 +70,7 @@ async fn a_later_import_adds_what_an_earlier_one_has_skipped() -> Result<()> {
         let notes = TriliumNote::text("sockets00000", "Sockets", html).child(client);
         export(&[notes])
     };
-    let skipped = TriliumNote::other("client000000", "Client", "relationMap");
+    let skipped = TriliumNote::other("client000000", "Client", "noteMap");
     let (first, report) = stage.ready(member, notes(skipped)?).await?;
     assert_eq!((report.importable, report.skipped), (1, 1));
     let parent = stage.pages.team.top();

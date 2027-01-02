@@ -136,7 +136,12 @@ export const leftPages = (made: number, record_mib = report.record_mib): ImportL
   record_mib,
 });
 
-export const titled = (title: string): ImportedNote => ({ is: "shown", title, above: null });
+export const titled = (title: string): ImportedNote => ({
+  is: "shown",
+  title,
+  above: null,
+  details: [],
+});
 
 export const skipped = (n: number, changes: Partial<ImportItem> = {}): ImportItem => ({
   ordinal: n,
@@ -157,7 +162,11 @@ export function importServer(imports: readonly Import[] = [], items: readonly Im
     [`GET ${W}/imports/{import_id}/items`]: ({ query }): ImportItems => {
       const after = query["after"] === undefined ? -1 : Number(query["after"]);
       const rest = items.filter(
-        ({ ordinal, state }) => state.is === query["state"] && ordinal > after,
+        ({ ordinal, state, warnings }) =>
+          ordinal > after &&
+          (query["state"] === undefined || state.is === query["state"]) &&
+          (query["warning"] === undefined ||
+            warnings.some(({ warning }) => warning === query["warning"])),
       );
       const part = rest.slice(0, 2);
       return {

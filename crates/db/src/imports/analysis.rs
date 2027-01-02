@@ -11,7 +11,7 @@ use anyhow::anyhow;
 use sqlx::FromRow;
 use zettel_api::{
     ImportItemFilter, ImportReport, ImportSkip, ImportWarning, ItemOrdinal, PageId, WarningCount,
-    WarningTotal,
+    WarningText, WarningTotal,
 };
 
 use super::{ImportJob, Need, Progress};
@@ -58,6 +58,12 @@ pub struct UnreadNote {
     pub warnings: Vec<WarningCount>,
 }
 
+/// What the warnings about a note are about, a few texts for each.
+pub type NoteDetails = Vec<(ImportWarning, Vec<WarningText>)>;
+
+/// How many bytes of these are kept of one import. That is a few words about each note of a large one.
+const MOST_DETAILS: i64 = 4 << 20;
+
 /// What was found in the content of a note.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadNote {
@@ -72,6 +78,7 @@ pub struct ReadNote {
     pub copies: Vec<String>,
     /// All that there is to say about the note.
     pub warnings: Vec<WarningCount>,
+    pub details: NoteDetails,
     /// The properties of the workspace that its page names.
     pub needs: Vec<Need>,
 }
@@ -317,12 +324,21 @@ impl Db {
         let warnings: Vec<String> = warnings.collect::<Result<_, _>>()?;
         let needs = notes.iter().map(|note| json(&note.needs));
         let needs: Vec<String> = needs.collect::<Result<_, _>>()?;
+        let details = notes.iter().map(|note| json(&note.details));
+        let details: Vec<String> = details.collect::<Result<_, _>>()?;
+        let weight = details.iter().filter(|it| *it != "[]").map(String::len);
+        let weight: i64 = decode(weight.sum::<usize>())?;
         // Whoever cancels it waits, as above.
         let stored = sqlx::query_scalar::<_, i64>(
             "WITH import AS (
-               UPDATE imports i SET tries = 0 FROM workspaces w
+               UPDATE imports i SET tries = 0, details_bytes = i.details_bytes + $12 FROM workspaces w
                 WHERE i.workspace_id = $1 AND i.id = $2 AND i.status = 'analysing' AND i.taken_by = $8
-                  AND w.id = i.workspace_id AND w.deleted_at IS NULL RETURNING 1
+                  AND w.id = i.workspace_id AND w.deleted_at IS NULL RETURNING i.details_bytes - $12 AS before
+             ), r AS (
+               SELECT *, sum(CASE details WHEN '[]' THEN 0 ELSE octet_length(details) END) OVER (ORDER BY ordinal) AS so_far
+                 FROM unnest($3::integer[], $4::boolean[], $5::text[], $6::text[], $7::text[], $9::text[],
+                             $10::text[], $11::text[])
+                        AS r (ordinal, is_hopeless, files, shows, warnings, copies, needs, details)
              ), stored AS (
                UPDATE import_items n
                   SET is_read = TRUE, is_hopeless = r.is_hopeless, warnings = r.warnings::jsonb, needs = r.needs::jsonb,
@@ -330,17 +346,17 @@ impl Db {
                                         FROM jsonb_array_elements_text(r.files::jsonb) AS size),
                       file_count = jsonb_array_length(r.files::jsonb),
                       shows = ARRAY(SELECT jsonb_array_elements_text(r.shows::jsonb)),
-                      copies = ARRAY(SELECT jsonb_array_elements_text(r.copies::jsonb))
-                 FROM import, unnest($3::integer[], $4::boolean[], $5::text[], $6::text[], $7::text[], $9::text[],
-                                     $10::text[])
-                        AS r (ordinal, is_hopeless, files, shows, warnings, copies, needs)
+                      copies = ARRAY(SELECT jsonb_array_elements_text(r.copies::jsonb)),
+                      details = CASE WHEN import.before + r.so_far <= $13 THEN r.details::jsonb ELSE '[]' END
+                 FROM import, r
                 WHERE n.workspace_id = $1 AND n.import_id = $2 AND n.ordinal = r.ordinal
              ) SELECT count(*) FROM import",
         );
         let stored = stored.bind(job.workspace.0).bind(job.import.0);
         let stored = stored.bind(ordinals).bind(hopeless).bind(files).bind(shows);
         let stored = stored.bind(warnings).bind(job.taken_by).bind(copies);
-        let stored = stored.bind(needs);
+        let stored = stored.bind(needs).bind(details).bind(weight);
+        let stored = stored.bind(MOST_DETAILS);
         Ok(match stored.fetch_one(&self.pool).await? {
             0 => Progress::Over,
             _one => Progress::Stored,
@@ -419,12 +435,15 @@ impl Db {
         }
         report.warnings = totals.into_values().collect();
         let ready = sqlx::query(
-            "UPDATE imports SET status = 'ready', report = $3::jsonb, ready_at = now()
+            "UPDATE imports SET status = 'ready', report = $3::jsonb, ready_at = now(),
+                    record_bytes = record_bytes
+                      + CASE details_bytes WHEN 0 THEN 0 ELSE storage_charge(least(details_bytes, $5)) END
               WHERE workspace_id = $1 AND id = $2 AND status = 'analysing' AND taken_by = $4
                 AND EXISTS (SELECT 1 FROM workspaces WHERE id = $1 AND deleted_at IS NULL)",
         );
         let ready = ready.bind(job.workspace.0).bind(job.import.0);
         let ready = ready.bind(json(&report)?).bind(job.taken_by);
+        let ready = ready.bind(MOST_DETAILS);
         Ok(Progress::of(statement(ready.execute(&self.pool)).await?))
     }
 

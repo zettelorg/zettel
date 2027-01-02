@@ -83,8 +83,8 @@ pub use files::{
     Filled, NoSuchFile, WithFiles, file_block, file_line, fill, names_files, uploaded,
 };
 pub use foreign::{
-    Address, Changed, Dialect, Foreign, Glance, Leads, Surroundings, glance, picture_width,
-    read_foreign, read_foreign_line, weigh_foreign,
+    Address, Changed, Changes, Dialect, Foreign, Glance, Leads, Surroundings, Told, glance,
+    picture_width, read_foreign, read_foreign_line, weigh_foreign,
 };
 pub use masked::Masked;
 pub use names::{Names, NamesFingerprint, Places, RelativeAddress};

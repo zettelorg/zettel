@@ -248,7 +248,10 @@ impl Converter<'_> {
                 let label = shorten(address);
                 lost(None, Some(UnresolvedReason::NotInExport), &label)
             }
-            Address::SamePage => lost(Some(Warning::AnchorLost), None, ""),
+            Address::SamePage(anchor) => {
+                let warning = (anchor == Anchor::Inside).then_some(Warning::AnchorLost);
+                lost(warning, None, "")
+            }
             Address::MissingAttachment => {
                 let missing = Warning::MissingAttachment {
                     address: shorten(address),
