@@ -94,6 +94,7 @@ fn read(dom: &Dom, most: usize) -> Result<PageHead, NoHead> {
             }
             "div" if dom.has_class(id, "page-header-icon") => {
                 let sign = text(dom, id);
+                taken.add(sign.len())?;
                 head.icon = Some(sign).filter(|sign| !sign.is_empty());
             }
             "table" if dom.has_class(id, "properties") => {
@@ -467,5 +468,16 @@ mod tests {
             value.text
         );
         assert!(value.text.starts_with("op "), "{}", value.text);
+    }
+
+    #[test]
+    fn the_text_of_an_icon_is_counted_as_memory() {
+        let sign = "x".repeat(200_000);
+        let html = format!(
+            "<article><header><div class=\"page-header-icon\">{sign}</div></header></article>"
+        );
+        let head = page_head(&html, 1 << 30).ok().unwrap();
+        assert_eq!(head.icon.map(|icon| icon.len()), Some(sign.len()));
+        assert!(head.bytes >= sign.len(), "{}", head.bytes);
     }
 }
