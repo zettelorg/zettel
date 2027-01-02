@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use zettel_api::{AiTurnId, AiTurnState, ApiErrorCode};
 use zettel_db::assistant::{AskedTurn, Begins};
 
-use super::asked::{Asking, question};
+use super::asked::{Asking, question, talk};
 use crate::support::refused_as;
 
 #[tokio::test]
@@ -26,10 +26,18 @@ async fn a_question_that_nobody_answers_ends_when_its_person_asks_the_next() -> 
     let here = |turn| turn == first;
     let busy = t.db.begin_ai_turn(&t.member, asked, begins(&here)).await;
     assert_eq!(refused_as(busy), Some(ApiErrorCode::Conflict));
-    // What another person asks has nothing to do with it.
     assert_eq!(t.turns().await?[0].state, AiTurnState::Running);
 
+    // What another person asks has nothing to do with it, also at a server that answers nothing.
     let nobody = |_turn| false;
+    let of_owner = AskedTurn {
+        conversation: talk(&t.db, &t.owner, "Deposits").await?,
+        ..asked
+    };
+    let theirs = t.db.begin_ai_turn(&t.owner, of_owner, begins(&nobody));
+    assert!(theirs.await?.is_ok());
+    assert_eq!(t.turns().await?[0].state, AiTurnState::Running);
+
     let next = begins(&nobody);
     let begun = t.db.begin_ai_turn(&t.member, asked, next).await?;
     assert_eq!(begun.ok().context("not begun")?.id(), next.id);
