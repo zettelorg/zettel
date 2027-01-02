@@ -3,10 +3,12 @@
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
 use zettel_api::{
-    AccessLevel, ChangeView, ColumnAndPlace, ListPlace, NewColumn, NewRow, NewView, PageId,
-    PropertyId, RowDraft, RowMove, SearchRows, ViewId,
+    AccessLevel, ChangeView, ColumnAndPlace, ListPlace, NewColumn, NewRow, NewView, PageId, PartOf,
+    PropertyId, PublicLinkSecret, PublicReach, RowDraft, RowMove, SearchRows, ViewId,
 };
-use zettel_db::Scope;
+use zettel_db::rows::VisitedRows;
+use zettel_db::{Scope, SecretHash};
+use zettel_test_support::fixtures::{Databases, PublicLinks};
 
 use super::Round;
 use super::filled::Filled;
@@ -16,6 +18,10 @@ const REGISTER: &str = "SELECT register::text FROM base WHERE $1 = ''";
 const ENTRY: &str = "SELECT id::text FROM entry WHERE n = $1::int";
 const NOTE: &str = "SELECT note::text FROM base WHERE $1 = ''";
 const LEVEL: &str = "SELECT level::text FROM base WHERE $1 = ''";
+const SIZE: &str = "SELECT size::text FROM base WHERE $1 = ''";
+const OF: &str = "SELECT of::text FROM base WHERE $1 = ''";
+const WHO: &str = "SELECT who::text FROM base WHERE $1 = ''";
+const TAGS: &str = "SELECT tags::text FROM here WHERE $1 = ''";
 
 async fn register(filled: &Filled) -> Result<PageId> {
     let found = filled.id(REGISTER, "").await?;
@@ -100,6 +106,61 @@ pub(super) async fn reads(
             .ask((who, "lines of a file"), db.next_rows_to_save(&mut file))
             .await?;
     }
+    Ok(())
+}
+
+/// What somebody with a public link of the database reads, which shows its values.
+pub(super) async fn visits(round: &mut Round, filled: &Filled) -> Result<()> {
+    let (db, who) = (round.db().clone(), "a visitor of a database");
+    let (a, register) = (&filled.world.a, register(filled).await?);
+    let [note, level, size, of, people] = [NOTE, LEVEL, SIZE, OF, WHO];
+    let id = async |sql| Ok::<_, anyhow::Error>(filled.id(sql, "").await?.context("there is one")?);
+    let setup = json!({
+        "layout": "table", "fits": "all",
+        "filters": [
+            { "property": id(note).await?, "is": "contains", "value": "7" },
+            { "field": "title", "is": "lacks", "value": "9" },
+            { "property": id(of).await?, "is": "none_of", "value": [filled.sheet(7)?] },
+            { "property": id(TAGS).await?, "is": "none_of", "value": [filled.label(1)?] },
+        ],
+        "sorts": [{ "property": id(size).await?, "direction": "descending" }, { "field": "title" }],
+    });
+    let databases = Databases::new(&filled.test_db, a);
+    let filtered = databases
+        .view(register, "Some", &serde_json::from_value(setup)?)
+        .await?;
+    let board = |by| json!({ "layout": "board", "fits": "all", "group_by": by });
+    let by_level = serde_json::from_value(board(id(level).await?))?;
+    let by_level = databases.view(register, "By level", &by_level).await?;
+    let by_people = serde_json::from_value(board(id(people).await?))?;
+    let by_people = databases.view(register, "By people", &by_people).await?;
+    let links = PublicLinks::new(&filled.test_db, a);
+    let link = links.publish(register, &a.owner, PublicReach::PageBelowAndValues);
+    let secret = SecretHash::of(&PublicLinkSecret::try_from(link.await?)?);
+    let visitor = round.ask((who, "a link"), db.visitor(&secret)).await?;
+    let visitor = visitor.context("it is good")?;
+    round
+        .ask((who, "its views"), db.visited_database(&visitor, register))
+        .await?;
+    for (what, view) in [
+        ("rows", filtered),
+        ("a board", by_level),
+        ("a board of people", by_people),
+    ] {
+        let asked = VisitedRows {
+            view,
+            group: None,
+            today: None,
+            part: PartOf::default(),
+        };
+        let rows = db.visited_rows(&visitor, register, &asked);
+        let rows = round.ask((who, what), rows).await?;
+        assert!(rows.is_some_and(|rows| !rows.items.is_empty()), "{what}");
+    }
+    let row = entry(filled, "9").await?;
+    round
+        .ask((who, "a row"), db.visited_values(&visitor, row, register))
+        .await?;
     Ok(())
 }
 

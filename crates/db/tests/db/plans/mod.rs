@@ -131,6 +131,7 @@ async fn everything(plans: Plans) -> Result<(BTreeMap<Asked, Work>, BTreeSet<Str
         databases::reads(&mut round, &filled, (*who, scope)).await?;
     }
     asked::visits(&mut round, &filled).await?;
+    databases::visits(&mut round, &filled).await?;
     parts::of_the_server(&mut round, &filled).await?;
     let callers: Vec<_> = readers
         .iter()

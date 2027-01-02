@@ -9,9 +9,10 @@ use zettel_api::{IdText, Property, PropertyKind, SaidPerson, TagId, TagName};
 use super::row_test::{Subject, Things};
 use super::setup::{Reading, Resolver, about, wrong};
 use crate::access::{pages_seen, people_by_words};
-use crate::properties::{knows_all, option_called};
+use crate::properties::option_called;
+use crate::public::{Visitor, as_visitor, visited_cte};
 use crate::tags::{known_tags, tags_meant};
-use crate::{DbError, PersonSaid, Refusal};
+use crate::{DbError, PersonSaid, Refusal, Scope};
 
 impl Refusal {
     const UNKNOWN_HERE: Self = wrong("you can see nothing here that is called so");
@@ -37,6 +38,30 @@ impl KnownThings {
                 .collect(),
             ..Self::default()
         }
+    }
+
+    /// For somebody with a public link: whatever of it is there, whether or not the link shows it. See
+    /// [`Reader::Visitor`](super::setup::Reader).
+    pub(super) async fn visited(
+        conn: &mut PgConnection,
+        visitor: &Visitor,
+        wanted: Wanted,
+    ) -> Result<Self, DbError> {
+        let mut things = Self {
+            pages: wanted.pages,
+            ..Self::default()
+        };
+        if !wanted.tags.is_empty() {
+            let sql = concat!(
+                visited_cte!(),
+                " SELECT o.id FROM link JOIN property_options o ON link.has_values AND o.workspace_id = $1 AND o.id = ANY($7)"
+            );
+            let tags: Vec<Uuid> = wanted.tags.into_iter().collect();
+            let found = as_visitor::<(Uuid,)>(sql, visitor).bind(tags);
+            let found = found.fetch_all(conn).await?;
+            things.tags = found.into_iter().map(|(id,)| id).collect();
+        }
+        Ok(things)
     }
 }
 
@@ -92,25 +117,26 @@ impl Resolver<'_> {
     pub(super) async fn look_up(
         &mut self,
         conn: &mut PgConnection,
+        scope: &Scope,
         wanted: Wanted,
     ) -> Result<(), DbError> {
         // One for `filters` and one for `filter_groups`, at most.
         for (field, people) in wanted.people {
             let (words, people): (Vec<String>, Vec<SaidPerson>) = people.into_iter().unzip();
             let said = (people.as_slice(), PersonSaid::Value(field));
-            let ids = people_by_words(&mut *conn, self.scope, said).await?;
+            let ids = people_by_words(&mut *conn, scope, said).await?;
             let ids = ids.into_iter().map(|person| person.0);
             self.things.people.extend(words.into_iter().zip(ids));
         }
         let (words, names): (Vec<String>, Vec<TagName>) = wanted.tags_called.into_iter().unzip();
-        let called = tags_meant(&mut *conn, self.scope, &names).await?;
+        let called = tags_meant(&mut *conn, scope, &names).await?;
         self.things.tags_called = words.into_iter().zip(called).collect();
         if !wanted.tags.is_empty() {
             let ids: Vec<Uuid> = wanted.tags.into_iter().collect();
-            self.things.tags = known_tags(&mut *conn, self.scope, &ids).await?;
+            self.things.tags = known_tags(&mut *conn, scope, &ids).await?;
         }
         let pages: Vec<Uuid> = wanted.pages.into_iter().collect();
-        let seen = pages_seen(conn, self.scope, &pages).await?;
+        let seen = pages_seen(conn, scope, &pages).await?;
         self.things.pages = seen.into_keys().collect();
         Ok(())
     }
@@ -150,10 +176,10 @@ impl Resolver<'_> {
             match (id, how) {
                 _ if is_me(word) => things.me = true,
                 // Whoever is told of nobody cannot ask about somebody either, or say an id to see whether it fits.
-                (Some(_), Reading::Said(field)) if !self.scope.names_people() => {
+                (Some(_), Reading::Said(field)) if !self.reader.names_people() => {
                     return Err(Refusal::NO_PEOPLE_BY_NAME.in_field(field).into());
                 }
-                (Some(_), Reading::Stored) if !self.scope.names_people() => hides = true,
+                (Some(_), Reading::Stored) if !self.reader.names_people() => hides = true,
                 (Some(id), _) => {
                     things.ids.insert(id);
                 }
@@ -187,7 +213,7 @@ impl Resolver<'_> {
         let called: BTreeSet<Uuid> = called.map(|tag| tag.0).collect();
         let is_known = |id: &Uuid| self.things.tags.contains(id) || called.contains(id);
         // Whoever knows every tag sees that one is gone. For everybody else it may be there.
-        let hides = !ids.iter().all(is_known) && !knows_all(self.scope);
+        let hides = !ids.iter().all(is_known) && !self.reader.knows_all();
         those_known(ids, is_known, (hides, how))
     }
 

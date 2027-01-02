@@ -33,6 +33,9 @@ export type ReadCell = TableCell | PublicTableCell;
  */
 export type Leaving = "plain" | "marked" | "refused";
 
+/** What stands for one page as it is read, by which the player that its reader has asked for is found (`players.ts`). */
+export type Playing = object;
+
 /** A page as the reader may see it. */
 export interface LinkedPage {
   /** Empty for a page without a title. */
@@ -61,6 +64,11 @@ export interface BlockSources {
   file: (id: FileId, disposition: FileDisposition) => string | null;
   /** How a link to this address, which is one of the web, is drawn. */
   leaving: (href: string) => Leaving;
+  /**
+   * The page that the blocks are on, where a link can be given as the player of another site: that is a page of a public
+   * link. Anywhere else such a link is a link.
+   */
+  playing?: Playing;
 }
 
 /** For blocks that are drawn where nothing is known of pages, people and files. */

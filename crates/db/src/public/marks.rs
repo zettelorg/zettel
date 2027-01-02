@@ -22,17 +22,8 @@ use zettel_api::{AccessListId, PageId, PublicReach, WorkspaceId};
 use crate::write::WorkspaceTx;
 use crate::{DbError, PageSet, WorkspaceSignal};
 
-/// What a link shows, by whether the pages below its page are among it.
-pub(super) fn reach_with(has_below: bool) -> PublicReach {
-    if has_below {
-        PublicReach::PageAndBelow
-    } else {
-        PublicReach::Page
-    }
-}
-
 /// What to announce when a link on each of these pages comes, goes, or shows more or less than before: the page
-/// itself, and with [`PublicReach::PageAndBelow`] the pages below it down to those that are restricted. Pages in the
+/// itself, and with any other reach than [`PublicReach::Page`] the pages below it down to those that are restricted. Pages in the
 /// trash are not among them: nobody is told that one of those is public.
 ///
 /// This is `shows_page_cte!` the other way round, from the link down. `tests/db/public/told.rs` compares the two.
@@ -45,10 +36,7 @@ pub(crate) async fn marks_changed(
         return Ok(Vec::new());
     }
     let pages: Vec<Uuid> = links.iter().map(|(page, _)| page.0).collect();
-    let below: Vec<bool> = links
-        .iter()
-        .map(|(_, reach)| *reach == PublicReach::PageAndBelow)
-        .collect();
+    let below: Vec<bool> = links.iter().map(|(_, reach)| reach.has_below()).collect();
     let marked: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "WITH RECURSIVE marked AS (
            SELECT p.id, p.access_list_id, l.has_below

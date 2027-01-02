@@ -1,6 +1,5 @@
 import { hasTabs } from "@/lib/desktop";
-
-import { type EmbedKind, type Referrer, SITES } from "./sites";
+import { type EmbedKind, type Referrer, SITES } from "@/lib/embeds/sites";
 
 /** How the reader got the app: in the desktop app, or in a browser over https or on the machine itself, or not. */
 export type Served = "app" | "secure" | "plain";

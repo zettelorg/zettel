@@ -1,25 +1,31 @@
 import { routeUrl } from "@/api/route";
-import type { FileId, PublicLinkSecret, PublicPage } from "@/api/types";
-import type { BlockSources } from "@/features/blocks";
+import type { FileId, PublicBlock, PublicLinkSecret, PublicPage } from "@/api/types";
+import type { BlockSources, Playing } from "@/features/blocks";
 
 import { hrefOf, leavingOf } from "./address";
 
-/** The pictures of what its links lead to, which came with the page: files of this server. */
-function previewPictures({ blocks }: PublicPage): FileId[] {
-  return blocks.flatMap(({ content }) => {
-    const picture = content.type === "link_preview" ? content.shown.picture : null;
-    return picture ? [picture] : [];
-  });
+/** The picture of what a block leads to, if it is a link that has one. */
+function pictureOf({ content }: PublicBlock): FileId | null {
+  if (content.type === "link_preview") return content.shown.picture;
+  return content.type === "embed" ? content.picture : null;
 }
+
+/** The pictures of what its links lead to, which came with the page: files of this server. */
+const linkPictures = ({ blocks }: PublicPage): FileId[] =>
+  blocks.flatMap((block) => pictureOf(block) ?? []);
 
 /**
  * What the blocks of a page are drawn with for a visitor: only what came with the page. A linked
  * page has a title and an address if the link shows it, a file can be fetched if the text has it,
  * and a person is a name. Nothing is asked of the server to draw the text.
  */
-export function sourcesOf(secret: PublicLinkSecret, shown: PublicPage): BlockSources {
+export function sourcesOf(
+  secret: PublicLinkSecret,
+  shown: PublicPage,
+  playing: Playing,
+): BlockSources {
   const linked = new Map(shown.linked.map((page) => [page.page_id, page]));
-  const files = new Set([...shown.files.map(({ id }) => id), ...previewPictures(shown)]);
+  const files = new Set([...shown.files.map(({ id }) => id), ...linkPictures(shown)]);
   const { page_id } = shown.page;
   return {
     page: (id) => {
@@ -39,5 +45,6 @@ export function sourcesOf(secret: PublicLinkSecret, shown: PublicPage): BlockSou
           }).url
         : null,
     leaving: (href) => leavingOf(href, window.location.origin),
+    playing,
   };
 }

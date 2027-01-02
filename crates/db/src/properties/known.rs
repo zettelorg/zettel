@@ -11,6 +11,7 @@ use zettel_api::{
 
 use crate::access::{as_reader, goes_everywhere, readable_cte};
 use crate::codec::decode;
+use crate::public::{Visitor, as_visitor, shown_cte};
 use crate::{DbError, KnownTo, Named, Refusal, Scope};
 
 impl Refusal {
@@ -123,6 +124,26 @@ const HERE: &str = properties!(concat!(
     knows_all!(),
     ") AS all_of GROUP BY id"
 ));
+
+/// The columns of the database `$7` for somebody with a public link that shows values, and the database too. Where a property is at
+/// home and where a relation leads is nothing to them.
+const VISITED: &str = concat!(
+    shown_cte!("ARRAY[$7::uuid]"),
+    "SELECT t.id, t.name, folded(t.name) AS folded, t.type, t.role, NULL::uuid AS database_id, 1 AS part,
+            TRUE AS everywhere, '{}'::uuid[] AS on_pages, FALSE AS home_is_readable, FALSE AS knows_all, NULL::uuid AS points_at,
+            o.ids AS option_ids, o.names AS option_names, o.colors AS option_colors, o.positions AS option_positions
+       FROM shown JOIN link ON link.has_values
+       JOIN database_columns c ON c.workspace_id = $1 AND c.database_id = shown.id
+       JOIN properties t ON t.workspace_id = $1 AND t.id = c.property_id AND t.deleted_at IS NULL
+       LEFT JOIN LATERAL (
+         SELECT array_agg(o.id ORDER BY o.position, o.id) AS ids, array_agg(o.name ORDER BY o.position, o.id) AS names,
+                array_agg(o.color ORDER BY o.position, o.id) AS colors,
+                array_agg(o.position ORDER BY o.position, o.id) AS positions
+           FROM property_options o
+          WHERE o.workspace_id = $1 AND o.property_id = t.id AND t.role IS NULL
+       ) o ON TRUE
+      ORDER BY c.position COLLATE \"C\", lower(t.name), t.id"
+);
 
 #[derive(FromRow)]
 struct PropertyRow {
@@ -316,6 +337,16 @@ impl KnownProperties {
             .bind(crate::codec::uuids(here.pages))
             .bind(here.and_others)
             .bind(super::store::taker(scope));
+        Self::read(rows.fetch_all(conn).await?)
+    }
+
+    /// The columns of a database that a public link shows, none for any other page and for a link that shows no values.
+    pub(crate) async fn visited(
+        conn: impl PgExecutor<'_>,
+        visitor: &Visitor,
+        database: PageId,
+    ) -> Result<Self, DbError> {
+        let rows = as_visitor::<PropertyRow>(VISITED, visitor).bind(database.0);
         Self::read(rows.fetch_all(conn).await?)
     }
 

@@ -12,16 +12,28 @@ use crate::previews::life::link_key;
 use crate::{Db, DbError};
 
 /// Whether the settled text `$t` (a row of `page_projection`) has a block that shows the link of `$v` (a row of
-/// `link_previews`) as a preview: SQL that is true or false. Such a block has a line that is that link and
-/// nothing else, so one piece of it under the link says it all. A link in a line, or one that is shown as a
-/// player, has no card and so no picture for a visitor. A text that shows a link has it, so such a preview is
-/// there by `shown_preview!` as well.
+/// `link_previews`) as a preview, or as the player that it leads to: SQL that is true or false. Such a block has a line that is that
+/// link and nothing else, so one piece of it under the link says it all. A link in a line has no card and so no picture for a
+/// visitor. A text that shows a link has it, so such a preview is there by `shown_preview!` as well.
 macro_rules! shows_preview {
     ($t:literal, $v:literal) => {
         concat!(
+            "(",
+            $crate::public::previews::shows_as!($t, "'link_preview'", $v),
+            " OR ",
+            $crate::public::previews::shows_as!($t, "'embed'", $v),
+            ")"
+        )
+    };
+}
+macro_rules! shows_as {
+    ($t:literal, $kind:literal, $v:literal) => {
+        concat!(
             $t,
             ".blocks @> jsonb_build_array(jsonb_build_object('content', ",
-            "jsonb_build_object('type', 'link_preview', 'text', jsonb_build_array(",
+            "jsonb_build_object('type', ",
+            $kind,
+            ", 'text', jsonb_build_array(",
             "jsonb_build_object('marks', jsonb_build_array(",
             "jsonb_build_object('type', 'link', 'href', ",
             $v,
@@ -29,7 +41,7 @@ macro_rules! shows_preview {
         )
     };
 }
-pub(super) use shows_preview;
+pub(super) use {shows_as, shows_preview};
 
 impl Db {
     /// What was found behind those of `links` that the settled text of the page shows as previews, for the ones

@@ -104,6 +104,7 @@ mod property;
 mod property_option;
 mod public;
 mod public_change;
+mod public_values;
 mod row_changes;
 mod rows;
 mod said_person;
@@ -278,15 +279,18 @@ pub use property_option::{
 };
 pub use public::{
     CreatedPublicLink, PagePublicLinks, PublicAbove, PublicBlock, PublicConsent, PublicContent,
-    PublicInline, PublicLink, PublicLinkAddress, PublicLinkEnding, PublicLinkName, PublicLinkPage,
-    PublicLinkPreview, PublicLinkSettings, PublicLinkStanding, PublicLinksAllowed,
-    PublicLinksSwitch, PublicMark, PublicPage, PublicPageList, PublicPageRef, PublicReach,
-    PublicTableCell, PublicTableRow, SetPublicLinks, ShownAddress, WorkspacePublicLink,
-    WorkspacePublicLinks,
+    PublicInline, PublicLink, PublicLinkAddress, PublicLinkName, PublicLinkPage, PublicLinkPreview,
+    PublicLinkSettings, PublicLinkStanding, PublicLinksAllowed, PublicLinksSwitch, PublicMark,
+    PublicPage, PublicPageList, PublicPageRef, PublicReach, PublicTableCell, PublicTableRow,
+    SetPublicLinks, ShownAddress, WorkspacePublicLink, WorkspacePublicLinks,
 };
 pub use public_change::{
     ChangePublicLink, ChangedPublicLink, PublicLinkEdit, PublicLinkEnd, PublicLinkField,
     PublicLinkNameInput,
+};
+pub use public_values::{
+    PublicCell, PublicColumn, PublicDatabase, PublicGrouping, PublicNamedValue, PublicOption,
+    PublicRow, PublicRowList, PublicRowsGroup, PublicValue, PublicView,
 };
 pub use row_changes::{
     ChangeRows, ChangedRow, ChangedRows, MoveRow, NewRow, RowDraft, RowMove, RowPage, RowValues,
@@ -469,6 +473,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     previews::export(&config)?;
     public::export(&config)?;
     public_change::export(&config)?;
+    public_values::export(&config)?;
     sso::export(&config)?;
     sso_rules::export(&config)?;
     app_sign_in::export(&config)?;

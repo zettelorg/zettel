@@ -22,8 +22,10 @@ async fn seen(stage: &Stage) -> Result<Vec<(String, StatusCode, Vec<(String, Str
         let mut headers: Vec<(String, String)> = answer
             .headers
             .iter()
-            // Each answer has a date and a number of its own.
-            .filter(|(name, _)| !matches!(name.as_str(), "date" | "x-request-id"))
+            // Each answer has a date and a number of its own, and one that is packed on its way does not say how long it is.
+            .filter(|(name, _)| {
+                !matches!(name.as_str(), "date" | "x-request-id" | "content-length")
+            })
             .map(|(name, value)| {
                 (
                     name.as_str().to_owned(),

@@ -108,9 +108,31 @@ answer, press the keys again.
 ## Who sees what
 
 - Whoever can **read** the database sees its rows, as far as each row is open to them, and can change nothing.
-- **A public link** shows the text of a database and, if it shows the pages inside too, its rows as a list of pages. It shows no columns and no values.
+- **A public link** shows the text of a database and, if it shows the pages inside too, its rows as a list of pages. With **Show columns and values**, which is off
+  until you turn it on, it shows the saved views as well, each with its columns, its filters and its order: see [A public link](#a-public-link).
 - **Version history** has the text of the database, below its rows. Each row has a history of its own.
 - **Export** in the menu of the page gives you the database with its rows and values: see [export.md](export.md). **Download as CSV** is for a spreadsheet.
+
+### A public link
+
+**Show columns and values** is a switch in the form of a link that shows the pages below its page too. It is about every database that the link shows, and about
+all of their columns: also those that a view hides, and those that you add later. Each visitor can then
+
+- choose a view, and read its rows as a table. A board is a table with its groups, and a calendar a table;
+- open a row, which has its values under its title;
+- change nothing, not even a filter for themselves.
+
+What the link does not show stays out of it, and nothing says that there is something:
+
+- A row that is restricted is in no view, no group and no number.
+- A relation has only the pages that the link shows. If it shows none of them, the row has no value there.
+- People are there by name, as in the text of a page, and never with an address. Somebody who has left the workspace is “Someone”. A filter by **me** finds
+  nothing: a visitor is nobody of yours.
+- Tags are shown if they are a column of the database: those of each row, and no list of the others.
+- A group without a row that the link shows is left out, with its name.
+- An address that leads into your Zettel is left out. A visitor could not open it.
+
+Whoever can edit a view changes what visitors see of it. A filter that names something they cannot see works as if nothing had it.
 
 ## On a phone
 

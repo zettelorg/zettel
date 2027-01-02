@@ -8,7 +8,7 @@ import { pageIdOf } from "./support/pages.ts";
 
 const SHARED_FILE = /^\/api\/shared\/[^/]+\/pages\/[^/]+\/files\/[^/?]+\?disposition=inline$/;
 
-test("a visitor has the card that the server had already, an embed as its link, and starts nothing", async ({
+test("a visitor has the card that the server had already, a player after a press of their own, and starts nothing", async ({
   page,
   browser,
 }) => {
@@ -51,15 +51,23 @@ test("a visitor has the card that the server had already, an embed as its link, 
     await expect(picture).toHaveAttribute("src", SHARED_FILE);
     await expect(picture).toHaveJSProperty("complete", true);
     await expect(picture).toHaveJSProperty("naturalWidth", 2);
-    // A player is its link, and no frame: nothing of the other site is loaded, or can be asked for.
-    await expect(text.getByRole("link", { name: VIDEO })).toHaveAttribute("href", VIDEO);
+    // A player is a card of ours: nothing of the other site is loaded before the visitor asks for it.
+    const show = text.getByRole("button", { name: "Show the video" });
+    await expect(show).toBeVisible();
+    await expect(text.getByRole("link", { name: /^Open link/ })).toHaveAttribute("href", VIDEO);
     await expect(theirs.locator("iframe")).toHaveCount(0);
-    await expect(theirs.getByRole("button", { name: /^Show the|preview/i })).toHaveCount(0);
+    await expect(theirs.getByRole("button", { name: /preview/i })).toHaveCount(0);
     await expectAccessibleAtEverySize(theirs);
     // The visitor's browser asked this server alone and sent it nothing: it cannot have had anything fetched.
     expect(await others.news(theirs)).toEqual({ others: [], changes: [] });
     expect(theirs.frames()).toHaveLength(1);
     expect(site.paths).toEqual(["/trip", "/coast.png"]);
+    await show.click();
+    const frame = theirs.locator("iframe");
+    await expect(frame).toHaveCount(1);
+    await expect.poll(async () => (await others.news(theirs)).others.length).toBeGreaterThan(0);
+    await text.getByRole("button", { name: "Stop showing the video" }).click();
+    await expect(frame).toHaveCount(0);
     await theirs.context().close();
   } finally {
     site.close();
