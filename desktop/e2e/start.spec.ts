@@ -35,3 +35,15 @@ for (const wall of [
     expect(server.asked).toEqual([]);
   });
 }
+
+test("what the test's tool reads in the main process is there before the app begins", async () => {
+  const app = await world.start(await dataWith([]));
+  const loaded = await app.evaluate(() => {
+    const names: unknown = Reflect.get(process, "moduleLoadList");
+    return Array.isArray(names) ? names.map(String) : [];
+  });
+  // In the order in which Node was done with them. The second one is a module that the app asks for.
+  const [read, asked] = ["NativeModule perf_hooks", "NativeModule fs/promises"];
+  expect(loaded).toEqual(expect.arrayContaining([read, asked]));
+  expect(loaded.indexOf(read)).toBeLessThan(loaded.indexOf(asked));
+});
