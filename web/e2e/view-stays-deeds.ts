@@ -50,7 +50,7 @@ const openComments = async (page: Page) => {
     .click();
   await expect(panel(page)).toBeVisible();
 };
-const closeComments = async (page: Page) => {
+export const closeComments = async (page: Page) => {
   if (!(await panel(page).isVisible())) return;
   await button(page, "Close the comments").click();
   await expect(panel(page)).toHaveCount(0);
