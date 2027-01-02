@@ -1179,7 +1179,7 @@ with a graphics card it is quicker than the small one here. It is set up on a pa
 What is never sent: the pages of spaces that are [closed to the assistant](assistant.md#switch-it-on-in-a-workspace), which are all private spaces that their owner has not opened. In those search finds words only, and the list of spaces says so. Guests are told that the text goes to another computer, and not to which.
 What people say about a page in comments goes along with it, and no name of anybody that is not in the text.
 
-**While it reads all pages for the first time** the model before it goes on answering, workspace by workspace, until the new one has read all of one. That one knows the pages as they were when you chose the other, and search says that it is not ready yet.
+**While it reads all pages for the first time** the model before it goes on answering, workspace by workspace, until the new one has read all of one. That one knows the pages as they were when you chose the other, and search says that it is not ready yet. If the server starts meanwhile and finds no model in `ZETTEL_MEANING_MODEL`, search finds words only, and what that model has read is kept for the next start.
 You can go back to the small one at any time. Then nothing goes to the address from that moment on, what was sent stays there, and the small one reads all pages anew. The same happens by itself if you delete the connection or give it another address.
 
 **If it does not answer**, search finds words as ever. What has changed meanwhile waits and is read when it is back, and the page of the admins says why, and when it was asked last. A program such as Ollama takes a model out of memory after some minutes:
