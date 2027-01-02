@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { PublicPage, PublicRow, PublicRowList, PublicValue, PublicView } from "@/api/types";
 import { apiFailure, mockApi } from "@/test/api-mock";
@@ -102,6 +102,31 @@ describe("a database behind a link that shows values", () => {
     expect(await screen.findByRole("link", { name: "Compost" })).toBeVisible();
     expect(screen.queryByRole("link", { name: "Order seeds" })).toBeNull();
     expect(api.calls(ROWS)).toHaveLength(3);
+  });
+
+  it("stays at the view that was chosen when the views have another order by now", async () => {
+    const user = userEvent.setup();
+    const other = view({ id: testId("ViewId", 2), name: "By name" });
+    const third = view({ id: testId("ViewId", 3), name: "Later" });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const AGAIN = `GET ${S}/pages/{page_id}` as const;
+    const api = mockApi({
+      [`GET ${S}`]: () => tasks(view(), other),
+      [AGAIN]: () => tasks(other, third, view()),
+      [ROWS]: ({ query }) =>
+        list([query["view_id"] === other.id ? row(12, "Compost") : row(10, "Order seeds")]),
+    });
+    open(`/shared/${secret}`);
+    await user.click(await screen.findByRole("button", { name: "By name" }));
+    expect(await screen.findByRole("link", { name: "Compost" })).toBeVisible();
+    // They come back to the tab when what they read is some seconds old.
+    vi.setSystemTime(Date.now() + 60_000);
+    act(() => void window.dispatchEvent(new Event("visibilitychange")));
+    await screen.findByRole("button", { name: "Later" });
+    expect(screen.getByRole("button", { name: "By name" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("link", { name: "Compost" })).toBeVisible();
+    expect(api.calls(AGAIN)).toHaveLength(1);
   });
 
   it("has a table for each group, and asks for the rest of one by itself", async () => {
