@@ -1,9 +1,9 @@
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { type Client, select } from "../fuzz/client";
-import { closeClientsAfterEach, openBlocks, outline } from "../fuzz/pair";
+import { closeClients, closeClientsAfterEach, openBlocks, outline } from "../fuzz/pair";
 import { block } from "../fuzz/seed";
 
 closeClientsAfterEach();
@@ -73,4 +73,21 @@ it("nothing asks the browser for the caret while a word is composed", () => {
   const before = view.state.selection.from;
   view.dispatch(view.state.tr.setMeta(key, true));
   expect(view.state.selection.from).toBe(before);
+});
+
+it("leaves no listener on the document once the page is closed, also when a whole block was selected", () => {
+  const listening = new Set<unknown>();
+  const [add, remove] = [
+    vi.spyOn(document, "addEventListener"),
+    vi.spyOn(document, "removeEventListener"),
+  ];
+  add.mockImplementation((_type: string, listener: unknown) => void listening.add(listener));
+  remove.mockImplementation((_type: string, listener: unknown) => void listening.delete(listener));
+  const { editor } = openBlocks([block("x", "one"), block("y", "two words")]);
+  editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)));
+  expect(listening.size).toBeGreaterThan(0);
+  closeClients();
+  expect([...listening]).toEqual([]);
+  add.mockRestore();
+  remove.mockRestore();
 });
