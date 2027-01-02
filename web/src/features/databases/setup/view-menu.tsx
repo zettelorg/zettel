@@ -127,8 +127,8 @@ export function ViewMenu() {
       <Menu
         align="end"
         trigger={
-          <Button variant="ghost" iconStart={<Icon icon={Settings2} />}>
-            View
+          <Button variant="ghost" title="View" iconStart={<Icon icon={Settings2} />}>
+            <span className="db-word">View</span>
           </Button>
         }
       >

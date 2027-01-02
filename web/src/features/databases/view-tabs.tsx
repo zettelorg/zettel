@@ -1,4 +1,5 @@
 import { Calendar, Columns3, Plus, Table2, type LucideIcon } from "lucide-react";
+import { useEffect, useRef } from "react";
 
 import { limits } from "@/api/limits";
 import type { Database, NewColumn, Property, ViewId, ViewLayout } from "@/api/types";
@@ -64,9 +65,24 @@ export function ViewTabs({ database, setup, editable, onMade }: ViewTabsProps) {
     const made = await setup.addView((now) => sayNewView(freeViewName(name, now), wanted));
     if (made !== null) onMade(made.id);
   };
+  const list = useRef<HTMLDivElement>(null);
+  // Where there is no room for all of them, the one that is open is in sight.
+  useEffect(() => {
+    const box = list.current;
+    if (box === null) return undefined;
+    const show = () => {
+      const tab = box.querySelector('[aria-selected="true"]')?.getBoundingClientRect();
+      const room = box.getBoundingClientRect();
+      if (tab === undefined) return;
+      box.scrollLeft += Math.max(0, tab.right - room.right) - Math.max(0, room.left - tab.left);
+    };
+    const watch = new ResizeObserver(show);
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <TabList aria-label="Views">
+      <TabList ref={list} aria-label="Views">
         {database.views.map(({ id, name, layout }) => (
           <Tab key={id} value={id}>
             <Icon icon={layouts[layout].icon} size="sm" />
